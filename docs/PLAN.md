@@ -150,11 +150,11 @@ Entschieden am 2026-12-19 durch Wolfgang Preier:
 - ~~Sprache Server~~ → **Rust** ([ADR-0001](adr/0001-sprache-und-laufzeit.md))
 - ~~Mobile~~ → **Android und iOS getrennt**, nativ, keine gemeinsame Codebasis ([MOBILE.md](MOBILE.md))
 - ~~Lizenzen~~ → **alle mit Apache-2.0 kompatiblen Lizenzen sind erlaubt** ([DEPENDENCIES.md](DEPENDENCIES.md))
+- ~~Kryptografie-Provider~~ → **`ring`** ([DEPENDENCIES.md](DEPENDENCIES.md#4-register-server-geplant))
 
 Noch offen:
 
-1. **Kryptografie-Provider:** `ring` (Vorschlag, eindeutige Lizenz) oder `aws-lc-rs` wie SeDat (siehe [DEPENDENCIES.md](DEPENDENCIES.md#4-register-server-geplant))
-2. **Konfigurationsformat:** TOML wie SeDat/Seda (Vorschlag) → [ADR-0003](adr/0003-konfigurationsformat.md)
-3. **Mandantenfähigkeit:** ein Mandant je Installation oder mehrere Organisationen?
-4. **GPS/Geofencing:** überhaupt anbieten?
-5. **Zielhost:** Debian 13 wie secure-acme-dns oder zusätzlich AlmaLinux/Ubuntu?
+1. **Konfigurationsformat:** TOML wie SeDat/Seda (Vorschlag) → [ADR-0003](adr/0003-konfigurationsformat.md)
+2. **Mandantenfähigkeit:** ein Mandant je Installation oder mehrere Organisationen?
+3. **GPS/Geofencing:** überhaupt anbieten?
+4. **Zielhost:** Debian 13 wie secure-acme-dns oder zusätzlich AlmaLinux/Ubuntu?
