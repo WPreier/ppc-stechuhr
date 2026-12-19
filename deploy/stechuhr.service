@@ -1,0 +1,63 @@
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=PPC-Stechuhr
+Documentation=https://github.com/WPreier/ppc-stechuhr
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=stechuhr
+Group=stechuhr
+ExecStart=/usr/local/bin/stechuhrd --config /etc/stechuhr/stechuhr.toml --secrets /etc/stechuhr/secrets.toml
+ExecReload=/bin/kill -HUP $MAINPID
+WatchdogSec=30
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=20
+StateDirectory=stechuhr
+StateDirectoryMode=0700
+RuntimeDirectory=stechuhr
+RuntimeDirectoryMode=0700
+UMask=0077
+
+# --- Sandbox ---
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/var/lib/stechuhr /var/backups/stechuhr
+ReadOnlyPaths=/etc/stechuhr
+
+# --- Ressourcen ---
+MemoryHigh=384M
+MemoryMax=512M
+TasksMax=512
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

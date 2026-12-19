@@ -5,9 +5,15 @@ name: ci
 on:
   push:
   pull_request:
+  schedule:
+    - cron: "17 5 * * 1"   # wöchentlich: Advisories und Lizenzen erneut prüfen
 
 permissions:
   contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: -D warnings
 
 jobs:
   docs-and-version:
@@ -16,3 +22,39 @@ jobs:
       - uses: actions/checkout@v4
       - name: Version und Dokumentation prüfen
         run: scripts/check-version.sh
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PostgreSQL 17 (wie kmbhelp) für Integrationstests
+        run: |
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-17
+          echo "STECHUHR_PG_BINDIR=/usr/lib/postgresql/17/bin" >> "$GITHUB_ENV"
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Release-Build und Versionsprüfung
+        run: |
+          cargo build --release --locked
+          test "$(./target/release/stechuhrd --version)" = "stechuhrd $(cat VERSION)"
+          test "$(./target/release/stechuhr-ctl --version)" = "stechuhr-ctl $(cat VERSION)"
+          sed "s|/run/postgresql|/tmp|" configs/stechuhr.toml.example > /tmp/s.toml
+          printf 'admin_token = "%s"\n' "$(head -c 32 /dev/urandom | base64)" > /tmp/secrets.toml
+          chmod 0600 /tmp/secrets.toml
+          ./target/release/stechuhrd --config /tmp/s.toml --secrets /tmp/secrets.toml --validate
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans licenses sources

@@ -11,6 +11,11 @@ V=$(tr -d '[:space:]' < VERSION)
 echo "$V" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
   || { echo "VERSION ist kein SemVer: $V" >&2; fail=1; }
 grep -Fq "## [$V]" CHANGELOG.md || { echo "CHANGELOG.md ohne Abschnitt [$V]" >&2; fail=1; }
+if [ -f Cargo.toml ]; then
+  CV=$(awk '/^\[workspace\.package\]/{p=1;next} /^\[/{p=0} p && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)
+  [ "$CV" = "$V" ] || { echo "Cargo.toml ($CV) weicht von VERSION ($V) ab" >&2; fail=1; }
+fi
+grep -Fq "[\`$V\`](VERSION)" README.md || { echo "README.md nennt nicht Version $V" >&2; fail=1; }
 
 for f in $(git ls-files '*.md'); do
   case "$f" in README.md) continue ;; esac

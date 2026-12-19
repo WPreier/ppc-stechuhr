@@ -10,7 +10,7 @@ selbst gehostet unter Linux, rechtssicher für Österreich und die EU,
 manipulationssicher, datensparsam, mit offline-fähigen Mobile Apps und unter
 der Apache-2.0-Lizenz.
 
-**Version:** [`0.0.7`](VERSION) · **Status:** Planung (Phase 0), noch kein ausführbarer Code · **Lizenz:** [Apache-2.0](LICENSE)
+**Version:** [`0.1.0`](VERSION) · **Status:** Phase 1 (Kern-Server) in Arbeit, siehe [docs/STATUS.md](docs/STATUS.md) · **Lizenz:** [Apache-2.0](LICENSE)
 
 ```text
 Browser / PWA / Android / iOS / Kiosk / MCP-Client
@@ -26,6 +26,7 @@ stechuhrd ──HMAC v2──► M-Con (E-Mail) · ALTCHA (tannbru-Muster) · se
 | Thema | Dokument |
 |-------|----------|
 | **Projektplan, Phasen, offene Entscheidungen** | [docs/PLAN.md](docs/PLAN.md) |
+| **Umsetzungsstand** | [docs/STATUS.md](docs/STATUS.md) |
 | Anforderungen und Clockify-Vergleich | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) |
 | Architektur | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Datenmodell | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) |
@@ -42,6 +43,14 @@ stechuhrd ──HMAC v2──► M-Con (E-Mail) · ALTCHA (tannbru-Muster) · se
 | Architekturentscheidungen | [docs/adr/README.md](docs/adr/README.md) |
 | Änderungen | [CHANGELOG.md](CHANGELOG.md) |
 | Schwachstellen melden | [SECURITY.md](SECURITY.md) |
+
+## Bauen und testen
+
+```sh
+cargo test --workspace      # braucht einen lokalen PostgreSQL-Server (initdb), kein laufender Dienst nötig
+cargo build --release --locked
+./target/release/stechuhrd --config configs/stechuhr.toml.example --secrets /pfad/secrets.toml --validate
+```
 
 ## Versionierung
 

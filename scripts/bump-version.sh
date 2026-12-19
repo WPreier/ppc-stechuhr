@@ -31,4 +31,15 @@ awk -v ver="$NEXT" -v date="$DATE" '
 ' CHANGELOG.md > "$TMP"
 cat "$TMP" > CHANGELOG.md
 printf '%s\n' "$NEXT" > VERSION
+if [ -f Cargo.toml ]; then
+  awk -v ver="$NEXT" '
+    /^\[workspace\.package\]/ { inpkg=1 }
+    /^\[/ && !/^\[workspace\.package\]/ { inpkg=0 }
+    inpkg && /^version = / && !done { print "version = \"" ver "\""; done=1; next }
+    { print }
+  ' Cargo.toml > "$TMP" && cat "$TMP" > Cargo.toml
+  if [ -f Cargo.lock ] && command -v cargo >/dev/null 2>&1; then
+    cargo update --workspace --offline >/dev/null 2>&1 || cargo update --workspace >/dev/null
+  fi
+fi
 echo "$PREV -> $NEXT"

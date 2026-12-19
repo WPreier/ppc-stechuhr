@@ -452,3 +452,6 @@ local.properties
 DerivedData/
 *.xcuserstate
 xcuserdata/
+
+# Rust
+/target/

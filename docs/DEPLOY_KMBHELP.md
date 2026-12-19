@@ -185,23 +185,41 @@ Zwei Wege:
    geliefert (Build prüfen, Backup, `migrate`, Installation, Neustart, Health-Check).
    Der Deploy-Benutzer darf sonst nichts als root.
 
-## Teil C — Installation und Update (ab Phase 1)
+## Teil C — Installation und Update (ab 0.1.0)
+
+Erstinstallation (einmalig):
+
+```bash
+cd /opt/ppc-stechuhr && git pull --ff-only origin main
+install -m 0640 -o root -g stechuhr configs/stechuhr.toml.example /etc/stechuhr/stechuhr.toml
+umask 077
+printf 'admin_token = "%s"\n' "$(head -c 32 /dev/urandom | base64)" > /etc/stechuhr/secrets.toml
+chown root:stechuhr /etc/stechuhr/secrets.toml && chmod 0640 /etc/stechuhr/secrets.toml
+install -m 0644 deploy/stechuhr.service /etc/systemd/system/
+systemctl daemon-reload
+```
+
+Jedes Update:
 
 ```bash
 cd /opt/ppc-stechuhr
+source /root/.cargo/env
 git fetch origin && git checkout main && git pull --ff-only origin main
 cat VERSION
-cargo test --workspace
+cargo test --workspace --locked          # startet einen privaten Test-Cluster (PostgreSQL 17)
 cargo build --release --locked
 ./target/release/stechuhrd --config /etc/stechuhr/stechuhr.toml \
                           --secrets /etc/stechuhr/secrets.toml --validate
-stechuhr-ctl backup create --tag pre-$(cat VERSION)
+sudo -u postgres pg_dump -Fc stechuhr > /var/backups/stechuhr/pre-$(cat VERSION)-$(date +%F-%H%M).dump
 install -m 0755 target/release/stechuhrd target/release/stechuhr-ctl /usr/local/bin/
-stechuhr-ctl migrate
-install -m 0644 deploy/stechuhr.service /etc/systemd/system/
-systemctl daemon-reload && systemctl enable --now stechuhr && systemctl restart stechuhr
+stechuhr-ctl migrate                     # als root → Rolle stechuhr_owner
+stechuhr-ctl status
+systemctl enable stechuhr && systemctl restart stechuhr
 curl -fsS http://127.0.0.1:8721/readyz && curl -fsS http://127.0.0.1:8721/version
+journalctl -u stechuhr -n 30 --no-pager
 ```
+
+`stechuhr-ctl backup` folgt in einer späteren 0.1.x; bis dahin sichert `pg_dump` vor jedem Update.
 
 SeDat-Routen (in `/etc/sedat/sedat.toml` ergänzen, danach `sedat --validate`
 und Reload): siehe [INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge).
