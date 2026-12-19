@@ -8,7 +8,7 @@ Format: Kontext · Entscheidung · Konsequenzen · Status (`vorgeschlagen`, `ang
 
 | Nr. | Titel | Status |
 |-----|-------|--------|
-| [0001](0001-sprache-und-laufzeit.md) | Sprache und Laufzeit des Servers | vorgeschlagen |
+| [0001](0001-sprache-und-laufzeit.md) | Sprache und Laufzeit des Servers: Rust | angenommen |
 | [0002](0002-datenbank.md) | Datenbank | vorgeschlagen |
 | [0003](0003-konfigurationsformat.md) | Konfigurationsformat | vorgeschlagen |
 | [0004](0004-edge-und-auslieferung.md) | Edge und Auslieferung über SeDat/Seda | angenommen |

@@ -10,13 +10,13 @@ selbst gehostet unter Linux, rechtssicher für Österreich und die EU,
 manipulationssicher, datensparsam, mit offline-fähigen Mobile Apps und unter
 der Apache-2.0-Lizenz.
 
-**Version:** [`0.0.1`](VERSION) · **Status:** Planung (Phase 0), noch kein ausführbarer Code · **Lizenz:** [Apache-2.0](LICENSE)
+**Version:** [`0.0.2`](VERSION) · **Status:** Planung (Phase 0), noch kein ausführbarer Code · **Lizenz:** [Apache-2.0](LICENSE)
 
 ```text
 Browser / PWA / Android / iOS / Kiosk / MCP-Client
         │ HTTPS
         ▼
-SeDat (TLS, ACME, Limits) ──PROXY v2──► stechuhrd (Go, SQLite)
+SeDat (TLS, ACME, Limits) ──PROXY v2──► stechuhrd (Rust, SQLite)
         └──PROXY v2──► Seda (Web-Oberfläche aus dem RAM)
 stechuhrd ──HMAC v2──► M-Con (E-Mail) · ALTCHA (tannbru-Muster) · secure-acme-dns (interne Zertifikate)
 ```

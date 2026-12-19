@@ -98,7 +98,7 @@ Events `sent`, `blocked`, `dead` aktualisieren den Zustellstatus (z. B. Einladun
 ## 4. tannbru / ALTCHA (Bot-Schutz)
 
 - Öffentliche Formulare (Demo-/Kontaktanfrage auf der Produktseite) laufen direkt über **tannbru-contact** (`/api/contact`), keine Eigenentwicklung.
-- Für Login nach Fehlversuchen, Selbstregistrierung und Passwort-Reset implementiert `stechuhrd` die **ALTCHA-Challenge/Verifikation** selbst mit der Go-Standardbibliothek (SHA-256-Proof-of-Work + HMAC-Signatur), kompatibel zum ALTCHA-Widget, das tannbru mitliefert. Grund: keine zusätzliche Laufzeitabhängigkeit im Login-Pfad. Testvektoren aus `tannbru/contact/main_test.go`.
+- Für Login nach Fehlversuchen, Selbstregistrierung und Passwort-Reset implementiert `stechuhrd` die **ALTCHA-Challenge/Verifikation** selbst mit dem geprüften Krypto-Provider (SHA-256-Proof-of-Work + HMAC-Signatur, keine zusätzliche Crate), kompatibel zum ALTCHA-Widget, das tannbru mitliefert. Grund: keine zusätzliche Laufzeitabhängigkeit im Login-Pfad. Testvektoren aus `tannbru/contact/main_test.go`.
 - Wie tannbru: Lösung nur einmal gültig, Ablauf (`expires`), getrenntes Secret ≥ 32 Zeichen.
 - Alternative (Entscheidung offen): ALTCHA-Verifikation per internem Aufruf an tannbru auslagern.
 

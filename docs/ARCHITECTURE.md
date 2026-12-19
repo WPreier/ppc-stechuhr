@@ -8,8 +8,8 @@ SPDX-License-Identifier: Apache-2.0
 
 | Komponente | Art | Aufgabe | Port (Standard) |
 |------------|-----|---------|-----------------|
-| `stechuhrd` | Go-Daemon | API, MCP, Regeln, Jobs, Persistenz | `127.0.0.1:8720` (öffentliche API hinter SeDat), `127.0.0.1:8721` (Admin) |
-| `stechuhr-ctl` | Go-CLI | Admin-Aufgaben: Benutzer, Backup, Restore, Migration, Health | – |
+| `stechuhrd` | Rust-Daemon | API, MCP, Regeln, Jobs, Persistenz | `127.0.0.1:8720` (öffentliche API hinter SeDat), `127.0.0.1:8721` (Admin) |
+| `stechuhr-ctl` | Rust-CLI | Admin-Aufgaben: Benutzer, Backup, Restore, Migration, Health | – |
 | Web-UI | statische PWA | Oberfläche, wird von **Seda** aus dem RAM ausgeliefert | via Seda |
 | Android-App | Kotlin | Mobile Erfassung, offline | – |
 | iOS-App | Swift | Mobile Erfassung, offline | – |
@@ -40,27 +40,32 @@ secure-acme-dns. Siehe [INTEGRATIONS.md](INTEGRATIONS.md).
 ## 3. Bausteinsicht `stechuhrd`
 
 ```text
-cmd/stechuhrd          main, Flags, Signale, sd_notify
-cmd/stechuhr-ctl       CLI
-internal/config        Schema, Validierung (fail-closed, Zeilennummer), Reload
-internal/httpapi       Router (net/http ServeMux), Middleware: Request-ID, Limits, Auth, CSRF
-internal/proxyproto    PROXY v1/v2-Parser (eigen, gefuzzt) – nur von erlaubten Peers
-internal/auth          Passwort (Argon2id), TOTP, WebAuthn/Passkeys, Sitzungen, API-Tokens
-internal/rbac          Rollen, Rechte, Mandantengrenzen
-internal/domain        Organisation, Benutzer, Projekt, Zeiteintrag, Abwesenheit, Freigabe
-internal/rules         AZG/ARG-Prüfungen, Arbeitszeitmodelle, Zeitkonten, Feiertage
-internal/store         SQLite-Zugriff, Migrationen, Schreib-Worker, Backup-API
-internal/audit         Hash-Kette, Export, Verifikation
-internal/report        Aggregation, CSV/JSON/PDF-Erzeugung
-internal/mcon          M-Con-Client (HMAC v2) + Webhook-Empfänger (webhook v2)
-internal/altcha        ALTCHA-Verifikation (kompatibel zu tannbru)
-internal/acmehook      Empfänger für secure-acme-dns-Webhook (X-Signature-256)
-internal/mcp           MCP-Server (Streamable HTTP), Werkzeuge mit Benutzerrechten
-internal/sync          Offline-Sync-Protokoll für Apps (signierte Ereignisse)
-internal/jobs          Zeitgesteuerte Aufgaben (Erinnerungen, Berichte, Backups)
-internal/metrics       Prometheus-Textformat ohne Fremdbibliothek
-internal/sdnotify      systemd Notify/Watchdog
-web/                   PWA (HTML, CSS, JS-Module), eingebettet für Entwicklung
+Cargo-Workspace, `#![forbid(unsafe_code)]` in allen eigenen Crates außer `hardening`:
+
+crates/stechuhrd/       main, Argumente, Signale, sd_notify, Watchdog
+crates/stechuhr-ctl/    CLI (Admin-Socket, Backup, Restore, Audit-Prüfung)
+crates/core/            Domäne: Organisation, Benutzer, Projekt, Zeiteintrag,
+                        Abwesenheit, Freigabe; keine I/O-Abhängigkeiten
+  rules                 AZG/ARG-Prüfungen, Arbeitszeitmodelle, Zeitkonten, Feiertage
+crates/server/
+  config                TOML-Schema, Validierung (fail-closed, Zeilennummer), Reload
+  http                  hyper-Service, Router, Middleware: Request-ID, Limits, Auth, CSRF
+  proxy_protocol        PROXY v1/v2-Parser (eigen, gefuzzt, Testvektoren aus SeDat)
+  auth                  Argon2id, TOTP, WebAuthn/Passkeys, Sitzungen, API-Tokens
+  rbac                  Rollen, Rechte, Mandantengrenzen
+  store                 SQLite (rusqlite), Migrationen, Schreib-Worker, Backup-API
+  audit                 Hash-Kette, Export, Verifikation
+  report                Aggregation, CSV/JSON/PDF-Erzeugung
+  mcon                  M-Con-Client (HMAC v2) + Webhook-Empfänger (webhook v2)
+  altcha                ALTCHA-Verifikation (kompatibel zu tannbru)
+  acmehook              Empfänger für secure-acme-dns-Webhook (X-Signature-256)
+  mcp                   MCP-Server (Streamable HTTP), Werkzeuge mit Benutzerrechten
+  sync                  Offline-Sync-Protokoll für Apps (signierte Ereignisse)
+  jobs                  Zeitgesteuerte Aufgaben (Erinnerungen, Berichte, Backups)
+  metrics               Prometheus-Textformat ohne Fremdbibliothek
+crates/hardening/       Privilege-Drop, Landlock, Seccomp-BPF (Muster SeDat)
+fuzz/                   cargo-fuzz-Ziele (PROXY, HTTP-Header, Sync-Ereignisse, CSV-Import)
+web/                    PWA (HTML, CSS, JS-Module), Auslieferung durch Seda
 ```
 
 ## 4. Datenhaltung
@@ -89,8 +94,8 @@ web/                   PWA (HTML, CSS, JS-Module), eingebettet für Entwicklung
 
 ## 6. Querschnittsthemen
 
-- **Konfiguration:** YAML wie M-Con (Bibliothek `yaml.v3`) oder TOML wie SeDat — Entscheidung in [ADR-0003](adr/0003-konfigurationsformat.md). Secrets getrennt in `secrets.yaml` (Modus 0600).
-- **Logging:** strukturiert (`log/slog`, JSON), nie Passwörter/Tokens/Secrets; personenbezogene Daten nur pseudonymisiert.
+- **Konfiguration:** TOML wie SeDat/Seda ([ADR-0003](adr/0003-konfigurationsformat.md)), versteckte aktive Kopie, `--validate`, `--resetconfig`. Secrets getrennt in `secrets.toml` (Modus 0640, `root:stechuhr`).
+- **Logging:** strukturiert (`tracing`, JSON, nicht-blockierend wie SeDat), nie Passwörter/Tokens/Secrets; personenbezogene Daten nur pseudonymisiert.
 - **Metriken:** `/metrics` (Admin-Port, Bearer-Token).
 - **Health:** `/healthz` (lebt), `/readyz` (DB beschreibbar, Migrationen aktuell), `/version`.
 - **Zeit:** Server synchronisiert per `systemd-timesyncd`/chrony; Abweichung > 2 s → Warnung in `/readyz`.

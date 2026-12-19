@@ -20,9 +20,9 @@ sudo systemd-sysusers && sudo systemd-tmpfiles --create
 sudo install -m 0755 stechuhrd stechuhr-ctl /usr/local/bin/
 
 # Konfiguration
-sudo install -m 0640 -o root -g stechuhr configs/stechuhr.yaml.example /etc/stechuhr/stechuhr.yaml
-sudo install -m 0640 -o root -g stechuhr configs/secrets.yaml.example  /etc/stechuhr/secrets.yaml
-sudo -u stechuhr stechuhrd -config /etc/stechuhr/stechuhr.yaml -secrets /etc/stechuhr/secrets.yaml -validate
+sudo install -m 0640 -o root -g stechuhr configs/stechuhr.toml.example /etc/stechuhr/stechuhr.toml
+sudo install -m 0640 -o root -g stechuhr configs/secrets.toml.example  /etc/stechuhr/secrets.toml
+sudo -u stechuhr stechuhrd --config /etc/stechuhr/stechuhr.toml --secrets /etc/stechuhr/secrets.toml --validate
 
 # Dienst
 sudo install -m 0644 deploy/stechuhr.service /etc/systemd/system/
@@ -50,7 +50,7 @@ Wants=network-online.target
 Type=notify
 User=stechuhr
 Group=stechuhr
-ExecStart=/usr/local/bin/stechuhrd -config /etc/stechuhr/stechuhr.yaml -secrets /etc/stechuhr/secrets.yaml
+ExecStart=/usr/local/bin/stechuhrd --config /etc/stechuhr/stechuhr.toml --secrets /etc/stechuhr/secrets.toml
 ExecReload=/bin/kill -HUP $MAINPID
 WatchdogSec=30
 Restart=on-failure
@@ -95,7 +95,7 @@ Prüfung: `systemd-analyze security stechuhr` Ziel-Score ≤ 2,0 („OK“).
 - Aktive Konfiguration wird beim Start validiert; Fehler mit Datei und Zeilennummer.
 - `SIGHUP` / `stechuhr-ctl reload`: neue Konfiguration wird vollständig geprüft; bei Fehler bleibt die alte aktiv (fail-closed, wie Seda).
 - Listen-Adressen ändern sich erst nach Neustart.
-- `-validate` prüft und beendet; `-resetconfig` schreibt die eingebettete Standardkonfiguration.
+- `--validate` prüft und beendet; `--resetconfig` schreibt die eingebettete Standardkonfiguration.
 
 ## 4. Backup und Wiederherstellung
 
@@ -121,7 +121,7 @@ Prüfung: `systemd-analyze security stechuhr` Ziel-Score ≤ 2,0 („OK“).
 
 1. Release-Notes und CHANGELOG lesen; Signatur/Checksumme prüfen.
 2. `stechuhr-ctl backup create --tag pre-<version>`.
-3. Neues Binary installieren, `-validate` mit bestehender Konfiguration.
+3. Neues Binary installieren, `--validate` mit bestehender Konfiguration.
 4. `systemctl restart stechuhr` — Migrationen laufen automatisch in einer Transaktion; schlägt eine fehl, startet der Dienst nicht und die DB bleibt unverändert.
 5. Rollback: altes Binary + Backup `pre-<version>` zurückspielen (Migrationen sind nur vorwärts).
 
@@ -135,6 +135,6 @@ Patch-Releases sind immer migrationsfrei. Minor-Releases dürfen additive Migrat
 ## 8. Betriebshandbuch-Checklisten
 
 - **Täglich (automatisch):** Backup-Status, Audit-Anker versendet, Zertifikatslaufzeiten.
-- **Wöchentlich:** `govulncheck`-Lauf in CI, Abhängigkeitsregister prüfen.
+- **Wöchentlich:** `cargo deny`/`cargo audit`-Lauf in CI, Abhängigkeitsregister prüfen.
 - **Monatlich:** Restore-Drill, `systemd-analyze security`, Benutzer-/Rechte-Review.
 - **Jährlich:** Penetrationstest, Schlüsselrotation, Löschlauf nach Aufbewahrungsfristen.

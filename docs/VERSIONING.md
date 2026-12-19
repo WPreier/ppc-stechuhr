@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 - **Semantic Versioning 2.0** `MAJOR.MINOR.PATCH`, einzige Quelle: Datei [`VERSION`](../VERSION).
 - `0.x`: Entwicklung, Minor darf inkompatibel sein (wird im CHANGELOG unter **BREAKING** markiert).
 - Ab `1.0.0`: Inkompatible API-, Konfigurations- oder Datenänderung → MAJOR.
-- Das Binary bekommt die Version beim Build: `-ldflags "-X stechuhr/internal/version.Version=$(cat VERSION)"`; `stechuhrd -version` und `GET /version` geben sie aus. CI prüft die Übereinstimmung (Muster M-Con).
+- Ab Phase 1 steht dieselbe Version in `[workspace.package] version` der `Cargo.toml` (Muster Seda); `stechuhrd --version` und `GET /version` geben sie über `env!("CARGO_PKG_VERSION")` aus. `scripts/bump-version.sh` aktualisiert beide, die CI prüft die Übereinstimmung.
 
 | Phase | Versionsbereich |
 |-------|-----------------|
@@ -30,7 +30,7 @@ SPDX-License-Identifier: Apache-2.0
 | Datenbank | fortlaufende Migrationsnummer | Tabelle `schema_migrations`, `/version` → `db_schema` |
 | Sync-Protokoll | `sync_protocol: 1` | Sync-Endpunkte |
 | Signaturverträge | Präfix in der kanonischen Zeichenkette (`stechuhr-webhook-v1`) | Webhooks |
-| Mobile Apps | `MAJOR.MINOR` des Servers + Build-Nummer | App-Store |
+| Mobile Apps | eigene SemVer je App (Android, iOS getrennt) + Build-Nummer | jeweiliges App-Repository |
 
 ## 3. Ablauf eines Releases
 

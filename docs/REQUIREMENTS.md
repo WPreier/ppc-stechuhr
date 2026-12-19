@@ -95,7 +95,7 @@ Abweichungen sind bewusst und begründet.
 | NF-03 | Verfügbarkeit | 99,9 % pro Monat bei Einzelserver; RPO ≤ 1 h, RTO ≤ 1 h |
 | NF-04 | Antwortzeit | p95 < 150 ms für API-Lesezugriffe bei 200 Benutzern |
 | NF-05 | Ressourcen | < 128 MiB RAM im Leerlauf, Start < 1 s |
-| NF-06 | Abhängigkeiten | nur nach [DEPENDENCIES.md](DEPENDENCIES.md); Ziel ≤ 5 direkte Go-Module |
+| NF-06 | Abhängigkeiten | nur nach [DEPENDENCIES.md](DEPENDENCIES.md); Ziel ≤ 20 direkte Crates, jede im Register begründet |
 | NF-07 | Lizenz | Apache-2.0; Abhängigkeiten nur mit erlaubten Lizenzen |
 | NF-08 | Sicherheit | OWASP ASVS 4.0 Level 2, Mobile: OWASP MASVS L2 |
 | NF-09 | Datenschutz | DSGVO, Löschkonzept, Auskunft/Export je Person |
