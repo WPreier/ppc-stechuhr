@@ -11,6 +11,12 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-19
+
+### Fixed
+
+- Runbook kmbhelp: PostgreSQL-TCP nicht global abschalten (andere Dienste nutzen `localhost:5432`); stattdessen weisen `pg_hba.conf`-Zeilen TCP für die Stechuhr-Rollen ab.
+
 ## [0.0.6] - 2026-12-19
 
 ### Changed
