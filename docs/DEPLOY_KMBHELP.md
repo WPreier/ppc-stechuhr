@@ -24,7 +24,8 @@ Host-Konfiguration in Git.
 | Admin-Socket | `/run/stechuhr/admin.sock` |
 | API (hinter SeDat) | `127.0.0.1:8720` |
 | Admin/Metriken | `127.0.0.1:8721` |
-| Web-Oberfläche | neue Seda-Site `127.0.0.1:8003` |
+| Öffentlicher Name | `zeit.ppc.at` (A-Eintrag auf `185.44.54.99` gesetzt) |
+| Web-Oberfläche | neue Seda-Site `127.0.0.1:8004` (8003 ist bereits eine Seda-Site) |
 | Datenbank | PostgreSQL lokal, nur Unix-Socket `/run/postgresql`, DB `stechuhr` |
 | Systembenutzer | `stechuhr` (ohne Shell, ohne Login) |
 
@@ -36,12 +37,12 @@ nichts an SeDat oder den bestehenden Seda-Sites.
 ### A1. Ports und Bestand prüfen
 
 ```bash
-ss -lntp | grep -E ':(8003|8720|8721)\b' || echo "Ports frei"
+ss -lntp | grep -E ':(8004|8720|8721)\b' || echo "Ports frei"
 systemctl is-active postgresql 2>/dev/null || echo "PostgreSQL nicht installiert"
 df -h / /var
 ```
 
-Sind 8003, 8720 oder 8721 belegt, bitte melden; dann werden andere Ports gewählt.
+Sind 8004, 8720 oder 8721 belegt, bitte melden; dann werden andere Ports gewählt.
 
 ### A2. PostgreSQL installieren
 
@@ -52,7 +53,13 @@ pg_lsclusters            # Debian 13: Version 17, Cluster "main"
 ```
 
 Läuft PostgreSQL bereits für andere Dienste, nichts an `listen_addresses`
-ändern. Ist es neu und nur für die Stechuhr, TCP abschalten:
+ändern. Ist es neu und nur für die Stechuhr, TCP abschalten.
+
+> **Prüfen vorher:** Welche anderen Datenbanken und TCP-Verbindungen gibt es?
+> `sudo -u postgres psql -lqt | cut -d'|' -f1` und
+> `sudo -u postgres psql -c "select datname, usename, client_addr from pg_stat_activity where client_addr is not null"`.
+> Nutzt ein anderer Dienst `localhost:5432`, die Datei `10-nur-socket.conf` wieder entfernen
+> und `systemctl restart postgresql`.
 
 ```bash
 PGV=$(pg_lsclusters -h | awk 'NR==1{print $1}')
@@ -125,6 +132,14 @@ auf `185.44.54.99` setzen. Das Zertifikat holt SeDat wie bei den anderen Domains
 
 ### A6. Rückmeldung
 
+**Stand 2026-12-19:** A1 bis A5 erledigt. PostgreSQL 17 (Cluster `main`) war bereits
+installiert; `listen_addresses = ''` ist gesetzt (siehe Prüfhinweis in A2). Peer-Tests aus A4
+bestanden (Owner nur für root, App nur für `stechuhr`, Vertauschung abgelehnt).
+Port 8003 ist von Seda belegt, die Web-Oberfläche bekommt 8004. Hostname `zeit.ppc.at`.
+Deploy-Zugang: Weg B1 (Remote Control mit Wolfgangs SSH-Zugang).
+
+Ursprüngliche Anleitung:
+
 Ausgabe von A1, `pg_lsclusters` und den drei Tests aus A4 reicht als Bestätigung.
 
 ## Teil B — Zugriff für Deployments
@@ -186,4 +201,4 @@ und Reload): siehe [INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge).
 
 - WAL-Archivierung für Point-in-Time-Recovery aktivieren (betrifft den ganzen Cluster, eigener Wartungsschritt).
 - Backup-Timer (`stechuhr-backup.timer`) und Offsite-Ziel festlegen.
-- Seda-Site `8003` für die Web-Oberfläche anlegen.
+- Seda-Site `8004` für die Web-Oberfläche anlegen (vorher `ss -lntp | grep 8004` prüfen).

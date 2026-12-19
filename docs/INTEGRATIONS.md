@@ -37,7 +37,7 @@ upstream = "http://127.0.0.1:8720"
 
 [[routes.hosts.paths]]
 prefix = "/"
-upstream = "http://127.0.0.1:8003"   # Seda-Site mit PWA (Port auf kmbhelp prüfen)
+upstream = "http://127.0.0.1:8004"   # Seda-Site mit PWA (8003 ist auf kmbhelp belegt)
 ```
 
 - `stechuhrd` akzeptiert Verbindungen nur von `trust.allowed_peers` (Standard `127.0.0.1/32`, `::1/128`) und liest die Client-IP ausschließlich aus PROXY v1/v2 (Parser eigen, gefuzzt; Testvektoren aus `sedat/tests/proxy_protocol.rs`).
