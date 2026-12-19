@@ -17,8 +17,10 @@ use uuid::Uuid;
 use crate::config::DatabaseConfig;
 
 /// Eingebettete Migrationen, streng aufsteigend und lückenlos nummeriert.
-pub const MIGRATIONS: &[Migration] =
-    &[Migration { version: 1, name: "init", sql: include_str!("../migrations/0001_init.sql") }];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration { version: 1, name: "init", sql: include_str!("../migrations/0001_init.sql") },
+    Migration { version: 2, name: "auth", sql: include_str!("../migrations/0002_auth.sql") },
+];
 
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {

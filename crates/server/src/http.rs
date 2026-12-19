@@ -20,12 +20,12 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
-use ring::digest;
 use serde_json::json;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, watch};
 
+use crate::auth::RateLimiter;
 use crate::config::{ProxyMode, Secrets, Validated};
 use crate::proxy_protocol::{self, Outcome};
 use crate::version::VersionInfo;
@@ -58,12 +58,23 @@ pub struct AppState {
     pub runtime: ArcSwap<Runtime>,
     pub pool: Option<deadpool_postgres::Pool>,
     pub metrics: Metrics,
+    /// Begrenzt parallele Argon2-Berechnungen (je 64 MiB Speicher, CPU-intensiv): höchstens 4.
+    pub hash_slots: Semaphore,
+    /// Anmeldeversuche je Client-IP.
+    pub login_limiter: RateLimiter,
 }
 
 impl AppState {
     #[must_use]
     pub fn new(runtime: Runtime, pool: Option<deadpool_postgres::Pool>) -> Self {
-        Self { runtime: ArcSwap::from_pointee(runtime), pool, metrics: Metrics::default() }
+        let cpus = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
+        Self {
+            runtime: ArcSwap::from_pointee(runtime),
+            pool,
+            metrics: Metrics::default(),
+            hash_slots: Semaphore::new(cpus.clamp(1, 4)),
+            login_limiter: RateLimiter::default(),
+        }
     }
 }
 
@@ -298,7 +309,7 @@ async fn respond(
     let request_id = request_id(&req);
     let method = req.method().clone();
     let path = req.uri().path().to_owned();
-    let mut resp = match tokio::time::timeout(timeout, route(&req, kind, state)).await {
+    let mut resp = match tokio::time::timeout(timeout, route(req, kind, client, state)).await {
         Ok(r) => r,
         Err(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "timeout", "Zeitüberschreitung"),
     };
@@ -333,8 +344,11 @@ fn request_id(req: &Request<Incoming>) -> String {
         .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned)
 }
 
-async fn route(req: &Request<Incoming>, kind: Listener, state: &AppState) -> Resp {
+async fn route(req: Request<Incoming>, kind: Listener, client: SocketAddr, state: &AppState) -> Resp {
     let path = req.uri().path();
+    if kind == Listener::Public && path.starts_with("/api/v1/") && path != "/api/v1/version" {
+        return crate::api::handle(req, client, state).await;
+    }
     let known = match kind {
         Listener::Public => matches!(path, "/api/v1/version"),
         Listener::Admin => matches!(path, "/healthz" | "/readyz" | "/version" | "/metrics"),
@@ -355,7 +369,7 @@ async fn route(req: &Request<Incoming>, kind: Listener, state: &AppState) -> Res
             json_resp(StatusCode::OK, &json!(VersionInfo::new(db)))
         }
         "/metrics" => {
-            if !authorized(req, &state.runtime.load().secrets.admin_token) {
+            if !authorized(&req, &state.runtime.load().secrets.admin_token) {
                 let mut r = problem(StatusCode::UNAUTHORIZED, "unauthorized", "Bearer-Token erforderlich");
                 r.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
                 return r;
@@ -395,24 +409,18 @@ fn authorized(req: &Request<Incoming>, expected: &str) -> bool {
     constant_time_eq(given.as_bytes(), expected.as_bytes())
 }
 
-/// Konstantzeit-Vergleich über SHA-256-Digests (gleich lang, unabhängig von der Eingabelänge).
-#[must_use]
-pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    let da = digest::digest(&digest::SHA256, a);
-    let db = digest::digest(&digest::SHA256, b);
-    da.as_ref().iter().zip(db.as_ref()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
+pub use crate::crypto::constant_time_eq;
 
 fn text(status: StatusCode, body: &str) -> Resp {
     build(status, "text/plain; charset=utf-8", Bytes::from(body.to_owned()))
 }
 
-fn json_resp(status: StatusCode, v: &serde_json::Value) -> Resp {
+pub(crate) fn json_resp(status: StatusCode, v: &serde_json::Value) -> Resp {
     build(status, "application/json", Bytes::from(v.to_string()))
 }
 
 /// Fehlerantwort nach RFC 9457.
-fn problem(status: StatusCode, code: &str, title: &str) -> Resp {
+pub(crate) fn problem(status: StatusCode, code: &str, title: &str) -> Resp {
     let body = json!({ "type": "about:blank", "title": title, "status": status.as_u16(), "code": code });
     build(status, "application/problem+json", Bytes::from(body.to_string()))
 }
@@ -443,13 +451,6 @@ fn secure_headers(r: &mut Resp, request_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn constant_time_eq_works() {
-        assert!(constant_time_eq(b"abc", b"abc"));
-        assert!(!constant_time_eq(b"abc", b"abd"));
-        assert!(!constant_time_eq(b"abc", b"abcd"));
-    }
 
     #[test]
     fn metrics_render() {

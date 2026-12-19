@@ -30,6 +30,16 @@ app_role = "stechuhr_app"
 owner_role = "stechuhr_owner"
 pool_size = 16
 
+[auth]
+web_session_hours = 12          # Browser: absolute Lebensdauer
+web_idle_minutes = 120          # Browser: Abmeldung nach Leerlauf
+app_session_days = 90           # Mobile App: absolute Lebensdauer
+app_idle_days = 30              # Mobile App: Abmeldung nach Leerlauf
+max_failed_logins = 5           # danach Sperre
+lockout_minutes = 15            # erste Sperre, verdoppelt sich, höchstens 24 h
+login_attempts_per_minute = 10  # je Client-IP
+totp_issuer = "PPC Stechuhr"
+
 [log]
 level = "info"    # error | warn | info | debug
 format = "json"   # json | text

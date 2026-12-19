@@ -27,7 +27,9 @@ global: session, webauthn_credential, totp_secret, audit_log, outbox, schema_mig
 
 | Tabelle | Wichtige Felder | Hinweise |
 |---------|-----------------|----------|
-| `user` | email (eindeutig), name, locale, tz, status | Passwort-Hash separat (`user_password`) |
+| `user` (`app_user`) | email (eindeutig, ohne Groß/Klein), name, locale, tz, status | Zugangsdaten separat in `user_credential` |
+| `user_credential` | password_hash (Argon2id-PHC), failed_logins, locked_until, totp_secret_enc, totp_enabled_at, totp_last_step | RLS: nur mit `stechuhr.user_id` der Person sichtbar (seit 0.2.0) |
+| `user_session` | token_sha256, csrf_sha256 (nur Browser), kind (`web`/`app`), expires_at, idle_secs, last_seen_at, client_ip, user_agent, revoked_at | Nur Hashes der Tokens; RLS über Token-Hash oder eigene Person (seit 0.2.0) |
 | `membership` | user_id, organization_id, role, cost_rate, hourly_rate, pin_hash, nfc_tag_hash | Rolle je Organisation |
 | `project` | client_id, name, color, billable, visibility, budget_hours, budget_amount, archived_at | |
 | `time_entry` | user_id, project_id, task_id, description, start_at, end_at, tz, billable, rate_snapshot, source (`web`/`app`/`kiosk`/`api`/`mcp`/`import`), voided_at, void_reason, locked | Ende `NULL` = laufender Timer (max. 1 je Benutzer) |
@@ -45,4 +47,6 @@ global: session, webauthn_credential, totp_secret, audit_log, outbox, schema_mig
 - Überschneidende Einträge desselben Benutzers sind standardmäßig verboten (konfigurierbar).
 - Stundensatz wird beim Speichern als `rate_snapshot` festgehalten; spätere Satzänderungen verändern alte Berichte nicht.
 - Geldbeträge als `bigint` in Cent + ISO-4217-Währung.
+- Kontext je Transaktion (immer `set_config(…, true)`, gilt nur bis Transaktionsende): `stechuhr.org_id` (Mandant), `stechuhr.user_id` (angemeldete Person), `stechuhr.login_email` (nur während der Anmeldung), `stechuhr.session_token` (Hash des vorgelegten Tokens), `stechuhr.audit_system` (mandantenlose Audit-Kette).
+- Audit-Kette: `hash = SHA-256(prev_hash ‖ kanonisches JSON)` je Mandant und für Anmeldungen; Prüfung mit `stechuhr-ctl audit verify`.
 - Jede Mandantentabelle hat Row-Level-Security auf `organization_id` ([ADR-0006](adr/0006-mandantenfaehigkeit.md)); eindeutige Indizes beginnen mit `organization_id`.

@@ -38,7 +38,43 @@ pub struct Config {
     pub trust: TrustConfig,
     pub database: DatabaseConfig,
     #[serde(default)]
+    pub auth: AuthConfig,
+    #[serde(default)]
     pub log: LogConfig,
+}
+
+/// Anmeldung und Sessions. Alle Felder haben sichere Standardwerte.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AuthConfig {
+    /// Browser-Session: absolute Lebensdauer und Leerlauf-Grenze.
+    pub web_session_hours: u32,
+    pub web_idle_minutes: u32,
+    /// Mobile App: absolute Lebensdauer und Leerlauf-Grenze.
+    pub app_session_days: u32,
+    pub app_idle_days: u32,
+    /// Fehlversuche bis zur Sperre und Dauer der ersten Sperre (verdoppelt sich je weiterem Fehlversuch, höchstens 24 h).
+    pub max_failed_logins: u32,
+    pub lockout_minutes: u32,
+    /// Anmeldeversuche je Client-IP und Minute.
+    pub login_attempts_per_minute: u32,
+    /// Aussteller-Name in Authenticator-Apps.
+    pub totp_issuer: String,
+}
+
+impl Default for AuthConfig {
+    fn default() -> Self {
+        Self {
+            web_session_hours: 12,
+            web_idle_minutes: 120,
+            app_session_days: 90,
+            app_idle_days: 30,
+            max_failed_logins: 5,
+            lockout_minutes: 15,
+            login_attempts_per_minute: 10,
+            totp_issuer: "PPC Stechuhr".to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -137,11 +173,16 @@ fn default_pool_size() -> usize {
 pub struct Secrets {
     /// Bearer-Token für `/metrics` und Admin-Endpunkte.
     pub admin_token: String,
+    /// 32 Byte als 64 Hex-Zeichen: verschlüsselt TOTP-Secrets in der Datenbank.
+    /// Verlust bedeutet: alle Personen müssen TOTP neu einrichten.
+    data_key: String,
+    #[serde(skip)]
+    key: Option<crate::crypto::DataKey>,
 }
 
 impl std::fmt::Debug for Secrets {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Secrets { admin_token: <redacted> }")
+        f.write_str("Secrets { admin_token: <redacted>, data_key: <redacted> }")
     }
 }
 
@@ -192,6 +233,17 @@ impl Config {
         check_range(&invalid, "server.request_timeout_secs", self.server.request_timeout_secs, 1, 600)?;
         check_range(&invalid, "server.max_header_bytes", self.server.max_header_bytes, 8192, 65_536)?;
         check_range(&invalid, "database.pool_size", self.database.pool_size, 1, 256)?;
+        let a = &self.auth;
+        check_range(&invalid, "auth.web_session_hours", a.web_session_hours, 1, 24 * 7)?;
+        check_range(&invalid, "auth.web_idle_minutes", a.web_idle_minutes, 5, 24 * 60)?;
+        check_range(&invalid, "auth.app_session_days", a.app_session_days, 1, 365)?;
+        check_range(&invalid, "auth.app_idle_days", a.app_idle_days, 1, 365)?;
+        check_range(&invalid, "auth.max_failed_logins", a.max_failed_logins, 3, 20)?;
+        check_range(&invalid, "auth.lockout_minutes", a.lockout_minutes, 1, 24 * 60)?;
+        check_range(&invalid, "auth.login_attempts_per_minute", a.login_attempts_per_minute, 1, 1000)?;
+        if a.totp_issuer.is_empty() || a.totp_issuer.len() > 64 || a.totp_issuer.contains(':') {
+            return Err(invalid("auth.totp_issuer: 1–64 Zeichen, kein Doppelpunkt".into()));
+        }
 
         if self.trust.allowed_peers.is_empty() {
             return Err(invalid("trust.allowed_peers darf nicht leer sein".into()));
@@ -255,13 +307,27 @@ impl Secrets {
             path: path.to_owned(),
             message: "ungültig (Feldnamen und Typen prüfen)".to_owned(),
         })?;
+        let invalid = |message: String| ConfigError::Invalid { path: path.to_owned(), message };
+        let mut s = s;
         if s.admin_token.len() < MIN_SECRET_LEN {
-            return Err(ConfigError::Invalid {
-                path: path.to_owned(),
-                message: format!("admin_token muss mindestens {MIN_SECRET_LEN} Zeichen lang sein"),
-            });
+            return Err(invalid(format!("admin_token muss mindestens {MIN_SECRET_LEN} Zeichen lang sein")));
         }
+        let key: [u8; 32] = crate::crypto::hex_decode(&s.data_key)
+            .ok()
+            .and_then(|k| k.try_into().ok())
+            .ok_or_else(|| invalid("data_key muss genau 64 Hex-Zeichen (32 Byte) haben".into()))?;
+        if key.iter().all(|&b| b == key[0]) {
+            return Err(invalid("data_key ist kein Zufallswert".into()));
+        }
+        s.data_key.clear();
+        s.key = Some(crate::crypto::DataKey::new(key));
         Ok(s)
+    }
+
+    /// Schlüssel für verschlüsselte Spalten (nach erfolgreichem `parse` immer vorhanden).
+    #[must_use]
+    pub fn data_key(&self) -> Option<&crate::crypto::DataKey> {
+        self.key.as_ref()
     }
 }
 
@@ -332,10 +398,17 @@ mod tests {
     #[test]
     fn secrets_need_length_and_do_not_leak() {
         let p = Path::new("secrets.toml");
-        assert!(Secrets::parse("admin_token = \"short\"", p).is_err());
+        let key = "0123456789abcdef".repeat(4);
+        assert!(Secrets::parse(&format!("admin_token = \"short\"\ndata_key = \"{key}\""), p).is_err());
         let err = Secrets::parse("admin_token = 42 # geheim", p).unwrap_err().to_string();
         assert!(!err.contains("geheim"));
-        let ok = Secrets::parse(&format!("admin_token = \"{}\"", "a".repeat(32)), p).unwrap();
+        let tok = "a".repeat(32);
+        assert!(Secrets::parse(&format!("admin_token = \"{tok}\""), p).is_err(), "data_key fehlt");
+        assert!(Secrets::parse(&format!("admin_token = \"{tok}\"\ndata_key = \"abcd\""), p).is_err());
+        let zeros = "0".repeat(64);
+        assert!(Secrets::parse(&format!("admin_token = \"{tok}\"\ndata_key = \"{zeros}\""), p).is_err());
+        let ok = Secrets::parse(&format!("admin_token = \"{tok}\"\ndata_key = \"{key}\""), p).unwrap();
         assert!(!format!("{ok:?}").contains("aaaa"));
+        assert!(ok.data_key().is_some());
     }
 }

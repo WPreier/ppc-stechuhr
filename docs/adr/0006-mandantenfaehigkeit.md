@@ -23,6 +23,15 @@ Mandantentrennung wäre der schwerste denkbare Datenschutzvorfall.
 5. Plattform-Administration (Mandanten anlegen, sperren, löschen) nur über `stechuhr-ctl` auf dem Host.
 6. Export und Löschung je Mandant (DSGVO, Vertragsende) als eigene, auditierte Vorgänge.
 
+## Nachtrag 0.2.0: Zugriffe ohne Mandant
+
+Anmeldung, eigenes Profil und Sessions brauchen Zugriffe, bevor ein Mandant feststeht.
+Statt RLS dafür abzuschalten, gibt es eng begrenzte Policies mit eigenen Kontext-Variablen:
+`stechuhr.login_email` (nur `SELECT` auf das eine Konto während der Anmeldung),
+`stechuhr.session_token` (nur die Session mit diesem Token-Hash) und `stechuhr.user_id`
+(eigene Person, eigene Mitgliedschaften und deren Mandanten-Namen, eigene Zugangsdaten).
+Die Mandantentabellen selbst bleiben ausschließlich über `stechuhr.org_id` erreichbar.
+
 ## Konsequenzen
 - Tests: für jeden Endpunkt ein automatischer Fremdmandanten-Test; zusätzlich SQL-Tests, die RLS ohne Code-Filter prüfen.
 - Ressourcen-Fairness: Rate-Limits je Mandant, Berichte mit Zeitlimit.

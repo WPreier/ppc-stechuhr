@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Version siehe [`VERSION`](../VERSION). Phase 1 (Kern-Server) läuft; Plan: [PLAN.md](PLAN.md).
 
-## Umgesetzt (0.1.0)
+## Umgesetzt (0.1.0 und 0.2.0)
 
 | Bereich | Stand | Tests |
 |---------|-------|-------|
@@ -22,13 +22,22 @@ Version siehe [`VERSION`](../VERSION). Phase 1 (Kern-Server) läuft; Plan: [PLAN
 | Mandantentrennung | RLS mit `FORCE` auf allen Mandantentabellen, zusammengesetzte Fremdschlüssel | Integration |
 | Unveränderlichkeit | Stempel und Audit per Trigger gegen UPDATE/DELETE/TRUNCATE geschützt, auch für den Eigentümer | Integration |
 | Betrieb | systemd-Unit (notify, Watchdog, Sandbox), sysusers, tmpfiles, Reload per SIGHUP (fail-closed) | – |
+| Anmeldung (0.2.0) | Argon2id 64 MiB/t=3, Dummy-Hash gegen Konto-Erkennung, Sperre mit Verdopplung, Ratenlimit je IP, Rehash bei neuen Parametern | Unit + E2E |
+| Sessions (0.2.0) | Browser-Cookie `__Host-` mit CSRF-Token, App-Bearer-Token, nur Hashes gespeichert, Leerlauf und absolute Ablaufzeit, Abmelden, Passwortwechsel beendet andere Sessions | E2E |
+| TOTP (0.2.0) | RFC 6238 eigene Implementierung, Testvektoren aus RFC 4226/6238, Replay-Schutz, Secret mit ChaCha20-Poly1305 verschlüsselt | Unit + E2E |
+| Rollen (0.2.0) | feste Matrix Rolle × Berechtigung, Prüfung je Endpunkt, fremde Mandanten → 404 | Unit + E2E |
+| API (0.2.0) | `/auth/login`, `/auth/logout`, `/me`, `/me/password`, `/me/totp/*`, `/orgs/{org}/clock`, `/clock/events`, `/timer`, `/timer/start`, `/timer/stop`, `/time-entries`, `/projects`, `/members` | E2E |
+| Audit-Kette (0.2.0) | SHA-256-Kette je Mandant und für Anmeldungen, Advisory-Lock gegen Verzweigung, `stechuhr-ctl audit verify` erkennt Manipulation | Unit + E2E |
+| Verwaltung (0.2.0) | `stechuhr-ctl org create`, `user add`, `user set-password`, `user reset-mfa` (Passwort nur über stdin) | E2E |
 
 ## Offen in Phase 1
 
-- Authentifizierung (Argon2id, TOTP, Sitzungen, CSRF), RBAC
-- REST-API für Kunden, Projekte, Tätigkeiten, Tags, Zeiteinträge, Timer, Stempel
-- Audit-Hash-Kette im Dienst (Berechnung, `stechuhr-ctl audit verify`)
-- `stechuhr-ctl backup`, Mandanten anlegen (`stechuhr-ctl org create`)
+- MFA-Pflicht je Rolle (Inhaber, Admin, Manager, Buchhaltung), Wiederherstellungscodes, Passkeys (WebAuthn)
+- ALTCHA (tannbru) nach Fehlversuchen, `Origin`-Prüfung zusätzlich zum CSRF-Token
+- Mitglieder einladen und Rollen ändern über die API (bisher `stechuhr-ctl user add`)
+- REST-API für Kunden, Tätigkeiten, Tags; Zeiteinträge bearbeiten und stornieren; Idempotency-Key
+- Mandanten-Einstellungen über die API (z. B. Ortsstempel einschalten); bis dahin per SQL als Eigentümer
+- `stechuhr-ctl backup`, Aufräumen abgelaufener Sessions
 - OpenAPI-Datei `api/openapi.yaml`
 - cargo-fuzz-Ziele, `hardening`-Crate (Landlock, Seccomp)
 - Security-Report-Skript
