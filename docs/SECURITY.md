@@ -53,8 +53,10 @@ absolut 12 h, Rotation nach Login und Rechteänderung, „überall abmelden“.
 | Kiosk | nur Stempel-Ereignisse für Benutzer mit gültiger PIN/Tag |
 | API-Token / MCP | Schnittmenge aus Token-Scopes und Rechten des Besitzers |
 
-- Jede Abfrage ist an `organization_id` gebunden (Mandantentrennung im Store, nicht nur im Handler); Tests prüfen jeden Endpunkt auf Fremdzugriff (IDOR).
-- IDs nach außen sind zufällige ULIDs, keine fortlaufenden Zahlen.
+- Jede Abfrage ist an `organization_id` gebunden (Mandantentrennung im Store, nicht nur im Handler) und wird zusätzlich durch PostgreSQL Row-Level-Security erzwungen; Tests prüfen jeden Endpunkt auf Fremdzugriff (IDOR).
+- Datenbankzugriff nur über Unix-Socket mit Peer-Auth; die Betriebsrolle `stechuhr_app` darf kein DDL, kein `TRUNCATE`, kein `DELETE` auf `audit_log` und umgeht RLS nicht.
+- Plattform-Admin (über alle Mandanten) nur über `stechuhr-ctl` auf dem Host, nicht über die Web-API.
+- IDs nach außen sind UUIDv7 (zufälliger Anteil 74 Bit), keine fortlaufenden Zahlen.
 - Rechteänderungen wirken sofort (Sitzungsrotation).
 
 ## 4. Integrität der Zeitdaten

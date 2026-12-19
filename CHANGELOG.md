@@ -11,6 +11,21 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-19
+
+### Added
+
+- Runbook `docs/DEPLOY_KMBHELP.md`: Vorbereitung des Zielhosts kmbhelp (PostgreSQL, Rollen mit Peer-Auth, Systembenutzer, Verzeichnisse) und Deploy-Zugang ohne Weitergabe privater Schlüssel.
+- ADR-0006 Mandantenfähigkeit mit Row-Level-Security.
+
+### Changed
+
+- Datenbank **PostgreSQL** lokal über Unix-Socket statt SQLite (ADR-0002 angenommen); Backup mit `pg_dump` und WAL-Archiv; Migrationen über `stechuhr-ctl migrate` mit eigener Eigentümer-Rolle.
+- Konfiguration **TOML** angenommen (ADR-0003).
+- Mehrere Mandanten je Installation ab Phase 1 (F-TM-11 Muss).
+- IDs als UUIDv7 statt ULID (nativer PostgreSQL-Typ `uuid`).
+- Zielhost Debian 13 `kmbhelp`; Web-Oberfläche als neue Seda-Site `127.0.0.1:8003`.
+
 ## [0.0.3] - 2026-12-19
 
 ### Changed

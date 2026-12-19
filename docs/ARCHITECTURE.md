@@ -24,11 +24,11 @@ secure-acme-dns. Siehe [INTEGRATIONS.md](INTEGRATIONS.md).
                     Internet
                         │ 443/tcp, 443/udp (h3)
 ┌───────────────────────▼──────────────────────────────────────────┐
-│ Linux-Host (Debian 13)                                           │
+│ Debian 13 Host kmbhelp                                           │
 │                                                                  │
 │  SeDat ──PROXY v2──► stechuhrd :8720  ──HMAC v2──► M-Con :8687   │
-│    │                    │  └── SQLite /var/lib/stechuhr/db       │
-│    └──PROXY v2──► Seda :9080 (PWA + /stechuhr-Doku)              │
+│    │                    │  └── PostgreSQL (Unix-Socket, lokal)   │
+│    └──PROXY v2──► Seda :8003 (PWA + /stechuhr-Doku)              │
 │                                                                  │
 │  stechuhrd Admin :8721 (nur Loopback / WireGuard)                │
 │  Backup-Timer ─► /var/backups/stechuhr ─► verschlüsselt offsite  │
@@ -53,7 +53,7 @@ crates/server/
   proxy_protocol        PROXY v1/v2-Parser (eigen, gefuzzt, Testvektoren aus SeDat)
   auth                  Argon2id, TOTP, WebAuthn/Passkeys, Sitzungen, API-Tokens
   rbac                  Rollen, Rechte, Mandantengrenzen
-  store                 SQLite (rusqlite), Migrationen, Schreib-Worker, Backup-API
+  store                 PostgreSQL (tokio-postgres), Migrationen, Mandanten-Kontext (RLS)
   audit                 Hash-Kette, Export, Verifikation
   report                Aggregation, CSV/JSON/PDF-Erzeugung
   mcon                  M-Con-Client (HMAC v2) + Webhook-Empfänger (webhook v2)
@@ -70,9 +70,11 @@ web/                    PWA (HTML, CSS, JS-Module), Auslieferung durch Seda
 
 ## 4. Datenhaltung
 
-- **SQLite** im WAL-Modus, `synchronous=FULL`, `foreign_keys=ON`, ein Schreib-Worker, viele Leser.
-- Migrationen nummeriert (`0001_init.sql` …), Tabelle `schema_migrations`, nur vorwärts; vor jeder Migration automatisches Backup.
-- Zeitstempel als UTC-Integer (Unix-Millisekunden) plus IANA-Zeitzone des Erfassungsorts.
+- **PostgreSQL** lokal (Debian-Paket), Verbindung nur über Unix-Socket mit Peer-Authentifizierung, kein Passwort, kein TCP.
+- Zwei Rollen: `stechuhr_owner` (Eigentümer, nur für Migrationen über `stechuhr-ctl migrate` als root) und `stechuhr_app` (Dienst, nur DML, kein `BYPASSRLS`). Der Dienst startet nicht, wenn Migrationen ausstehen (fail-closed).
+- **Mandantentrennung doppelt:** jede Abfrage im Code mit `organization_id` und zusätzlich Row-Level-Security; jede Transaktion setzt `SET LOCAL stechuhr.org_id` ([ADR-0006](adr/0006-mandantenfaehigkeit.md)).
+- Migrationen nummeriert (`0001_init.sql` …), Tabelle `schema_migrations`, nur vorwärts, jeweils in einer Transaktion; vor jeder Migration automatisches Backup.
+- Zeitstempel als `timestamptz` (UTC) plus IANA-Zeitzone des Erfassungsorts.
 - Zeiteinträge werden **nie physisch gelöscht**, sondern storniert (`voided_at`, `void_reason`). Physische Löschung nur über das DSGVO-Löschkonzept nach Ablauf der Aufbewahrungsfrist.
 - Datenmodell: [DATA_MODEL.md](DATA_MODEL.md).
 

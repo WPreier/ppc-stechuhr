@@ -4,7 +4,7 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Datenmodell (Entwurf)
 
-Alle Tabellen tragen `id` (ULID, Text), `created_at`, `updated_at` (UTC ms) und —
+Alle Tabellen tragen `id` (UUIDv7, Typ `uuid`), `created_at`, `updated_at` (`timestamptz`) und —
 außer globalen Tabellen — `organization_id`. Fremdschlüssel sind erzwungen.
 
 ```text
@@ -44,4 +44,5 @@ global: session, webauthn_credential, totp_secret, audit_log, outbox, schema_mig
 - Höchstens ein laufender Timer je Benutzer (Teilindex `WHERE end_at IS NULL`).
 - Überschneidende Einträge desselben Benutzers sind standardmäßig verboten (konfigurierbar).
 - Stundensatz wird beim Speichern als `rate_snapshot` festgehalten; spätere Satzänderungen verändern alte Berichte nicht.
-- Geldbeträge als Integer in Cent + ISO-4217-Währung.
+- Geldbeträge als `bigint` in Cent + ISO-4217-Währung.
+- Jede Mandantentabelle hat Row-Level-Security auf `organization_id` ([ADR-0006](adr/0006-mandantenfaehigkeit.md)); eindeutige Indizes beginnen mit `organization_id`.

@@ -34,7 +34,8 @@ Verzeichnisse:
 | Pfad | Inhalt | Rechte |
 |------|--------|--------|
 | `/etc/stechuhr/` | Konfiguration, Secrets | `root:stechuhr 0750` |
-| `/var/lib/stechuhr/` | SQLite-DB, WAL, Schlüssel | `stechuhr:stechuhr 0700` |
+| `/var/lib/stechuhr/` | Schlüssel, TLS-Material, Zustand | `stechuhr:stechuhr 0700` |
+| `/var/lib/postgresql/` | PostgreSQL-Daten (Debian-Standard) | `postgres:postgres 0700` |
 | `/var/backups/stechuhr/` | lokale Backups (verschlüsselt) | `stechuhr:stechuhr 0700` |
 | `/run/stechuhr/` | Admin-Socket | `stechuhr:stechuhr 0700` |
 
@@ -43,8 +44,9 @@ Verzeichnisse:
 ```ini
 [Unit]
 Description=PPC-Stechuhr
-After=network-online.target
+After=network-online.target postgresql.service
 Wants=network-online.target
+Requires=postgresql.service
 
 [Service]
 Type=notify
@@ -73,6 +75,7 @@ RestrictSUIDSGID=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/run/postgresql
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
@@ -101,19 +104,20 @@ Prüfung: `systemd-analyze security stechuhr` Ziel-Score ≤ 2,0 („OK“).
 
 | Was | Wie | Wann | Aufbewahrung |
 |-----|-----|------|--------------|
-| SQLite-DB | Online-Backup-API (konsistent, ohne Stopp) → komprimiert → AES-256-GCM | stündlich | 48 h lokal |
+| PostgreSQL | `pg_dump -Fc` der DB `stechuhr` (konsistent, ohne Stopp) → AES-256-GCM | stündlich | 48 h lokal |
+| PostgreSQL WAL | kontinuierliche WAL-Archivierung für Point-in-Time-Recovery (`archive_command`, später pgBackRest, MIT) | laufend | 7 Tage |
 | Tagessicherung | wie oben, offsite (rsync/S3-kompatibel, Schlüssel offline) | täglich | 30 Tage, 12 Monatsstände, 7 Jahresstände |
 | Konfiguration | Git (ohne Secrets) + verschlüsselte Secrets-Kopie | bei Änderung | dauerhaft |
 | Audit-Anker | signiert per E-Mail (M-Con) an Archivpostfach | täglich | gesetzliche Frist |
 
-- `stechuhr-ctl backup create|list|verify|restore` — `verify` öffnet die Sicherung, prüft `PRAGMA integrity_check` und die Audit-Kette.
+- `stechuhr-ctl backup create|list|verify|restore` — `verify` spielt die Sicherung in eine temporäre Datenbank ein und prüft Schema-Version und Audit-Kette.
 - **Restore-Drill monatlich** auf Testsystem, Ergebnis im Betriebsprotokoll.
 - Ziel: RPO ≤ 1 h, RTO ≤ 1 h.
 
 ## 5. Überwachung
 
 - `/healthz`, `/readyz`, `/version` ohne Token (nur Loopback/Admin-Port), `/metrics` mit Bearer-Token.
-- Wichtige Metriken: Requests nach Status, Latenz-Histogramm, offene Timer, Sync-Rückstau, Schreib-Queue-Länge, DB-Größe, letzte erfolgreiche Sicherung, M-Con-Outbox, Zeitabweichung.
+- Wichtige Metriken: Requests nach Status, Latenz-Histogramm, offene Timer, Sync-Rückstau, DB-Verbindungen und -Latenz, DB-Größe, letzte erfolgreiche Sicherung, M-Con-Outbox, Zeitabweichung.
 - Alarme: Backup älter als 2 h, `/readyz` rot, Fehlerrate > 1 %, Zertifikat < 14 Tage gültig, Festplatte > 80 %.
 - Logs: journald (JSON), Aufbewahrung nach Datenschutzkonzept.
 
@@ -122,15 +126,14 @@ Prüfung: `systemd-analyze security stechuhr` Ziel-Score ≤ 2,0 („OK“).
 1. Release-Notes und CHANGELOG lesen; Signatur/Checksumme prüfen.
 2. `stechuhr-ctl backup create --tag pre-<version>`.
 3. Neues Binary installieren, `--validate` mit bestehender Konfiguration.
-4. `systemctl restart stechuhr` — Migrationen laufen automatisch in einer Transaktion; schlägt eine fehl, startet der Dienst nicht und die DB bleibt unverändert.
+4. `stechuhr-ctl migrate` als root (DB-Rolle `stechuhr_owner`), jede Migration in einer Transaktion; schlägt eine fehl, bleibt die DB unverändert. Danach `systemctl restart stechuhr`. Der Dienst startet nie mit ausstehenden Migrationen.
 5. Rollback: altes Binary + Backup `pre-<version>` zurückspielen (Migrationen sind nur vorwärts).
 
 Patch-Releases sind immer migrationsfrei. Minor-Releases dürfen additive Migrationen enthalten.
 
 ## 7. Hochverfügbarkeit (optional, ab Phase 5)
 
-- Warm-Standby: Streaming-Kopie der SQLite-WAL (z. B. per eigenem Replikations-Job) auf Zweitserver, manuelles Umschalten über SeDat-Upstream-Pool.
-- Für echte Aktiv/Aktiv-Setups: PostgreSQL-Adapter.
+- Warm-Standby: PostgreSQL-Streaming-Replikation auf einen Zweitserver (TLS mit Zertifikaten über secure-acme-dns), manuelles Umschalten über den SeDat-Upstream-Pool.
 
 ## 8. Betriebshandbuch-Checklisten
 

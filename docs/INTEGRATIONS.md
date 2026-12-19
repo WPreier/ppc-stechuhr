@@ -37,7 +37,7 @@ upstream = "http://127.0.0.1:8720"
 
 [[routes.hosts.paths]]
 prefix = "/"
-upstream = "http://127.0.0.1:9080"   # Seda mit PWA
+upstream = "http://127.0.0.1:8003"   # Seda-Site mit PWA (Port auf kmbhelp prüfen)
 ```
 
 - `stechuhrd` akzeptiert Verbindungen nur von `trust.allowed_peers` (Standard `127.0.0.1/32`, `::1/128`) und liest die Client-IP ausschließlich aus PROXY v1/v2 (Parser eigen, gefuzzt; Testvektoren aus `sedat/tests/proxy_protocol.rs`).
@@ -72,9 +72,9 @@ upstream = "http://127.0.0.1:9080"   # Seda mit PWA
   ```
 
 - HMAC-SHA256, Secret ≥ 32 Byte, eigener Client-Key `stechuhr` in M-Con, `from` aus `allowed_from`.
-- Idempotency-Key = `stechuhr:<event-type>:<ulid>` → Wiederholungen nach Netzfehlern erzeugen keine Doppel-Mails.
+- Idempotency-Key = `stechuhr:<event-type>:<uuid>` → Wiederholungen nach Netzfehlern erzeugen keine Doppel-Mails.
 - `mcon.base_url` nur `https://` oder literal Loopback-`http://`, keine Weiterleitungen (wie tannbru).
-- Lokale Outbox in SQLite mit Wiederholung (exponentielles Backoff), Status sichtbar im Admin-Bereich.
+- Lokale Outbox in PostgreSQL mit Wiederholung (exponentielles Backoff), Status sichtbar im Admin-Bereich.
 
 Verwendung: Einladungen, Passwort-/Passkey-Wiederherstellung, Erinnerungen
 (Timer läuft, Stunden fehlen, Freigabe ausständig), Wochen-/Monatsberichte,
