@@ -303,9 +303,20 @@ impl Secrets {
 
     pub fn parse(text: &str, path: &Path) -> Result<Self, ConfigError> {
         // Keine Zitate aus der Datei in Fehlermeldungen: sie könnten Secrets enthalten.
-        let s: Secrets = toml::from_str(text).map_err(|_| ConfigError::Parse {
-            path: path.to_owned(),
-            message: "ungültig (Feldnamen und Typen prüfen)".to_owned(),
+        let s: Secrets = toml::from_str(text).map_err(|e| {
+            // Nur der Name eines fehlenden Feldes wird genannt, nie Inhalte der Datei.
+            let msg = e.message();
+            let missing = msg
+                .strip_prefix("missing field `")
+                .and_then(|r| r.split('`').next())
+                .filter(|f| matches!(*f, "admin_token" | "data_key"));
+            ConfigError::Parse {
+                path: path.to_owned(),
+                message: missing.map_or_else(
+                    || "ungültig (Feldnamen und Typen prüfen)".to_owned(),
+                    |f| format!("Pflichtfeld {f} fehlt"),
+                ),
+            }
         })?;
         let invalid = |message: String| ConfigError::Invalid { path: path.to_owned(), message };
         let mut s = s;
@@ -403,7 +414,8 @@ mod tests {
         let err = Secrets::parse("admin_token = 42 # geheim", p).unwrap_err().to_string();
         assert!(!err.contains("geheim"));
         let tok = "a".repeat(32);
-        assert!(Secrets::parse(&format!("admin_token = \"{tok}\""), p).is_err(), "data_key fehlt");
+        let err = Secrets::parse(&format!("admin_token = \"{tok}\""), p).unwrap_err().to_string();
+        assert!(err.contains("Pflichtfeld data_key fehlt"), "{err}");
         assert!(Secrets::parse(&format!("admin_token = \"{tok}\"\ndata_key = \"abcd\""), p).is_err());
         let zeros = "0".repeat(64);
         assert!(Secrets::parse(&format!("admin_token = \"{tok}\"\ndata_key = \"{zeros}\""), p).is_err());
