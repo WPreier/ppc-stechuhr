@@ -52,19 +52,17 @@ apt install -y postgresql
 pg_lsclusters            # Debian 13: Version 17, Cluster "main"
 ```
 
-Läuft PostgreSQL bereits für andere Dienste, nichts an `listen_addresses`
-ändern. Ist es neu und nur für die Stechuhr, TCP abschalten.
+**`listen_addresses` nicht ändern.** Auf kmbhelp nutzen andere Dienste (Datenbanken
+`kmbhelp`, `seal`, ein pnpm-Dienst) PostgreSQL über `localhost:5432`. Die Stechuhr braucht
+kein TCP: Sie verbindet sich nur über den Unix-Socket, und ihre Rollen werden in
+`pg_hba.conf` für TCP ausdrücklich abgewiesen (A4).
 
-> **Prüfen vorher:** Welche anderen Datenbanken und TCP-Verbindungen gibt es?
-> `sudo -u postgres psql -lqt | cut -d'|' -f1` und
-> `sudo -u postgres psql -c "select datname, usename, client_addr from pg_stat_activity where client_addr is not null"`.
-> Nutzt ein anderer Dienst `localhost:5432`, die Datei `10-nur-socket.conf` wieder entfernen
-> und `systemctl restart postgresql`.
+Falls `10-nur-socket.conf` angelegt wurde, wieder entfernen:
 
 ```bash
-PGV=$(pg_lsclusters -h | awk 'NR==1{print $1}')
-echo "listen_addresses = ''" > /etc/postgresql/$PGV/main/conf.d/10-nur-socket.conf
+rm -f /etc/postgresql/17/main/conf.d/10-nur-socket.conf
 systemctl restart postgresql
+ss -lnt | grep 5432      # muss wieder 127.0.0.1:5432 zeigen
 ```
 
 ### A3. Systembenutzer und Verzeichnisse
@@ -110,11 +108,21 @@ stechuhr   root       stechuhr_owner
 EOF
 ```
 
-In `/etc/postgresql/$PGV/main/pg_hba.conf` **vor** der ersten bestehenden
-`local`-Zeile einfügen:
+In `/etc/postgresql/$PGV/main/pg_hba.conf` **ganz oben** (vor allen bestehenden
+`local`- und `host`-Zeilen) einfügen. Die erste passende Zeile gewinnt: Socket mit
+Peer-Zuordnung erlaubt, jede TCP-Verbindung dieser Rollen abgewiesen.
 
 ```text
 local   stechuhr   stechuhr_app,stechuhr_owner   peer map=stechuhr
+local   all        stechuhr_app,stechuhr_owner   reject
+host    all        stechuhr_app,stechuhr_owner   0.0.0.0/0   reject
+host    all        stechuhr_app,stechuhr_owner   ::/0        reject
+```
+
+Test TCP-Sperre (muss mit `pg_hba.conf rejects connection` scheitern):
+
+```bash
+psql -h 127.0.0.1 -d stechuhr -U stechuhr_app -c 'select 1'
 ```
 
 ```bash
@@ -133,7 +141,8 @@ auf `185.44.54.99` setzen. Das Zertifikat holt SeDat wie bei den anderen Domains
 ### A6. Rückmeldung
 
 **Stand 2026-12-19:** A1 bis A5 erledigt. PostgreSQL 17 (Cluster `main`) war bereits
-installiert; `listen_addresses = ''` ist gesetzt (siehe Prüfhinweis in A2). Peer-Tests aus A4
+installiert und wird von anderen Diensten per TCP genutzt; `listen_addresses` bleibt unverändert
+(`10-nur-socket.conf` entfernt), die Stechuhr-Rollen werden für TCP per `pg_hba.conf` abgewiesen. Peer-Tests aus A4
 bestanden (Owner nur für root, App nur für `stechuhr`, Vertauschung abgelehnt).
 Port 8003 ist von Seda belegt, die Web-Oberfläche bekommt 8004. Hostname `zeit.ppc.at`.
 Deploy-Zugang: Weg B1 (Remote Control mit Wolfgangs SSH-Zugang).
