@@ -424,3 +424,31 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# --- PPC-Stechuhr ---
+# Go
+/stechuhrd
+/stechuhr-ctl
+/dist/
+/reports/
+*.test
+*.out
+# Laufzeitdaten und Secrets
+*.db
+*.db-wal
+*.db-shm
+secrets.yaml
+!configs/secrets.yaml.example
+*.pem
+*.key
+# Android
+.gradle/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+# iOS
+DerivedData/
+*.xcuserstate
+xcuserdata/
