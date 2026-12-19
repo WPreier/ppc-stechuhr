@@ -47,7 +47,7 @@ jobs:
           test "$(./target/release/stechuhrd --version)" = "stechuhrd $(cat VERSION)"
           test "$(./target/release/stechuhr-ctl --version)" = "stechuhr-ctl $(cat VERSION)"
           sed "s|/run/postgresql|/tmp|" configs/stechuhr.toml.example > /tmp/s.toml
-          printf 'admin_token = "%s"\n' "$(head -c 32 /dev/urandom | base64)" > /tmp/secrets.toml
+          printf 'admin_token = "%s"\ndata_key = "%s"\n' "$(head -c 32 /dev/urandom | base64)" "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" > /tmp/secrets.toml
           chmod 0600 /tmp/secrets.toml
           ./target/release/stechuhrd --config /tmp/s.toml --secrets /tmp/secrets.toml --validate
 

@@ -11,6 +11,29 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
+### Added
+
+- Anmeldung per E-Mail und Passwort (`POST /api/v1/auth/login`): Argon2id (64 MiB, t=3, RFC 9106), gleiche Antwort und Laufzeit für unbekannte Konten, Sperre nach Fehlversuchen (verdoppelnd, höchstens 24 h), Ratenbegrenzung je Client-IP.
+- Sessions für Browser (Cookie `__Host-stechuhr_session`, `HttpOnly`, `Secure`, `SameSite=Strict`, CSRF-Token) und Mobile Apps (Bearer-Token); nur SHA-256 der Tokens gespeichert, Leerlauf- und absolute Ablaufzeit, Abmelden.
+- Zweiter Faktor TOTP (RFC 6238, eigene Implementierung, Replay-Schutz); Secret verschlüsselt mit ChaCha20-Poly1305 und neuem `data_key` in `secrets.toml`.
+- Passwort ändern (beendet alle anderen Sessions), `GET /api/v1/me`.
+- Rollen und Berechtigungen je Mandant (`rbac.rs`), Prüfung bei jedem Mandanten-Endpunkt; fremde Mandanten antworten mit 404.
+- Stempeln `in`/`out`/`break_start`/`break_end` mit Zustandsprüfung, optionalem Ortsstempel (nur wenn der Mandant ihn erlaubt), Stempel-Liste.
+- Timer starten/stoppen, laufender Timer, Zeiteinträge, Projekte anlegen/auflisten, Mitgliederliste.
+- Audit-Hash-Kette je Mandant und für Anmeldungen; `stechuhr-ctl audit verify`.
+- `stechuhr-ctl org create`, `user add`, `user set-password`, `user reset-mfa`.
+- Schema 0002: `user_credential`, `user_session`, Kontext-Variablen `stechuhr.user_id`, `stechuhr.login_email`, `stechuhr.session_token`, `stechuhr.audit_system`.
+- `[auth]`-Abschnitt in der Konfiguration (Ablaufzeiten, Sperre, Ratenlimit, TOTP-Aussteller).
+
+### Changed
+
+- `secrets.toml` braucht zusätzlich `data_key` (64 Hex-Zeichen); ohne ihn startet der Dienst nicht.
+- Neue Abhängigkeit `argon2` (RustCrypto, MIT/Apache-2.0) mit `blake2`, `base64ct`, `cpufeatures`, `zeroize`; `uuid` mit Feature `serde`.
+
+## [0.2.0] - 2026-12-19
+
 ## [0.1.0] - 2026-12-19
 
 ### Added

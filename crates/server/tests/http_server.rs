@@ -29,7 +29,11 @@ struct Server {
 
 async fn start(config_text: &str, pool: Option<deadpool_postgres::Pool>) -> Server {
     let config = Config::parse(config_text, Path::new("test.toml")).unwrap();
-    let secrets = Secrets::parse(&format!("admin_token = \"{TOKEN}\""), Path::new("s.toml")).unwrap();
+    let secrets = Secrets::parse(
+        &format!("admin_token = \"{TOKEN}\"\ndata_key = \"{}\"", "0123456789abcdef".repeat(4)),
+        Path::new("s.toml"),
+    )
+    .unwrap();
     let state = Arc::new(AppState::new(Runtime { config, secrets }, pool));
     let (tx, rx) = watch::channel(false);
     let p = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -68,7 +72,7 @@ async fn routes_headers_proxy_and_auth() {
     assert!(r.contains("cache-control: no-store"));
 
     let r = raw(srv.admin, &get("/readyz", "")).await;
-    assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"db_schema\":1"), "{r}");
+    assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"db_schema\":2"), "{r}");
 
     // Plain HTTP (auto) mit gültiger Request-ID von SeDat.
     let r = raw(srv.public, &get("/api/v1/version", "x-request-id: abc-123\r\n")).await;

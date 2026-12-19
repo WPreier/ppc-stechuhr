@@ -193,8 +193,11 @@ Erstinstallation (einmalig):
 cd /opt/ppc-stechuhr && git pull --ff-only origin main
 install -m 0640 -o root -g stechuhr configs/stechuhr.toml.example /etc/stechuhr/stechuhr.toml
 umask 077
-printf 'admin_token = "%s"\n' "$(head -c 32 /dev/urandom | base64)" > /etc/stechuhr/secrets.toml
+printf 'admin_token = "%s"\ndata_key = "%s"\n' "$(head -c 32 /dev/urandom | base64)" \
+  "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" > /etc/stechuhr/secrets.toml
 chown root:stechuhr /etc/stechuhr/secrets.toml && chmod 0640 /etc/stechuhr/secrets.toml
+# data_key getrennt vom Datenbank-Backup sichern (z. B. Passwort-Manager):
+# ohne ihn müssen alle Personen TOTP neu einrichten.
 install -m 0644 deploy/stechuhr.service /etc/systemd/system/
 systemctl daemon-reload
 ```
@@ -219,7 +222,25 @@ curl -fsS http://127.0.0.1:8721/readyz && curl -fsS http://127.0.0.1:8721/versio
 journalctl -u stechuhr -n 30 --no-pager
 ```
 
-`stechuhr-ctl backup` folgt in einer späteren 0.1.x; bis dahin sichert `pg_dump` vor jedem Update.
+`stechuhr-ctl backup` folgt später; bis dahin sichert `pg_dump` vor jedem Update.
+
+**Update von 0.1.x auf 0.2.0:** vor dem Neustart `data_key` in `secrets.toml` ergänzen, sonst
+startet der Dienst nicht (`--validate` meldet es):
+
+```bash
+printf 'data_key = "%s"\n' "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" >> /etc/stechuhr/secrets.toml
+```
+
+Ersten Mandanten und erste Person anlegen (als root, Passwort wird verdeckt abgefragt):
+
+```bash
+ORG=$(stechuhr-ctl org create --name "Penguin Power Communication")
+stechuhr-ctl user add --org "$ORG" --email wolfgang@example.at --name "Wolfgang Preier" --role owner
+stechuhr-ctl audit verify --org "$ORG"
+```
+
+Hilfe bei gesperrten Konten oder verlorenem Telefon: `stechuhr-ctl user set-password --email …`
+(hebt die Sperre auf) und `stechuhr-ctl user reset-mfa --email …`. Beide beenden alle Sessions der Person.
 
 SeDat-Routen (in `/etc/sedat/sedat.toml` ergänzen, danach `sedat --validate`
 und Reload): siehe [INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge).

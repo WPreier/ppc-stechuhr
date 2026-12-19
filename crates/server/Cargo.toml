@@ -28,6 +28,7 @@ thiserror.workspace = true
 arc-swap.workspace = true
 ring.workspace = true
 uuid.workspace = true
+argon2.workspace = true
 
 [lints]
 workspace = true

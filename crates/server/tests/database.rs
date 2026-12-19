@@ -59,9 +59,9 @@ async fn migrations_rls_and_immutability() {
     assert!(matches!(db::ensure_current(&a).await, Err(db::DbError::Pending(_))));
 
     let mut o = owner(&t).await;
-    assert_eq!(db::migrate(&mut o).await.unwrap(), vec![1]);
+    assert_eq!(db::migrate(&mut o).await.unwrap(), vec![1, 2]);
     assert!(db::migrate(&mut o).await.unwrap().is_empty(), "zweiter Lauf ändert nichts");
-    assert_eq!(db::ensure_current(&a).await.unwrap(), 1);
+    assert_eq!(db::ensure_current(&a).await.unwrap(), 2);
 
     let (org_a, user_a) = seed_org(&mut o, "alpha").await;
     let (org_b, _user_b) = seed_org(&mut o, "beta").await;
@@ -71,8 +71,10 @@ async fn migrations_rls_and_immutability() {
     // Ohne Mandanten-Kontext sieht der Dienst nichts.
     let n: i64 = a.query_one("SELECT count(*) FROM project", &[]).await.unwrap().get(0);
     assert_eq!(n, 0);
-    let n: i64 = a.query_one("SELECT count(*) FROM app_user", &[]).await.unwrap().get(0);
-    assert_eq!(n, 0);
+    for table in ["app_user", "membership", "organization", "user_credential", "user_session", "audit_log"] {
+        let n: i64 = a.query_one(&format!("SELECT count(*) FROM {table}"), &[]).await.unwrap().get(0);
+        assert_eq!(n, 0, "{table} ohne Kontext sichtbar");
+    }
 
     // Mit Kontext A nur Daten von A.
     let tx = a.transaction().await.unwrap();

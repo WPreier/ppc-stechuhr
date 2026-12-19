@@ -60,7 +60,7 @@ Status: **geplant** = noch nicht im Code; die Prüfung K1–K8 wird beim Einbau 
 | `hyper` + `hyper-util` + `http` + `http-body-util` + `bytes` | MIT | HTTP/1.1-Server hinter SeDat | ✔ SeDat | Seda-Muster (synchroner Server) |
 | `rustls` + `tokio-rustls` | Apache-2.0/MIT/ISC | nur interne mTLS-Endpunkte (Kiosk, Admin) | ✔ SeDat | – |
 | Krypto-Provider: **`ring`** (entschieden) | Apache-2.0 + ISC | SHA-256, HMAC, ECDSA-P256-Verify, Ed25519, AES-256-GCM, Zufall; auch als `rustls`-Provider (Feature `ring`) | – (SeDat nutzt aws-lc-rs) | `aws-lc-rs`, falls dessen Lizenzprüfung positiv ausfällt |
-| `argon2` (RustCrypto) | MIT/Apache-2.0 | Passwort-Hashing Argon2id | – | `scrypt` (RustCrypto) |
+| `argon2` 0.6 (RustCrypto) — **im Einsatz seit 0.2.0** | MIT/Apache-2.0 | Passwort-Hashing Argon2id; ohne Default-Features (kein `password-hash`, kein `rand`), nur `alloc` + `zeroize`. Transitiv: `blake2`, `digest`, `base64ct`, `cpufeatures`, `zeroize` (alle RustCrypto, MIT/Apache-2.0). PHC-String-Format selbst implementiert | – | `scrypt` (RustCrypto) |
 | `tokio-postgres` + `postgres-types` | MIT/Apache-2.0 | PostgreSQL-Client (Unix-Socket, ohne TLS-Feature) | – | `sqlx` (MIT/Apache-2.0) |
 | `deadpool-postgres` | MIT/Apache-2.0 | Verbindungspool | – | eigener kleiner Pool |
 | `serde` + `serde_json` | MIT/Apache-2.0 | (De-)Serialisierung | ✔ beide | – |
@@ -85,7 +85,7 @@ Die Prüfung von SeDat/`aws-lc-rs` läuft getrennt und ändert diese Entscheidun
 einen Grund für einen einheitlichen Provider liefert.
 
 Bewusst **selbst implementiert** (klein, testbar, gefuzzt): PROXY-v1/v2-Parser, Router,
-UUIDv7-Erzeugung, TOTP (RFC 6238), ALTCHA-Verifikation, HMAC-v2-Signaturen für M-Con, Prometheus-Textformat,
+UUIDv7-Erzeugung, TOTP (RFC 6238, seit 0.2.0), Base32/Base64/Hex, PHC-Format für Argon2id, ALTCHA-Verifikation, HMAC-v2-Signaturen für M-Con, Prometheus-Textformat,
 sd_notify/Watchdog, minimaler PDF-Generator für Tabellenberichte, CSV.
 
 Nicht verwendet: ORMs, JWT-Bibliotheken, OpenSSL-Bindings (`openssl`, `openssl-sys` in `deny.toml` verboten), `chrono`, MD5/SHA-1/RC4/DES-Crates (Verbotsliste wie Seda).

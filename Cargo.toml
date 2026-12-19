@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/server", "crates/stechuhrd", "crates/stechuhr-ctl"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
@@ -31,7 +31,8 @@ clap = { version = "4.6", default-features = false, features = ["std", "derive",
 thiserror = "2.0"
 arc-swap = "1.9"
 ring = { version = "0.17", default-features = false, features = ["std"] }
-uuid = { version = "1.29", default-features = false, features = ["std", "v4", "v7"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+uuid = { version = "1.29", default-features = false, features = ["std", "v4", "v7", "serde"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -42,6 +43,12 @@ expect_used = "deny"
 panic = "deny"
 dbg_macro = "deny"
 todo = "deny"
+
+# Argon2 ist im Debug-Build sehr langsam; Tests sollen trotzdem zügig laufen.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

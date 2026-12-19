@@ -23,7 +23,7 @@ Schwachstellen: [../SECURITY.md](../SECURITY.md).
 | Verfahren | Einsatz | Umsetzung |
 |-----------|---------|-----------|
 | **Passkeys / WebAuthn** | bevorzugter Login Web + Apps | FIDO2, `userVerification=required`; Bibliothek nach Prüfung (siehe DEPENDENCIES) oder schlanke Eigenimplementierung der Verifikation (ES256/EdDSA über den Krypto-Provider) |
-| Passwort + **TOTP** | Fallback | Argon2id (`m=64 MiB, t=3, p=1`, 16-Byte-Salt), Mindestlänge 12, Abgleich gegen lokale Liste geleakter Passwörter (k-Anonymität ohne Fremd-API optional) |
+| Passwort + **TOTP** | Fallback (seit 0.2.0 umgesetzt) | Argon2id (`m=64 MiB, t=3, p=1`, 16-Byte-Salt, RFC 9106), höchstens 4 Berechnungen parallel, Mindestlänge 12 Zeichen, kein Teil der E-Mail-Adresse; Abgleich gegen lokale Liste geleakter Passwörter geplant. TOTP nach RFC 6238 (SHA-1, 6 Stellen, 30 s, ±1 Schritt), Replay-Schutz über den zuletzt benutzten Schritt, Secret mit ChaCha20-Poly1305 und `data_key` verschlüsselt |
 | Wiederherstellungscodes | MFA-Verlust | 10 Einmalcodes, gehasht gespeichert |
 | **Geräte-Schlüssel** | Mobile Apps | ECDSA P-256 im Android Keystore (StrongBox) / iOS Secure Enclave, Registrierung nur nach Login + Bestätigung |
 | Kiosk-PIN + NFC/QR | Terminal | PIN nur am registrierten Kiosk-Gerät gültig; Kiosk selbst authentisiert sich per mTLS-Zertifikat |
@@ -32,14 +32,22 @@ Schwachstellen: [../SECURITY.md](../SECURITY.md).
 
 **MFA-Pflicht** für Rollen Inhaber, Admin, Manager, Buchhaltung.
 
-**Brute-Force-Schutz:** Rate-Limit je IP und je Konto (exponentiell), ALTCHA-Challenge
-nach 3 Fehlversuchen, Konto-Sperre nur temporär (kein Aussperr-DoS), Ereignis im Audit-Log.
+**Brute-Force-Schutz (0.2.0):** Ratenlimit je Client-IP (Standard 10 Versuche/Minute, auch für
+Passwort-Bestätigungen), Konto-Sperre ab 5 Fehlversuchen für 15 min, je weiterem Fehlversuch
+doppelt so lang, höchstens 24 h (nur temporär, kein dauerhaftes Aussperren). Unbekannte Konten,
+falsches Passwort und Sperre ergeben dieselbe Antwort; für unbekannte Konten wird ein Dummy-Hash
+geprüft, damit die Antwortzeit nichts verrät. Jeder Versuch steht in der Audit-Kette.
+ALTCHA-Challenge (tannbru) nach 3 Fehlversuchen ist geplant.
 
-**Sitzungen:** Cookie `__Host-stechuhr` (`Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`),
-256-Bit-Zufall, serverseitig gespeichert (Hash), Leerlauf-Ablauf 30 min (konfigurierbar),
-absolut 12 h, Rotation nach Login und Rechteänderung, „überall abmelden“.
+**Sitzungen (0.2.0):** Browser: Cookie `__Host-stechuhr_session` (`Secure`, `HttpOnly`,
+`SameSite=Strict`, `Path=/`), absolut 12 h, Leerlauf 120 min. Mobile Apps: Bearer-Token,
+absolut 90 Tage, Leerlauf 30 Tage. Alle Werte in `[auth]` konfigurierbar. Tokens sind 256 Bit
+Zufall; gespeichert wird nur SHA-256. Ein Browser-Token wird nicht als Bearer akzeptiert und
+umgekehrt. Neues Token bei jedem Login; Passwortwechsel, `set-password` und `reset-mfa`
+beenden die anderen bzw. alle Sessions. MFA-Pflicht je Rolle folgt.
 
-**CSRF:** `SameSite=Strict` + Synchronizer-Token für alle zustandsändernden Requests + `Origin`-Prüfung.
+**CSRF (0.2.0):** `SameSite=Strict` + Synchronizer-Token (`X-CSRF-Token`, Hash in der Session)
+für alle Browser-Anfragen außer `GET`. Zusätzliche `Origin`-Prüfung ist geplant.
 
 ## 3. Autorisierung (RBAC)
 
@@ -52,6 +60,20 @@ absolut 12 h, Rotation nach Login und Rechteänderung, „überall abmelden“.
 | Buchhaltung | Berichte und Exporte lesen, keine Änderungen |
 | Kiosk | nur Stempel-Ereignisse für Benutzer mit gültiger PIN/Tag |
 | API-Token / MCP | Schnittmenge aus Token-Scopes und Rechten des Besitzers |
+
+Umgesetzte Matrix (0.2.0, `crates/server/src/rbac.rs`, durch Tests festgeschrieben):
+
+| Berechtigung | owner | admin | manager | member | accountant | kiosk |
+|--------------|:-----:|:-----:|:-------:|:------:|:----------:|:-----:|
+| `ClockOwn` eigene Stempel | ✔ | ✔ | ✔ | ✔ | ✔ | – |
+| `TrackOwn` eigene Zeiten, Timer, Projekte lesen | ✔ | ✔ | ✔ | ✔ | ✔ | – |
+| `ViewTeam` Mitglieder, Zeiten anderer | ✔ | ✔ | ✔ | – | ✔ | – |
+| `ManageProjects` | ✔ | ✔ | ✔ | – | – | – |
+| `ManageMembers` | ✔ | ✔ | – | – | – | – |
+| `ManageOrg` | ✔ | ✔ | – | – | – | – |
+| `KioskClock` | ✔ | – | – | – | – | ✔ |
+
+Rollen vergeben: `owner` alle, `admin` alle außer `owner`, sonst niemand.
 
 - Jede Abfrage ist an `organization_id` gebunden (Mandantentrennung im Store, nicht nur im Handler) und wird zusätzlich durch PostgreSQL Row-Level-Security erzwungen; Tests prüfen jeden Endpunkt auf Fremdzugriff (IDOR).
 - Datenbankzugriff nur über Unix-Socket mit Peer-Auth; die Betriebsrolle `stechuhr_app` darf kein DDL, kein `TRUNCATE`, kein `DELETE` auf `audit_log` und umgeht RLS nicht.

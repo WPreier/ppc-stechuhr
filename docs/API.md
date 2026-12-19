@@ -24,7 +24,40 @@ die Grundsätze.
 
 - **Rate-Limits:** Header `RateLimit-Policy` / `RateLimit` (IETF-Entwurf), 429 mit `Retry-After`.
 
-## Ressourcen (Auszug)
+## Umgesetzt (0.2.0)
+
+Basis `/api/v1`, nur über SeDat erreichbar. Fehler als RFC 9457 mit stabilem `code`.
+
+| Methode | Pfad | Berechtigung | Zweck |
+|---------|------|--------------|-------|
+| `POST` | `/auth/login` | – | `{email, password, totp?, client: "web"\|"app"}`. Browser: Cookie + `csrf_token`; App: `token` |
+| `POST` | `/auth/logout` | Session | Session beenden (Browser: Cookie wird gelöscht) |
+| `GET` | `/me` | Session | Profil, `mfa_enabled`, Mitgliedschaften |
+| `POST` | `/me/password` | Session | `{current_password, new_password}`; beendet alle anderen Sessions |
+| `POST` | `/me/totp/setup` | Session | `{current_password}` → `secret` (Base32) und `otpauth_uri` |
+| `POST` | `/me/totp/confirm` | Session | `{code}` schaltet TOTP ein |
+| `GET` | `/orgs/{org}/clock` | `ClockOwn` | Zustand `out`/`in`/`break`, seit wann, ob Ortsstempel erlaubt |
+| `POST` | `/orgs/{org}/clock` | `ClockOwn` | `{kind, client_time?, location?: {lat, lon, accuracy_m?}}` |
+| `GET` | `/orgs/{org}/clock/events?from=&to=&user_id=` | `ClockOwn`, fremde Person `ViewTeam` | Stempel (Standard: letzte 7 Tage, max. 1000) |
+| `GET` | `/orgs/{org}/timer` | `TrackOwn` | laufender Timer oder `null` |
+| `POST` | `/orgs/{org}/timer/start` | `TrackOwn` | `{project_id?, task_id?, description?, billable?}` |
+| `POST` | `/orgs/{org}/timer/stop` | `TrackOwn` | laufenden Timer beenden |
+| `GET` | `/orgs/{org}/time-entries?from=&to=&user_id=` | `TrackOwn`, fremde Person `ViewTeam` | Zeiteinträge |
+| `GET` | `/orgs/{org}/projects` | `TrackOwn` | aktive Projekte |
+| `POST` | `/orgs/{org}/projects` | `ManageProjects` | `{name, color?, billable?}` |
+| `GET` | `/orgs/{org}/members` | `ViewTeam` | Mitglieder mit Rolle |
+
+Regeln:
+
+- **Authentifizierung:** Browser mit Cookie `__Host-stechuhr_session`, Apps mit `Authorization: Bearer <token>`. Ein Token gilt nur auf dem Weg, für den es ausgestellt wurde.
+- **CSRF:** Browser-Anfragen außer `GET` brauchen `X-CSRF-Token` aus der Login-Antwort, sonst 403 `csrf`.
+- **Anmeldefehler** sind immer 401 `invalid_credentials` (unbekanntes Konto, falsches Passwort, gesperrt). Ist TOTP eingerichtet und fehlt der Code: 401 `mfa_required`. Zu viele Versuche je IP: 429 mit `Retry-After`.
+- **Stempel-Übergänge:** `in` nur abwesend, `break_start` nur bei Arbeit, `break_end` nur in Pause, `out` aus Arbeit oder Pause; sonst 409 `invalid_transition`. Ort nur bei `in`/`out` und nur wenn der Mandant den Ortsstempel erlaubt (sonst 422 `location_disabled`).
+- **Zeiten** als RFC 3339; Antworten immer UTC mit Mikrosekunden. In Query-Parametern `+` als `%2B` kodieren.
+- **Fremde Mandanten** und Mandanten ohne Mitgliedschaft antworten mit 404.
+- Body höchstens 64 KiB, nur `application/json`.
+
+## Ressourcen (Plan, Auszug)
 
 | Methode | Pfad | Zweck |
 |---------|------|-------|
@@ -32,21 +65,21 @@ die Grundsätze.
 | `POST` | `/auth/webauthn/begin` · `/auth/webauthn/finish` | Passkey-Login |
 | `POST` | `/auth/logout` | Sitzung beenden |
 | `GET` | `/me` | eigenes Profil, Rollen, Einstellungen |
-| `GET/POST` | `/organizations/{org}/clients` | Kunden |
-| `GET/POST/PATCH` | `/organizations/{org}/projects` | Projekte |
-| `GET/POST` | `/organizations/{org}/projects/{id}/tasks` | Tätigkeiten |
-| `GET/POST` | `/organizations/{org}/tags` | Tags |
-| `GET/POST` | `/organizations/{org}/time-entries` | Zeiteinträge (Filter: Benutzer, Projekt, Zeitraum) |
-| `PATCH` | `/organizations/{org}/time-entries/{id}` | Ändern (mit Begründung, wenn gesperrt/fremd) |
-| `POST` | `/organizations/{org}/time-entries/{id}/void` | Stornieren mit Begründung |
-| `POST` | `/organizations/{org}/timer/start` · `/timer/stop` | Timer |
-| `POST` | `/organizations/{org}/clock` | Stempel `in` / `out` / `break_start` / `break_end` |
-| `GET` | `/organizations/{org}/reports/summary` · `/detailed` · `/weekly` | Berichte (`format=json|csv|pdf`) |
-| `GET/POST` | `/organizations/{org}/timesheets` · `/{id}/submit` · `/{id}/approve` · `/{id}/reject` | Freigaben |
-| `GET/POST` | `/organizations/{org}/time-off/requests` | Abwesenheitsanträge |
-| `GET/POST` | `/organizations/{org}/members` | Mitglieder, Einladungen |
-| `GET/POST/DELETE` | `/organizations/{org}/api-tokens` | API-Tokens |
-| `GET/POST/DELETE` | `/organizations/{org}/webhooks` | Webhooks |
+| `GET/POST` | `/orgs/{org}/clients` | Kunden |
+| `GET/POST/PATCH` | `/orgs/{org}/projects` | Projekte |
+| `GET/POST` | `/orgs/{org}/projects/{id}/tasks` | Tätigkeiten |
+| `GET/POST` | `/orgs/{org}/tags` | Tags |
+| `GET/POST` | `/orgs/{org}/time-entries` | Zeiteinträge (Filter: Benutzer, Projekt, Zeitraum) |
+| `PATCH` | `/orgs/{org}/time-entries/{id}` | Ändern (mit Begründung, wenn gesperrt/fremd) |
+| `POST` | `/orgs/{org}/time-entries/{id}/void` | Stornieren mit Begründung |
+| `POST` | `/orgs/{org}/timer/start` · `/timer/stop` | Timer |
+| `POST` | `/orgs/{org}/clock` | Stempel `in` / `out` / `break_start` / `break_end` |
+| `GET` | `/orgs/{org}/reports/summary` · `/detailed` · `/weekly` | Berichte (`format=json|csv|pdf`) |
+| `GET/POST` | `/orgs/{org}/timesheets` · `/{id}/submit` · `/{id}/approve` · `/{id}/reject` | Freigaben |
+| `GET/POST` | `/orgs/{org}/time-off/requests` | Abwesenheitsanträge |
+| `GET/POST` | `/orgs/{org}/members` | Mitglieder, Einladungen |
+| `GET/POST/DELETE` | `/orgs/{org}/api-tokens` | API-Tokens |
+| `GET/POST/DELETE` | `/orgs/{org}/webhooks` | Webhooks |
 | `POST` | `/devices/register` | Geräte-Registrierung (Public Key, Attestierung) |
 | `POST` | `/sync/events` | Offline-Ereignisse (Batch, signiert) |
 | `GET` | `/sync/changes?since=…` | Änderungen für Apps |
