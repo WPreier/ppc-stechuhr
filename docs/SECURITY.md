@@ -1,0 +1,106 @@
+<!--
+Copyright 2026 Ing. Wolfgang Preier
+SPDX-License-Identifier: Apache-2.0
+-->
+# Sicherheitskonzept
+
+Maßstab: **OWASP ASVS 4.0 Level 2** (Server/Web), **OWASP MASVS L2** (Mobile),
+Grundsätze aus SeDat/Seda/M-Con: *fail-closed*, kleinste Rechte, kein Vertrauen
+in weitergereichte Header, kein Fallback auf schwächere Verfahren.
+Bedrohungsanalyse: [THREAT_MODEL.md](THREAT_MODEL.md). Meldung von
+Schwachstellen: [../SECURITY.md](../SECURITY.md).
+
+## 1. Grundsätze
+
+1. **Fail-closed:** ungültige Konfiguration, fehlende Secrets, unbekannte Felder → Start verweigert, Reload verworfen, alte Konfiguration bleibt aktiv.
+2. **Defense in depth:** SeDat (Edge-Limits, Bans) → `stechuhrd` (eigene Limits, Auth, RBAC) → systemd-Sandbox → Dateirechte.
+3. **Kleinste Rechte:** eigener Systembenutzer `stechuhr`, keine Shell, keine Capabilities, Schreibzugriff nur auf `/var/lib/stechuhr`.
+4. **Keine Eigenbau-Kryptografie:** nur Go-Standardbibliothek und `golang.org/x/crypto`.
+5. **Kein Vertrauen in Client-Header:** Client-IP nur aus PROXY v2 von erlaubten Peers, `X-Forwarded-For` wird ignoriert (wie Seda/tannbru).
+
+## 2. Zugriffssicherheit (Authentifizierung)
+
+| Verfahren | Einsatz | Umsetzung |
+|-----------|---------|-----------|
+| **Passkeys / WebAuthn** | bevorzugter Login Web + Apps | FIDO2, `userVerification=required`; Bibliothek nach Prüfung (siehe DEPENDENCIES) oder schlanke Eigenimplementierung der Verifikation über `crypto/ecdsa`/`crypto/ed25519` |
+| Passwort + **TOTP** | Fallback | Argon2id (`m=64 MiB, t=3, p=1`, 16-Byte-Salt), Mindestlänge 12, Abgleich gegen lokale Liste geleakter Passwörter (k-Anonymität ohne Fremd-API optional) |
+| Wiederherstellungscodes | MFA-Verlust | 10 Einmalcodes, gehasht gespeichert |
+| **Geräte-Schlüssel** | Mobile Apps | ECDSA P-256 im Android Keystore (StrongBox) / iOS Secure Enclave, Registrierung nur nach Login + Bestätigung |
+| Kiosk-PIN + NFC/QR | Terminal | PIN nur am registrierten Kiosk-Gerät gültig; Kiosk selbst authentisiert sich per mTLS-Zertifikat |
+| **API-Tokens** | Integrationen, MCP | zufällig 256 Bit, nur Hash (SHA-256) gespeichert, Scopes, Ablauf, Präfix `stu_` für Secret-Scanning |
+| OIDC (optional) | Firmen-SSO | Authorization Code + PKCE, nur konfigurierte Issuer |
+
+**MFA-Pflicht** für Rollen Inhaber, Admin, Manager, Buchhaltung.
+
+**Brute-Force-Schutz:** Rate-Limit je IP und je Konto (exponentiell), ALTCHA-Challenge
+nach 3 Fehlversuchen, Konto-Sperre nur temporär (kein Aussperr-DoS), Ereignis im Audit-Log.
+
+**Sitzungen:** Cookie `__Host-stechuhr` (`Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`),
+256-Bit-Zufall, serverseitig gespeichert (Hash), Leerlauf-Ablauf 30 min (konfigurierbar),
+absolut 12 h, Rotation nach Login und Rechteänderung, „überall abmelden“.
+
+**CSRF:** `SameSite=Strict` + Synchronizer-Token für alle zustandsändernden Requests + `Origin`-Prüfung.
+
+## 3. Autorisierung (RBAC)
+
+| Rolle | Rechte (Auszug) |
+|-------|-----------------|
+| Inhaber | alles, inkl. Organisation löschen, Rollen vergeben |
+| Admin | Benutzer, Projekte, Einstellungen, Sperren; keine Inhaber-Rechte |
+| Manager | Team-/Projektdaten lesen, Freigaben, Korrekturen mit Begründung |
+| Mitarbeiter | eigene Zeiten, eigene Abwesenheitsanträge, öffentliche Projekte |
+| Buchhaltung | Berichte und Exporte lesen, keine Änderungen |
+| Kiosk | nur Stempel-Ereignisse für Benutzer mit gültiger PIN/Tag |
+| API-Token / MCP | Schnittmenge aus Token-Scopes und Rechten des Besitzers |
+
+- Jede Abfrage ist an `organization_id` gebunden (Mandantentrennung im Store, nicht nur im Handler); Tests prüfen jeden Endpunkt auf Fremdzugriff (IDOR).
+- IDs nach außen sind zufällige ULIDs, keine fortlaufenden Zahlen.
+- Rechteänderungen wirken sofort (Sitzungsrotation).
+
+## 4. Integrität der Zeitdaten
+
+- **Audit-Hash-Kette:** jede Schreiboperation erzeugt `audit(seq, ts, actor, action, entity, before_hash, after_hash, prev_hash, hash)` mit `hash = SHA-256(prev_hash ‖ kanonisches JSON)`.
+- Täglicher **Anker**: letzter Hash wird signiert (Ed25519, Schlüssel offline erzeugbar) und per M-Con an eine Archiv-Adresse gesendet → nachträgliche Manipulation ist erkennbar.
+- `stechuhr-ctl audit verify` prüft die Kette vollständig.
+- Mobile Stempel tragen Geräte-Signatur und Client-Zeit; Server-Zeit ist maßgeblich, Abweichung wird gespeichert.
+
+## 5. Transport und Kryptografie
+
+| Strecke | Schutz |
+|---------|--------|
+| Client → SeDat | TLS 1.3 (1.2 nur mit AEAD), hybrider PQ-KEX `X25519MLKEM768`, HSTS preload, Zertifikat via ACME DNS-01 |
+| SeDat → stechuhrd / Seda | Loopback + PROXY v2, Peer-Allowlist; bei getrennten Hosts: mTLS (Zertifikate über secure-acme-dns / interne CA) |
+| stechuhrd → M-Con | HMAC v2 (`mcon-request-v2`), Nonce, Idempotency-Key, HTTPS oder literal Loopback |
+| M-Con / secure-acme-dns → stechuhrd (Webhooks) | HMAC-SHA256-Signatur, Zeitfenster, Deduplizierung |
+| Apps → Server | TLS, optional Public-Key-Pinning (SPKI, mit Backup-Key), signierte Sync-Ereignisse |
+| Daten at rest | Dateisystem-Verschlüsselung (LUKS) empfohlen; Backups mit `age`-kompatiblem Format oder `openssl`-freiem Go-Code (AES-256-GCM, Schlüssel offline) |
+
+Verbotene Verfahren: MD5, SHA-1 (außer HMAC-SHA1 für TOTP-Kompatibilität, siehe ADR), RC4, DES/3DES, RSA < 3072, eigene Zufallsquellen (nur `crypto/rand`).
+
+## 6. Web-Sicherheit
+
+- Strikte **Content-Security-Policy** (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'`), keine Inline-Skripte, keine CDNs.
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` minimal, `Cross-Origin-Opener-Policy: same-origin`.
+- Ausgaben werden kontextbezogen escaped (`html/template` serverseitig, `textContent` clientseitig).
+- Uploads (Import) nur CSV/JSON, Größenlimit, eigener Parser, kein Formel-Export (CSV-Injection-Schutz: führende `= + - @` werden entschärft).
+
+## 7. Betriebssicherheit des Prozesses
+
+- systemd-Sandbox: `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `SystemCallFilter=@system-service`, `MemoryDenyWriteExecute`, `CapabilityBoundingSet=` (leer), `ReadWritePaths=/var/lib/stechuhr`.
+- Optional Landlock-Selbstbeschränkung (wie SeDat).
+- Limits: Header 16 KiB, Body 1 MiB (Import 20 MiB, eigener Endpunkt), Timeouts je Phase, max. Verbindungen.
+- Panics werden je Request abgefangen, geloggt (ohne Daten) und als 500 beantwortet.
+
+## 8. Secrets
+
+- Getrennte Datei `/etc/stechuhr/secrets.yaml` (`root:stechuhr`, `0640`), alternativ systemd `LoadCredential=`.
+- Mindestlänge 32 Byte, verschiedene Secrets je Zweck (Start schlägt sonst fehl, Muster tannbru).
+- Keine Secrets in Logs, Fehlermeldungen, Metriken, Crash-Dumps.
+- Rotation ohne Downtime: zwei gültige Schlüssel-IDs während der Übergangszeit.
+
+## 9. Sicherheitsprozess
+
+- CI: `go vet`, `staticcheck`, `govulncheck`, Fuzzing der Parser, Lizenz-/Abhängigkeitsprüfung, Secret-Scan.
+- Pro Release ein Security-Report (`scripts/security-report.sh`, Muster M-Con) im Ordner `reports/`.
+- Befunde werden in `docs/SECURITY_REMEDIATION_<version>.md` dokumentiert (Muster SeDat/Seda/M-Con).
+- Externer Penetrationstest vor 1.0.0.
