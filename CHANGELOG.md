@@ -11,6 +11,12 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-19
+
+### Changed
+
+- Krypto-Provider `ring` festgelegt; `aws-lc-rs`/`aws-lc-sys` werden per `deny.toml` ausgeschlossen.
+
 ## [0.0.2] - 2026-12-19
 
 ### Changed

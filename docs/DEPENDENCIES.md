@@ -59,7 +59,7 @@ Status: **geplant** = noch nicht im Code; die Prüfung K1–K8 wird beim Einbau 
 | `tokio` (rt-multi-thread, net, time, sync, signal) | MIT | Async-Laufzeit | ✔ SeDat | – (Plattform-Standard) |
 | `hyper` + `hyper-util` + `http` + `http-body-util` + `bytes` | MIT | HTTP/1.1-Server hinter SeDat | ✔ SeDat | Seda-Muster (synchroner Server) |
 | `rustls` + `tokio-rustls` | Apache-2.0/MIT/ISC | nur interne mTLS-Endpunkte (Kiosk, Admin) | ✔ SeDat | – |
-| Krypto-Provider: **`ring`** (Vorschlag) oder `aws-lc-rs` | ring: Apache-2.0 + ISC; aws-lc-rs: ISC + Apache-2.0, `aws-lc-sys` enthält OpenSSL/SSLeay-Altcode | SHA-256, HMAC, ECDSA-P256-Verify, Ed25519, AES-256-GCM, Zufall | ✔ SeDat (aws-lc-rs) | jeweils der andere |
+| Krypto-Provider: **`ring`** (entschieden) | Apache-2.0 + ISC | SHA-256, HMAC, ECDSA-P256-Verify, Ed25519, AES-256-GCM, Zufall; auch als `rustls`-Provider (Feature `ring`) | – (SeDat nutzt aws-lc-rs) | `aws-lc-rs`, falls dessen Lizenzprüfung positiv ausfällt |
 | `argon2` (RustCrypto) | MIT/Apache-2.0 | Passwort-Hashing Argon2id | – | `scrypt` (RustCrypto) |
 | `rusqlite` (bundled) | MIT; SQLite Public Domain | Datenbank | – | `sqlx` / PostgreSQL-Adapter |
 | `serde` + `serde_json` | MIT/Apache-2.0 | (De-)Serialisierung | ✔ beide | – |
@@ -75,10 +75,13 @@ Status: **geplant** = noch nicht im Code; die Prüfung K1–K8 wird beim Einbau 
 | `landlock` (Linux) | MIT/Apache-2.0 | Dateisystem-Sandbox | – | – (optional) |
 | WebAuthn-Verifikation | – | Passkeys | – | **Prüfung ausstehend**: `webauthn-rs` (MPL-2.0, Auflage) vs. schlanke Eigenimplementierung nur für ES256/EdDSA mit „none“-Attestierung über den Krypto-Provider |
 
-**Offen:** Wahl des Krypto-Providers. Vorschlag **`ring`**, weil die Lizenzlage eindeutig
-Apache-2.0-kompatibel ist und der Build kleiner ist. `aws-lc-rs` brächte Einheitlichkeit mit SeDat,
-aber die OpenSSL/SSLeay-Anteile müssten einzeln geprüft werden. `stechuhrd` terminiert keine
-öffentliche TLS-Verbindung, braucht also den PQ-Schlüsselaustausch von SeDat nicht.
+**Entschieden (Wolfgang Preier, 2026-12-19): Krypto-Provider ist `ring`**, weil die Lizenzlage
+eindeutig Apache-2.0-kompatibel ist und der Build kleiner ist. `stechuhrd` terminiert keine
+öffentliche TLS-Verbindung und braucht den PQ-Schlüsselaustausch von SeDat nicht.
+`aws-lc-rs` und `aws-lc-sys` werden in `deny.toml` verboten, damit kein zweiter Provider
+transitiv hereinkommt (`rustls` mit `default-features = false`, Feature `ring`).
+Die Prüfung von SeDat/`aws-lc-rs` läuft getrennt und ändert diese Entscheidung nur, wenn sie
+einen Grund für einen einheitlichen Provider liefert.
 
 Bewusst **selbst implementiert** (klein, testbar, gefuzzt): PROXY-v1/v2-Parser, Router,
 ULID, TOTP (RFC 6238), ALTCHA-Verifikation, HMAC-v2-Signaturen für M-Con, Prometheus-Textformat,

@@ -15,7 +15,7 @@ Schwachstellen: [../SECURITY.md](../SECURITY.md).
 1. **Fail-closed:** ungültige Konfiguration, fehlende Secrets, unbekannte Felder → Start verweigert, Reload verworfen, alte Konfiguration bleibt aktiv.
 2. **Defense in depth:** SeDat (Edge-Limits, Bans) → `stechuhrd` (eigene Limits, Auth, RBAC) → systemd-Sandbox → Dateirechte.
 3. **Kleinste Rechte:** eigener Systembenutzer `stechuhr`, keine Shell, keine Capabilities, Schreibzugriff nur auf `/var/lib/stechuhr`.
-4. **Keine Eigenbau-Kryptografie:** nur der geprüfte Krypto-Provider (`ring` oder `aws-lc-rs`, siehe DEPENDENCIES) und `argon2` (RustCrypto). Eigener Code nutzt `#![forbid(unsafe_code)]`.
+4. **Keine Eigenbau-Kryptografie:** nur der geprüfte Krypto-Provider `ring` und `argon2` (RustCrypto). Eigener Code nutzt `#![forbid(unsafe_code)]`.
 5. **Kein Vertrauen in Client-Header:** Client-IP nur aus PROXY v2 von erlaubten Peers, `X-Forwarded-For` wird ignoriert (wie Seda/tannbru).
 
 ## 2. Zugriffssicherheit (Authentifizierung)
