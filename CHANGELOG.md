@@ -11,6 +11,12 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-19
+
+### Changed
+
+- GPS entschieden: Ortsstempel nur beim Kommen/Gehen, Opt-in je Mandant, kein Geofencing, kein Tracking.
+
 ## [0.0.4] - 2026-12-19
 
 ### Added

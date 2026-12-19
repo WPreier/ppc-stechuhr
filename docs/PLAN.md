@@ -106,7 +106,7 @@ Dokumentation. Zeitangaben sind Richtwerte für einen Entwickler plus KI-Unterst
 - Geräte-Registrierung mit Hardware-Schlüssel, signierte Stempel, Offline-Warteschlange
 - Biometrische Entsperrung, Push-freie Synchronisation (Polling/Background-Fetch) als Standard
 - Kiosk-Modus (Tablet): PIN, NFC-Tag, QR-Code; Gerätezertifikat (mTLS) über secure-acme-dns/interne CA
-- Optional: Geofencing mit Zustimmung
+- Ortsstempel beim Kommen/Gehen (Opt-in je Mandant, standardmäßig aus); kein Geofencing, kein laufendes Tracking
 
 ### Phase 5 — Integrationen und Ausbau (0.5.x) · 4 Wochen
 - Webhooks (signiert, Muster M-Con webhook v2), API-Tokens mit Scopes
@@ -156,9 +156,9 @@ Entschieden am 2026-12-19 durch Wolfgang Preier:
 - ~~Konfigurationsformat~~ → **TOML** ([ADR-0003](adr/0003-konfigurationsformat.md))
 - ~~Mandantenfähigkeit~~ → **ja, mehrere Organisationen je Installation** ([ADR-0006](adr/0006-mandantenfaehigkeit.md))
 - ~~Datenbank~~ → **PostgreSQL lokal** ([ADR-0002](adr/0002-datenbank.md))
+- ~~GPS~~ → **Ortsstempel beim Kommen/Gehen, Opt-in je Mandant**, kein Geofencing ([MOBILE.md](MOBILE.md))
 - ~~Zielhost~~ → **Debian 13 `kmbhelp`**: statische Webseiten über Seda, Dienste nativ oder hinter SeDat ([DEPLOY_KMBHELP.md](DEPLOY_KMBHELP.md))
 
 Noch offen:
 
-1. **GPS:** Ortsstempel beim Kommen/Gehen als Opt-in je Mandant (Vorschlag), gar kein GPS, oder zusätzlich Geofencing?
-2. **Hostname** der Anwendung (z. B. `zeit.ppc.at`) und DNS-Eintrag.
+1. **Hostname** der Anwendung (z. B. `zeit.ppc.at`) und DNS-Eintrag.

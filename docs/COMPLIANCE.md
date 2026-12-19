@@ -40,7 +40,7 @@ als Warnung markiert und im Bericht ausgewiesen.
 | Thema | Umsetzung |
 |-------|-----------|
 | Rechtsgrundlage | Art. 6 Abs. 1 lit. c (rechtliche Pflicht) für Arbeitszeit; Projektzeiten lit. b/f — im Verarbeitungsverzeichnis dokumentieren |
-| Datenminimierung | keine Screenshots, kein Aktivitätstracking, Ort nur Opt-in beim Stempeln |
+| Datenminimierung | keine Screenshots, kein Aktivitätstracking; Ortsstempel nur beim Kommen/Gehen, Opt-in je Mandant (Betriebsvereinbarung), eigene kurze Löschfrist |
 | Besondere Kategorien | Krankenstand ohne Diagnose; Kiosk ohne Biometrie |
 | Auskunft / Export (Art. 15, 20) | `GET /me/export` (JSON + CSV) |
 | Berichtigung (Art. 16) | Korrekturworkflow mit Nachvollziehbarkeit |

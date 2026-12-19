@@ -31,7 +31,7 @@ global: session, webauthn_credential, totp_secret, audit_log, outbox, schema_mig
 | `membership` | user_id, organization_id, role, cost_rate, hourly_rate, pin_hash, nfc_tag_hash | Rolle je Organisation |
 | `project` | client_id, name, color, billable, visibility, budget_hours, budget_amount, archived_at | |
 | `time_entry` | user_id, project_id, task_id, description, start_at, end_at, tz, billable, rate_snapshot, source (`web`/`app`/`kiosk`/`api`/`mcp`/`import`), voided_at, void_reason, locked | Ende `NULL` = laufender Timer (max. 1 je Benutzer) |
-| `clock_event` | user_id, type, server_time, client_time, device_id, location (optional), sig | Unveränderlich; Arbeitszeit wird daraus berechnet |
+| `clock_event` | user_id, type, server_time, client_time, device_id, location (optional: lat, lon, accuracy_m; nur bei Mandanten-Freigabe), sig | Unveränderlich; Arbeitszeit wird daraus berechnet |
 | `timesheet` | user_id, period_start, period_end, status (`open`/`submitted`/`approved`/`rejected`) | Genehmigt → Einträge gesperrt |
 | `time_off_request` | user_id, policy_id, from, to, half_day, status, approver_id | Krankenstand ohne Diagnose |
 | `work_schedule` | Soll je Wochentag, Gleitzeitrahmen, Pausenregel, Überstundenregel | |

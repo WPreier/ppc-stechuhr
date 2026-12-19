@@ -82,7 +82,7 @@ Abweichungen sind bewusst und begründet.
 | Clockify | PPC-Stechuhr | Begründung |
 |----------|--------------|------------|
 | Screenshots, App-/URL-Tracking | **nicht vorgesehen** | DSGVO-Datensparsamkeit, Betriebsrat |
-| GPS-Tracking dauerhaft | nur Ort beim Stempeln, Opt-in, abschaltbar | Zweckbindung |
+| GPS-Tracking dauerhaft, Geofencing | nur Ortsstempel beim Kommen/Gehen, Opt-in je Mandant, Standard aus | Zweckbindung, Betriebsvereinbarung |
 | Cloud-SaaS | selbst gehostet | Souveränität |
 | Löschen von Einträgen | Storno mit Begründung, Hash-Kette | Nachweisbarkeit (EuGH C‑55/18) |
 
