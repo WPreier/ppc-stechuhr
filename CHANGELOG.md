@@ -11,6 +11,19 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
+### Added
+
+- Rust-Workspace mit `stechuhrd` (Daemon), `stechuhr-ctl` (Verwaltung) und `stechuhr-server` (Bibliothek).
+- TOML-Konfiguration Schema 1 mit fail-closed Validierung, `--validate`, `--resetconfig`, Reload per SIGHUP; Secrets-Datei mit Rechteprüfung.
+- Eigener PROXY-v1/v2-Parser, Peer-Allowlist, HTTP/1.1-Server mit Limits, Timeouts, Sicherheits-Headern und Request-ID.
+- Endpunkte `/api/v1/version`, `/healthz`, `/readyz`, `/version`, `/metrics` (Bearer).
+- PostgreSQL über Unix-Socket, eingebettete Migrationen mit Prüfsummen, `stechuhr-ctl migrate|status`.
+- Schema 0001 mit Mandantentrennung per Row-Level-Security, unveränderlichen Stempeln und Audit-Tabelle.
+- systemd-Unit (notify, Watchdog, Sandbox), sysusers/tmpfiles, `deny.toml`, CI mit PostgreSQL 17, Clippy, Format, cargo-deny.
+- `docs/STATUS.md`.
+
 ## [0.0.7] - 2026-12-19
 
 ### Fixed

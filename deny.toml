@@ -1,0 +1,66 @@
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+# Abhängigkeitsrichtlinie: docs/DEPENDENCIES.md
+[graph]
+all-features = true
+targets = [
+    { triple = "x86_64-unknown-linux-gnu" },
+    { triple = "aarch64-unknown-linux-gnu" },
+]
+
+[advisories]
+version = 2
+yanked = "deny"
+unmaintained = "workspace"
+unsound = "all"
+ignore = []
+
+[licenses]
+version = 2
+# Mit Apache-2.0 kompatibel (ASF Kategorie A); Entscheidung 2026-12-19.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Unlicense",
+    "CC0-1.0",
+    "BSL-1.0",
+]
+confidence-threshold = 0.93
+# Die Liste beschreibt die Richtlinie, nicht den aktuellen Bestand.
+unused-allowed-license = "allow"
+exceptions = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+deny = [
+    { name = "aws-lc-rs", reason = "Krypto-Provider ist ring (Entscheidung 2026-12-19)." },
+    { name = "aws-lc-sys", reason = "Krypto-Provider ist ring; OpenSSL/SSLeay-Altlizenz." },
+    { name = "openssl", reason = "Keine OpenSSL-Bindings." },
+    { name = "openssl-sys", reason = "Keine OpenSSL-Bindings." },
+    { name = "native-tls", reason = "Keine System-TLS-Bindings." },
+    { name = "chrono", reason = "jiff verwenden, wenn Zeitzonen nötig sind." },
+    { name = "md5", reason = "MD5 ist gebrochen." },
+    { name = "sha1", reason = "SHA-1 nicht für Sicherheitszwecke." },
+    { name = "rc4", reason = "RC4 ist gebrochen." },
+    { name = "des", reason = "DES/3DES sind veraltet." },
+    # postgres-protocol bringt md-5 für die Legacy-Authentifizierung mit; wir nutzen nur Peer-Auth.
+    { name = "md-5", wrappers = ["postgres-protocol"] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

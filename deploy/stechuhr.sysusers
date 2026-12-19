@@ -1,0 +1,3 @@
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+u stechuhr - "PPC-Stechuhr" /var/lib/stechuhr /usr/sbin/nologin

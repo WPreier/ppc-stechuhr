@@ -1,0 +1,33 @@
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "stechuhr-server"
+description = "PPC-Stechuhr: Server-Bibliothek (Konfiguration, HTTP, PROXY-Protokoll, Datenbank)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+tokio.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+http.workspace = true
+bytes.workspace = true
+tokio-postgres.workspace = true
+deadpool-postgres.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+arc-swap.workspace = true
+ring.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

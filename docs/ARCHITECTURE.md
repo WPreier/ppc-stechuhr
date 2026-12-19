@@ -39,6 +39,8 @@ secure-acme-dns. Siehe [INTEGRATIONS.md](INTEGRATIONS.md).
 
 ## 3. Bausteinsicht `stechuhrd`
 
+Umgesetzt ist der Stand aus [STATUS.md](STATUS.md); der Rest ist Zielbild.
+
 ```text
 Cargo-Workspace, `#![forbid(unsafe_code)]` in allen eigenen Crates außer `hardening`:
 

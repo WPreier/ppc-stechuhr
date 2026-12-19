@@ -1,0 +1,50 @@
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+[workspace]
+resolver = "3"
+members = ["crates/server", "crates/stechuhrd", "crates/stechuhr-ctl"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "Apache-2.0"
+authors = ["Ing. Wolfgang Preier <preier@ppc.at>"]
+repository = "https://github.com/WPreier/ppc-stechuhr"
+
+[workspace.dependencies]
+stechuhr-server = { path = "crates/server" }
+tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal"] }
+hyper = { version = "1.13", default-features = false, features = ["server", "http1"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
+http-body-util = "0.1.5"
+http = "1.6"
+bytes = "1.12"
+tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime", "with-uuid-1"] }
+deadpool-postgres = { version = "0.15", default-features = false, features = ["rt_tokio_1"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = { version = "1.2", default-features = false, features = ["parse", "display", "serde", "std"] }
+tracing = { version = "0.1", default-features = false, features = ["std", "attributes"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "json"] }
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+thiserror = "2.0"
+arc-swap = "1.9"
+ring = { version = "0.17", default-features = false, features = ["std"] }
+uuid = { version = "1.29", default-features = false, features = ["std", "v4", "v7"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

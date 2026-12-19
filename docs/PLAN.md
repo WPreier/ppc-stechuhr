@@ -70,10 +70,13 @@ Dokumentation. Zeitangaben sind Richtwerte für einen Entwickler plus KI-Unterst
 - [x] Projektplan, Anforderungen, Architektur, Sicherheitskonzept, Betriebskonzept
 - [x] Versionierung (VERSION, CHANGELOG, Bump-Skript, CI-Konsistenzprüfung)
 - [x] Abhängigkeitsrichtlinie und Register
-- [ ] Review der Pläne durch Wolfgang Preier, offene Entscheidungen (Abschnitt 8) klären
+- [x] Review der Pläne durch Wolfgang Preier, offene Entscheidungen (Abschnitt 8) klären
 - [ ] Juristische Vorprüfung AZG/DSGVO (Betriebsrat, Betriebsvereinbarung)
 
 ### Phase 1 — Kern-Server MVP (0.1.x) · 4–6 Wochen
+
+Umsetzungsstand: [STATUS.md](STATUS.md).
+
 - Rust-Grundgerüst `stechuhrd` und `stechuhr-ctl` als Cargo-Workspace (Muster: SeDat/Seda), `cargo deny` ab dem ersten Commit
 - Fail-closed TOML-Konfiguration mit Schema-Version, `--validate`, `--resetconfig` (Muster: Seda/SeDat)
 - PostgreSQL über Unix-Socket (Peer-Auth), getrennte Rollen für Migration und Betrieb, Migrationen mit Versionstabelle, Backup mit `pg_dump` + WAL-Archiv
