@@ -10,12 +10,13 @@ SPDX-License-Identifier: Apache-2.0
 Wenige Betriebsabhängigkeiten, einfache Sicherung, Zielgröße bis einige hundert Benutzer je Installation.
 
 ## Entscheidung (Vorschlag)
-**SQLite** eingebettet über `modernc.org/sqlite` (kein cgo, bereits in M-Con im Einsatz),
-WAL-Modus, ein Schreib-Worker. Zugriff ausschließlich über `database/sql` und eine
-schmale Store-Schicht, damit ab Phase 5 ein **PostgreSQL-Adapter** (Treiber nach
-Prüfung, z. B. `pgx`, MIT) ergänzt werden kann.
+**SQLite** eingebettet über `rusqlite` mit Feature `bundled` (SQLite-Quelltext fest
+versioniert im Build, Public Domain; keine Abhängigkeit von der System-Bibliothek),
+WAL-Modus, ein Schreib-Thread (`spawn_blocking`/eigener Worker), Lese-Pool.
+Zugriff nur über eine schmale `store`-Schicht, damit ab Phase 5 ein
+**PostgreSQL-Adapter** (Crate nach Prüfung, z. B. `tokio-postgres`, MIT/Apache-2.0) ergänzt werden kann.
 
 ## Konsequenzen
-- Kein separater DB-Server, Backup über Online-Backup-API.
+- Kein separater DB-Server, Backup über die SQLite-Online-Backup-API (`rusqlite::backup`).
 - Schreibdurchsatz begrenzt (ausreichend für Stempelvolumen; Batch-Commits für Sync).
-- SQL bleibt im portablen Teil (keine SQLite-Sonderfunktionen in Domänenlogik).
+- SQLite-Updates kommen über `rusqlite`/`libsqlite3-sys`-Releases und werden im Register vermerkt.

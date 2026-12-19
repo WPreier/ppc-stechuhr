@@ -12,11 +12,23 @@ SPDX-License-Identifier: Apache-2.0
 | 2 | **Android** nativ (Kotlin, Jetpack Compose) | Phase 4 | Offline-Stempeln mit Hardware-Schlüssel, NFC, Kiosk-Modus, Widgets |
 | 3 | **iOS/iPadOS** nativ (Swift, SwiftUI) | Phase 4 | Secure Enclave, Widgets, Live Activity für laufenden Timer |
 
-**Begründung nativ statt plattformübergreifend:** Nur die Plattform-SDKs bieten
-direkten Zugriff auf Keystore/Secure Enclave, NFC und Kiosk-Funktionen ohne
-zusätzliche Fremdbibliotheken. Damit bleibt die Abhängigkeitsliste der Apps
-nahe null (nur Google/Apple-SDKs und AndroidX, Apache-2.0).
-Alternative: Flutter (BSD-3) mit einer Codebasis — offen in [PLAN.md](PLAN.md#8-offene-entscheidungen).
+**Entscheidung (2026-12-19):** Android und iOS werden **getrennt geführt**, ohne
+gemeinsame Codebasis. Nur die Plattform-SDKs bieten direkten Zugriff auf
+Keystore/Secure Enclave, NFC und Kiosk-Funktionen ohne zusätzliche
+Fremdbibliotheken; die Abhängigkeitsliste der Apps bleibt nahe null.
+
+Gemeinsam sind nur die **Verträge**, nicht der Code: REST-API (OpenAPI),
+Sync-Protokoll, kanonisches JSON für Signaturen und gemeinsame Testvektoren im
+Server-Repository (`spec/`). Beide Apps müssen dieselben Vektoren bestehen.
+
+| | Android | iOS |
+|-|---------|-----|
+| Repository (Vorschlag) | `ppc-stechuhr-android` | `ppc-stechuhr-ios` |
+| Sprache / UI | Kotlin, Jetpack Compose | Swift, SwiftUI |
+| Lokale DB | Room (SQLite) | SwiftData oder SQLite |
+| Schlüssel | Android Keystore / StrongBox | Secure Enclave (CryptoKit) |
+| Hintergrund | WorkManager | BGTaskScheduler |
+| Versionierung | eigene `VERSION` + CHANGELOG, SemVer | eigene `VERSION` + CHANGELOG, SemVer |
 
 ## 2. Funktionen
 
@@ -52,4 +64,4 @@ Alternative: Flutter (BSD-3) mit einer Codebasis — offen in [PLAN.md](PLAN.md#
 
 - Android: Google Play + signierte APK direkt (F-Droid-tauglicher Build ohne Google-Dienste angestrebt).
 - iOS: App Store; für Firmenkunden optional Apple Business Manager (Custom App).
-- Versionsnummern folgen der Server-Version (`MAJOR.MINOR`), Build-Nummer fortlaufend; Mindest-Serverversion wird über `/version` geprüft.
+- Jede App hat eine eigene SemVer-Version; die unterstützte API-/Sync-Protokollversion steht im CHANGELOG. Mindest-Serverversion wird über `/version` geprüft.

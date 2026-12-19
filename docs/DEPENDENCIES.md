@@ -6,58 +6,85 @@ SPDX-License-Identifier: Apache-2.0
 
 ## 1. Grundsatz
 
-> Was die Standardbibliothek kann, wird mit der Standardbibliothek gemacht.
+> So wenig Crates wie möglich, jede begründet, geprüft und mit Ausstiegsplan.
+> Was mit wenigen Zeilen sicher selbst geht, wird selbst gemacht.
 
 Eine externe Bibliothek oder Software wird nur aufgenommen, wenn **alle** Kriterien erfüllt sind
-und die Prüfung in diesem Register dokumentiert ist.
+und die Prüfung in diesem Register dokumentiert ist. Wo SeDat oder Seda eine Crate bereits
+geprüft einsetzen, wird dieselbe Crate in derselben Major-Version bevorzugt.
 
 ## 2. Prüfkriterien
 
 | # | Kriterium | Mindestanforderung |
 |---|-----------|--------------------|
-| K1 | **Lizenz** | in der Allowlist (Abschnitt 3), auch für alle transitiven Abhängigkeiten |
+| K1 | **Lizenz** | mit Apache-2.0 kompatibel (Abschnitt 3), auch für alle transitiven Abhängigkeiten |
 | K2 | **Notwendigkeit** | Eigenimplementierung wäre unsicherer oder > 500 Zeilen sicherheitskritischer Code |
 | K3 | **Wartung** | Release oder Sicherheitsfix in den letzten 12 Monaten, ≥ 2 aktive Maintainer oder Organisation dahinter |
-| K4 | **Sicherheit** | keine offenen CVEs/GO-Advisories, `govulncheck`/`cargo deny` sauber, Sicherheitsrichtlinie vorhanden |
+| K4 | **Sicherheit** | keine offenen RustSec-Advisories, `cargo deny`/`cargo audit` sauber, Sicherheitsrichtlinie vorhanden, `unsafe` begründet und begrenzt |
 | K5 | **Stabilität** | Version ≥ 1.0 oder nachweislich stabile API; SemVer |
-| K6 | **Umfang** | geringe transitive Abhängigkeiten; kein cgo (statisches Binary) |
-| K7 | **Herkunft** | offizielles Repository, Signaturen/Checksummen (`go.sum`, Sum-DB) |
+| K6 | **Umfang** | `default-features = false`, nur benötigte Features; geringe transitive Abhängigkeiten |
+| K7 | **Herkunft** | nur crates.io (keine Git-Quellen), `Cargo.lock` eingecheckt, Prüfsummen |
 | K8 | **Ausstiegsplan** | dokumentiert, wie die Abhängigkeit ersetzt werden kann |
 
-Updates werden nicht automatisch übernommen: Dependabot/Renovate öffnen PRs,
-ein Mensch prüft Changelog und Diff, CI muss grün sein.
+Updates werden nicht automatisch übernommen: Dependabot öffnet PRs, ein Mensch
+prüft Changelog und Diff (`cargo vet`-artige Notiz im PR), CI muss grün sein.
 
 ## 3. Lizenzen
 
-**Erlaubt** (kompatibel mit Apache-2.0, permissiv):
-`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Unicode-3.0`, `Unlicense`, `0BSD`, `Zlib`.
+**Entscheidung Wolfgang Preier (2026-12-19): Alle mit Apache-2.0 kompatiblen Lizenzen sind erlaubt.**
 
-> BSD-2/BSD-3/ISC sind gegenüber der Seda-Allowlist (`Apache-2.0`, `MIT`,
-> `Unicode-3.0`, `Unlicense`) ergänzt, weil die Go-Toolchain selbst, `golang.org/x/*`
-> und `modernc.org/sqlite` BSD-3 sind. **Entscheidung durch Wolfgang Preier offen.**
+Maßstab für „kompatibel“ ist die Einordnung der Apache Software Foundation
+(Kategorie A: darf in Apache-2.0-Produkte eingebunden werden).
 
-**Nur nach Einzelfallprüfung:** `MPL-2.0` (dateibasiertes Copyleft), `CC-BY-4.0` (nur Doku/Assets).
+**Erlaubt** (Allowlist für `cargo deny`):
+`Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `MIT`, `MIT-0`, `BSD-2-Clause`, `BSD-3-Clause`,
+`ISC`, `0BSD`, `Zlib`, `Unicode-3.0`, `Unicode-DFS-2016`, `Unlicense`, `CC0-1.0`, `BSL-1.0`.
 
-**Verboten:** `GPL-*`, `AGPL-*`, `LGPL-*` (statisches Linken), `SSPL`, `BUSL`, `Commons Clause`,
-„Elastic License“, proprietär, ohne Lizenz.
+**Einzelfallprüfung:** `OpenSSL`/`SSLeay` (Altlizenz mit Werbeklausel, Einordnung als
+Apache-2.0-kompatibel nicht eindeutig) — betrifft nur `aws-lc-sys`, siehe Register.
+
+**Erlaubt mit Auflage** (ASF Kategorie B, nur unverändert eingebunden, im Register vermerkt):
+`MPL-2.0`.
+
+**Nicht erlaubt** (nicht kompatibel): `GPL-*`, `AGPL-*`, `LGPL-*`, `SSPL`, `BUSL`,
+`Commons Clause`, „Elastic License“, `CC-BY-NC-*`, proprietär, ohne Lizenzangabe.
 
 ## 4. Register Server (geplant)
 
-| Komponente | Version (Ziel) | Lizenz | Zweck | K1–K8 | Ausstieg |
-|------------|----------------|--------|-------|-------|----------|
-| Go-Toolchain + Standardbibliothek | aktuelle stabile (≥ 1.27) | BSD-3-Clause | Sprache, HTTP, TLS, Krypto, JSON, slog | ✔ | – |
-| `golang.org/x/crypto` (argon2) | aktuell | BSD-3-Clause | Argon2id-Passwort-Hashing | ✔ (Go-Team) | `scrypt` aus demselben Modul |
-| `modernc.org/sqlite` | ≥ 1.64 | BSD-3-Clause | SQLite ohne cgo (bereits in M-Con im Einsatz) | ✔, wird in M-Con geprüft | `ncruces/go-sqlite3` (MIT, Wasm) oder cgo-SQLite |
-| `gopkg.in/yaml.v3` bzw. `go.yaml.in/yaml/v3` | v3 | MIT + Apache-2.0 | Konfiguration (wie M-Con/tannbru) | ✔ | TOML-Parser oder JSON aus Stdlib — siehe ADR-0003 |
-| `golang.org/x/sys` | aktuell | BSD-3-Clause | Landlock/Seccomp-Syscalls (optional) | ✔ | `syscall` |
-| WebAuthn-Verifikation | – | – | Passkeys | **Prüfung ausstehend**: `go-webauthn/webauthn` (BSD-3) vs. schlanke Eigenimplementierung nur für ES256/EdDSA, „none“-Attestierung | – |
+Status: **geplant** = noch nicht im Code; die Prüfung K1–K8 wird beim Einbau im PR vervollständigt.
+✔ = in SeDat/Seda bereits eingesetzt und dort geprüft.
 
-**Ziel:** ≤ 5 direkte Module, keine cgo-Abhängigkeit.
+| Crate | Lizenz | Zweck | SeDat/Seda | Ausstieg |
+|-------|--------|-------|------------|----------|
+| `tokio` (rt-multi-thread, net, time, sync, signal) | MIT | Async-Laufzeit | ✔ SeDat | – (Plattform-Standard) |
+| `hyper` + `hyper-util` + `http` + `http-body-util` + `bytes` | MIT | HTTP/1.1-Server hinter SeDat | ✔ SeDat | Seda-Muster (synchroner Server) |
+| `rustls` + `tokio-rustls` | Apache-2.0/MIT/ISC | nur interne mTLS-Endpunkte (Kiosk, Admin) | ✔ SeDat | – |
+| Krypto-Provider: **`ring`** (Vorschlag) oder `aws-lc-rs` | ring: Apache-2.0 + ISC; aws-lc-rs: ISC + Apache-2.0, `aws-lc-sys` enthält OpenSSL/SSLeay-Altcode | SHA-256, HMAC, ECDSA-P256-Verify, Ed25519, AES-256-GCM, Zufall | ✔ SeDat (aws-lc-rs) | jeweils der andere |
+| `argon2` (RustCrypto) | MIT/Apache-2.0 | Passwort-Hashing Argon2id | – | `scrypt` (RustCrypto) |
+| `rusqlite` (bundled) | MIT; SQLite Public Domain | Datenbank | – | `sqlx` / PostgreSQL-Adapter |
+| `serde` + `serde_json` | MIT/Apache-2.0 | (De-)Serialisierung | ✔ beide | – |
+| `toml` | MIT/Apache-2.0 | Konfiguration | ✔ beide | – |
+| `tracing` + `tracing-subscriber` | MIT | strukturiertes Logging | ✔ beide | eigener JSON-Logger |
+| `jiff` | MIT/Unlicense | Zeitzonen (IANA, System-tzdb), Kalenderarithmetik, Sommerzeit | ✔ SeDat | eigene tzdb-Auswertung |
+| `clap` (derive) | MIT/Apache-2.0 | CLI-Argumente | ✔ beide | `std::env::args` |
+| `thiserror` | MIT/Apache-2.0 | Fehlertypen | ✔ beide | manuell |
+| `base64`, `hex` | MIT/Apache-2.0 | Kodierung | ✔ SeDat | eigen |
+| `arc-swap` | MIT/Apache-2.0 | atomarer Konfigurations-Reload | ✔ SeDat | `RwLock` |
+| `nix`, `libc` (unix) | MIT | Privilege-Drop, Sockets | ✔ beide | `libc` direkt |
+| `seccompiler` (Linux) | Apache-2.0/BSD-3 | Seccomp-BPF | ✔ SeDat | – (optional) |
+| `landlock` (Linux) | MIT/Apache-2.0 | Dateisystem-Sandbox | – | – (optional) |
+| WebAuthn-Verifikation | – | Passkeys | – | **Prüfung ausstehend**: `webauthn-rs` (MPL-2.0, Auflage) vs. schlanke Eigenimplementierung nur für ES256/EdDSA mit „none“-Attestierung über den Krypto-Provider |
 
-Nicht benötigt (bewusst Stdlib): HTTP-Router (`net/http.ServeMux` mit Methoden/Mustern),
-Logging (`log/slog`), Metriken (Prometheus-Textformat selbst), UUID/ULID (eigen, `crypto/rand`),
-TOTP (RFC 6238 mit `crypto/hmac`), PROXY-Protokoll (eigener, gefuzzter Parser),
-ALTCHA (SHA-256 + HMAC), PDF (minimaler eigener Generator für Tabellenberichte), JWT (nicht verwendet).
+**Offen:** Wahl des Krypto-Providers. Vorschlag **`ring`**, weil die Lizenzlage eindeutig
+Apache-2.0-kompatibel ist und der Build kleiner ist. `aws-lc-rs` brächte Einheitlichkeit mit SeDat,
+aber die OpenSSL/SSLeay-Anteile müssten einzeln geprüft werden. `stechuhrd` terminiert keine
+öffentliche TLS-Verbindung, braucht also den PQ-Schlüsselaustausch von SeDat nicht.
+
+Bewusst **selbst implementiert** (klein, testbar, gefuzzt): PROXY-v1/v2-Parser, Router,
+ULID, TOTP (RFC 6238), ALTCHA-Verifikation, HMAC-v2-Signaturen für M-Con, Prometheus-Textformat,
+sd_notify/Watchdog, minimaler PDF-Generator für Tabellenberichte, CSV.
+
+Nicht verwendet: ORMs, JWT-Bibliotheken, OpenSSL-Bindings (`openssl`, `openssl-sys` in `deny.toml` verboten), `chrono`, MD5/SHA-1/RC4/DES-Crates (Verbotsliste wie Seda).
 
 ## 5. Register Web-Oberfläche
 
@@ -67,6 +94,8 @@ Kein npm-Abhängigkeitsbaum im Build. Einzige Fremddatei: ALTCHA-Widget
 
 ## 6. Register Mobile
 
+Android und iOS werden getrennt geführt (siehe [MOBILE.md](MOBILE.md)); jede App führt ihr eigenes Register nach denselben Kriterien.
+
 | Plattform | Abhängigkeit | Lizenz |
 |-----------|--------------|--------|
 | Android | Android SDK, AndroidX (Compose, Room, WorkManager, Biometric) | Apache-2.0 |
@@ -75,12 +104,13 @@ Kein npm-Abhängigkeitsbaum im Build. Einzige Fremddatei: ALTCHA-Widget
 
 ## 7. Werkzeuge (nur Build/CI, nicht im Produkt)
 
-`govulncheck` (BSD-3), `staticcheck` (MIT), `go-licenses` oder eigenes Skript für Lizenzprüfung,
-`cyclonedx-gomod` (Apache-2.0) für SBOM. Werkzeuge werden mit fester Version installiert.
+`cargo-deny` (MIT/Apache-2.0), `cargo-audit` (MIT/Apache-2.0), `cargo-fuzz` (MIT/Apache-2.0),
+`cargo-cyclonedx` (Apache-2.0) für die SBOM, `clippy`/`rustfmt` (Toolchain).
+Werkzeuge werden mit fester Version installiert.
 
 ## 8. Prüfprozess
 
 1. Antrag als Pull Request mit ausgefülltem Registereintrag (K1–K8).
-2. `scripts/security-report.sh` (ab Phase 1) erzeugt Abhängigkeits- und Lizenzbericht.
+2. `scripts/security-report.sh` (ab Phase 1, Muster Seda) erzeugt Abhängigkeits- und Lizenzbericht.
 3. Zweitprüfung, dann Merge.
-4. Wöchentlicher CI-Lauf: `govulncheck`, Lizenzprüfung, Prüfung auf „unmaintained“ (letzte Aktivität > 12 Monate → Warnung).
+4. Wöchentlicher CI-Lauf: `cargo deny check`, `cargo audit`, Prüfung auf „unmaintained“ (letzte Aktivität > 12 Monate → Warnung).

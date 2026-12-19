@@ -11,6 +11,15 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-19
+
+### Changed
+
+- Server-Sprache **Rust** statt Go (ADR-0001 angenommen); Architektur als Cargo-Workspace, Abhängigkeitsregister auf geprüfte Crates aus SeDat/Seda umgestellt, `cargo deny`/`cargo audit`/`cargo fuzz` in Sicherheitsprozess und CI-Plan.
+- Lizenzrichtlinie: alle mit Apache-2.0 kompatiblen Lizenzen erlaubt (ASF-Kategorie A), MPL-2.0 mit Auflage.
+- Mobile: Android und iOS getrennt geführt, ohne gemeinsame Codebasis; gemeinsam sind nur API-, Sync- und Signaturverträge mit Testvektoren.
+- Konfiguration TOML wie SeDat/Seda vorgeschlagen (ADR-0003), SQLite über `rusqlite` (ADR-0002).
+
 ## [0.0.1] - 2026-12-19
 
 ### Added

@@ -45,7 +45,7 @@ Browser / PWA / Android / iOS / Kiosk / MCP-Client
 SeDat (Edge: TLS, ACME, Rate-Limits, IP-Bans, h1/h2/h3)
         │ PROXY Protocol v2, Loopback
         ├──► Seda           (Web-Oberfläche + Doku statisch aus dem RAM)
-        └──► stechuhrd      (Go-Binary: API, MCP, Regeln, Jobs, SQLite)
+        └──► stechuhrd      (Rust-Binary: API, MCP, Regeln, Jobs, SQLite)
                  ├─► M-Con              (E-Mail: Einladungen, Erinnerungen, Berichte; HMAC v2)
                  ├─► tannbru/ALTCHA     (Bot-Schutz für öffentliche Formulare)
                  └─◄ secure-acme-dns    (Zertifikate interner Endpunkte, signierter Webhook)
@@ -53,12 +53,12 @@ SeDat (Edge: TLS, ACME, Rate-Limits, IP-Bans, h1/h2/h3)
 
 Details: [ARCHITECTURE.md](ARCHITECTURE.md), [INTEGRATIONS.md](INTEGRATIONS.md).
 
-**Technologie-Entscheid (Vorschlag, siehe [ADR-0001](adr/0001-sprache-und-laufzeit.md)):**
-Server in **Go** (Standardbibliothek), Datenbank **SQLite** (WAL, eingebettet) mit
-optionalem PostgreSQL-Adapter ab Phase 5, Web-Oberfläche ohne Framework
-(Standard-Web-Komponenten, kein Build-Tooling mit npm-Abhängigkeitsbaum),
-mobile Apps nativ in **Kotlin** (Android) und **Swift** (iOS) nur mit
-Plattform-SDKs.
+**Technologie-Entscheid (siehe [ADR-0001](adr/0001-sprache-und-laufzeit.md), entschieden am 2026-12-19):**
+Server in **Rust** (gleicher geprüfter Stack wie SeDat/Seda), Datenbank **SQLite**
+(WAL, eingebettet) mit optionalem PostgreSQL-Adapter ab Phase 5, Web-Oberfläche
+ohne Framework (Standard-Web-Komponenten, kein npm-Abhängigkeitsbaum), mobile
+Apps **getrennt geführt**: Android nativ in **Kotlin**, iOS nativ in **Swift**,
+ohne gemeinsame Codebasis, jeweils nur mit Plattform-SDKs.
 
 ## 4. Phasen und Meilensteine
 
@@ -74,15 +74,15 @@ Dokumentation. Zeitangaben sind Richtwerte für einen Entwickler plus KI-Unterst
 - [ ] Juristische Vorprüfung AZG/DSGVO (Betriebsrat, Betriebsvereinbarung)
 
 ### Phase 1 — Kern-Server MVP (0.1.x) · 4–6 Wochen
-- Go-Grundgerüst `stechuhrd` und `stechuhr-ctl` (Muster: M-Con)
-- Fail-closed Konfiguration mit Schema-Version, `--validate`, `--resetconfig` (Muster: Seda/SeDat)
+- Rust-Grundgerüst `stechuhrd` und `stechuhr-ctl` als Cargo-Workspace (Muster: SeDat/Seda), `cargo deny` ab dem ersten Commit
+- Fail-closed TOML-Konfiguration mit Schema-Version, `--validate`, `--resetconfig` (Muster: Seda/SeDat)
 - SQLite mit WAL, Migrationen mit Versionstabelle, Online-Backup
 - Datenmodell: Organisation, Benutzer, Rollen, Kunden, Projekte, Tätigkeiten, Tags, Zeiteinträge
 - Timer starten/stoppen, manuelle Einträge, Stempeln Kommen/Gehen/Pause
 - Authentifizierung: Passwort (Argon2id) + TOTP, Sitzungen, CSRF-Schutz
 - REST-API v1 (JSON), OpenAPI-Datei, Audit-Hash-Kette
 - systemd-Unit mit Notify/Watchdog und Sandbox, Betrieb hinter SeDat mit PROXY v2
-- Tests: Unit, Integration, Fuzzing der Parser, `govulncheck`
+- Tests: Unit, Integration, Fuzzing der Parser (`cargo fuzz`), `cargo deny`, `cargo audit`, `clippy -D warnings`
 
 ### Phase 2 — Web-Oberfläche und Berichte (0.2.x) · 4–5 Wochen
 - PWA (Offline-Cache, installierbar), ausgeliefert durch Seda
@@ -145,9 +145,16 @@ SBOM im CycloneDX- oder SPDX-Format), Security-Report, aktualisierte Doku.
 
 ## 8. Offene Entscheidungen
 
-1. **Sprache Server:** Go (Vorschlag) oder Rust wie SeDat/Seda? → [ADR-0001](adr/0001-sprache-und-laufzeit.md)
-2. **Mobile:** nativ Kotlin/Swift (Vorschlag) oder plattformübergreifend (Flutter, BSD-3)? → [MOBILE.md](MOBILE.md)
-3. **BSD-2/BSD-3/ISC in der Lizenz-Allowlist?** Nötig für Go-Standardbibliothek-nahe Pakete und modernc.org/sqlite. → [DEPENDENCIES.md](DEPENDENCIES.md)
-4. **Mandantenfähigkeit:** ein Mandant je Installation oder mehrere Organisationen?
-5. **GPS/Geofencing:** überhaupt anbieten?
-6. **Zielhost:** Debian 13 wie secure-acme-dns oder zusätzlich AlmaLinux/Ubuntu?
+Entschieden am 2026-12-19 durch Wolfgang Preier:
+
+- ~~Sprache Server~~ → **Rust** ([ADR-0001](adr/0001-sprache-und-laufzeit.md))
+- ~~Mobile~~ → **Android und iOS getrennt**, nativ, keine gemeinsame Codebasis ([MOBILE.md](MOBILE.md))
+- ~~Lizenzen~~ → **alle mit Apache-2.0 kompatiblen Lizenzen sind erlaubt** ([DEPENDENCIES.md](DEPENDENCIES.md))
+
+Noch offen:
+
+1. **Kryptografie-Provider:** `ring` (Vorschlag, eindeutige Lizenz) oder `aws-lc-rs` wie SeDat (siehe [DEPENDENCIES.md](DEPENDENCIES.md#4-register-server-geplant))
+2. **Konfigurationsformat:** TOML wie SeDat/Seda (Vorschlag) → [ADR-0003](adr/0003-konfigurationsformat.md)
+3. **Mandantenfähigkeit:** ein Mandant je Installation oder mehrere Organisationen?
+4. **GPS/Geofencing:** überhaupt anbieten?
+5. **Zielhost:** Debian 13 wie secure-acme-dns oder zusätzlich AlmaLinux/Ubuntu?

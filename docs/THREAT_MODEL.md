@@ -40,7 +40,7 @@ SPDX-License-Identifier: Apache-2.0
 | T12 | D | Server-Ausfall zu Arbeitsbeginn | Offline-Stempeln in Apps/Kiosk, Watchdog-Neustart, Restore ≤ 1 h |
 | T13 | E | Rechteausweitung über Rollenänderung | Nur Inhaber/Admin, MFA-Bestätigung (Step-up), Audit, Sitzungsrotation |
 | T14 | E | Ausbruch aus dem Prozess | systemd-Sandbox, kein Root, Seccomp-Filter, keine Capabilities |
-| T15 | T | Kompromittierte Abhängigkeit (Supply Chain) | Minimalprinzip, `go.sum`, Register, `govulncheck`, Vendoring + Review von Updates |
+| T15 | T | Kompromittierte Abhängigkeit (Supply Chain) | Minimalprinzip, `Cargo.lock`, `cargo deny` (nur crates.io, keine Git-Quellen), `cargo audit`, Register, `cargo vendor` + Review von Updates |
 | T16 | S | Gefälschter Webhook (M-Con, secure-acme-dns) | HMAC-Prüfung, Zeitfenster, Deduplizierung, nur von erlaubten Quell-IPs |
 | T17 | I | Sensible Daten in Logs | strukturierte Logs mit Feld-Allowlist, Pseudonymisierung |
 
