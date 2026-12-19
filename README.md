@@ -10,7 +10,7 @@ selbst gehostet unter Linux, rechtssicher für Österreich und die EU,
 manipulationssicher, datensparsam, mit offline-fähigen Mobile Apps und unter
 der Apache-2.0-Lizenz.
 
-**Version:** [`0.0.5`](VERSION) · **Status:** Planung (Phase 0), noch kein ausführbarer Code · **Lizenz:** [Apache-2.0](LICENSE)
+**Version:** [`0.0.6`](VERSION) · **Status:** Planung (Phase 0), noch kein ausführbarer Code · **Lizenz:** [Apache-2.0](LICENSE)
 
 ```text
 Browser / PWA / Android / iOS / Kiosk / MCP-Client

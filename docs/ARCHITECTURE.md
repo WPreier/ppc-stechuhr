@@ -28,7 +28,7 @@ secure-acme-dns. Siehe [INTEGRATIONS.md](INTEGRATIONS.md).
 │                                                                  │
 │  SeDat ──PROXY v2──► stechuhrd :8720  ──HMAC v2──► M-Con :8687   │
 │    │                    │  └── PostgreSQL (Unix-Socket, lokal)   │
-│    └──PROXY v2──► Seda :8003 (PWA + /stechuhr-Doku)              │
+│    └──PROXY v2──► Seda :8004 (PWA + /stechuhr-Doku)              │
 │                                                                  │
 │  stechuhrd Admin :8721 (nur Loopback / WireGuard)                │
 │  Backup-Timer ─► /var/backups/stechuhr ─► verschlüsselt offsite  │

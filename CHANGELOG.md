@@ -11,6 +11,14 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-19
+
+### Changed
+
+- kmbhelp vorbereitet (PostgreSQL-Rollen, Peer-Auth, Benutzer, Verzeichnisse); Stand im Runbook vermerkt.
+- Web-Oberfläche auf Seda-Port 8004, weil 8003 auf kmbhelp belegt ist; Hostname `zeit.ppc.at`.
+- Runbook A2: Prüfung auf andere PostgreSQL-Nutzer vor dem Abschalten von TCP.
+
 ## [0.0.5] - 2026-12-19
 
 ### Changed
