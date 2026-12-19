@@ -37,7 +37,7 @@ Server-Repository (`spec/`). Beide Apps müssen dieselben Vektoren bestehen.
 - Offline: Warteschlange bis 7 Tage / 10 000 Ereignisse, Anzeige „nicht synchronisiert“
 - Benachrichtigungen lokal geplant (Erinnerung Timer, Pausenhinweis AZG); serverseitige Push nur optional (FCM/APNs sind Drittdienste → Opt-in, nur Inhalts-freie Weck-Signale)
 - Home-Screen-Widgets / Schnellaktionen
-- Optional: Ort beim Stempeln (einmalig, nicht kontinuierlich), Geofence-Erinnerung
+- **Ortsstempel** (entschieden 2026-12-19): nur beim Kommen/Gehen ein einzelner Standortpunkt, wenn der Mandant es freigegeben hat (Standard aus). Keine Hintergrund-Standortberechtigung, kein Geofencing, kein laufendes Tracking. Genauigkeit wird mitgespeichert; verweigert die Person die Berechtigung, wird trotzdem gestempelt (Markierung „ohne Ort“). Sichtbar nur für die Person selbst und Rollen mit Recht `location:read`; Löschung nach mandantenweiter Frist (Vorschlag 90 Tage).
 
 ## 3. Sicherheit (OWASP MASVS L2)
 
