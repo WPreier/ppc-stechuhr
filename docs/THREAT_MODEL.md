@@ -15,7 +15,7 @@ SPDX-License-Identifier: Apache-2.0
 ## Vertrauensgrenzen
 
 ```text
-[Internet] ─┤TB1├─ SeDat ─┤TB2├─ stechuhrd ─┤TB3├─ SQLite/Dateisystem
+[Internet] ─┤TB1├─ SeDat ─┤TB2├─ stechuhrd ─┤TB3├─ PostgreSQL (Unix-Socket)
                                    │
                                    ├─┤TB4├─ M-Con / secure-acme-dns
 [Mobile-Gerät] ─┤TB5├─ (offline Warteschlange, Geräte-Schlüssel)
@@ -32,7 +32,7 @@ SPDX-License-Identifier: Apache-2.0
 | T04 | T | Nachträgliche Manipulation von Zeiten durch Admin/DB-Zugriff | Hash-Kette, täglicher signierter Anker per M-Con, Storno statt Löschen |
 | T05 | T | Manipulierte Client-Zeit auf Mobilgerät | Server-Zeit maßgeblich, monotone Uhr + Abweichung gespeichert, Markierung |
 | T06 | R | Mitarbeiter bestreitet Stempel | Geräte-Signatur, Audit, unterschreibbarer Arbeitszeitnachweis |
-| T07 | I | IDOR: Zugriff auf fremde Organisation/Person | Mandanten-Filter im Store, ULIDs, automatisierte Fremdzugriffstests |
+| T07 | I | IDOR: Zugriff auf fremde Organisation/Person | Mandanten-Filter im Store **plus** PostgreSQL Row-Level-Security, App-Rolle ohne `BYPASSRLS`, UUIDv7, automatisierte Fremdzugriffstests |
 | T08 | I | Datenabfluss über Berichte/Exporte/geteilte Links | Rechteprüfung beim Export, geteilte Links mit Ablauf und Widerruf, Audit |
 | T09 | I | Datenabfluss über MCP/KI-Client | Token-Scopes, nur Lese-Scopes standardmäßig, Protokollierung jeder Werkzeugnutzung, keine Massenexporte über MCP |
 | T10 | I | Verlust/Diebstahl Mobilgerät | Schlüssel nicht exportierbar, Gerät serverseitig sperrbar, lokale DB verschlüsselt, Biometrie |

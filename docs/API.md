@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 # API (Entwurf v1)
 
 Basis: `https://<host>/api/v1`. JSON (UTF-8), Zeiten als RFC 3339 mit Offset,
-IDs als ULID. Die maschinenlesbare Spezifikation entsteht in Phase 1 als
+IDs als UUIDv7. Die maschinenlesbare Spezifikation entsteht in Phase 1 als
 `api/openapi.yaml` und ist die verbindliche Quelle; dieses Dokument beschreibt
 die Grundsätze.
 
@@ -59,7 +59,7 @@ Admin-Port (Loopback): `/healthz`, `/readyz`, `/version`, `/metrics`, `/admin/v1
 
 ```json
 {
-  "device_id": "01J…",
+  "device_id": "0194…-…",
   "seq": 4711,
   "type": "clock_in",
   "client_time": "2026-12-19T07:58:12+01:00",

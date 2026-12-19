@@ -45,7 +45,7 @@ Browser / PWA / Android / iOS / Kiosk / MCP-Client
 SeDat (Edge: TLS, ACME, Rate-Limits, IP-Bans, h1/h2/h3)
         │ PROXY Protocol v2, Loopback
         ├──► Seda           (Web-Oberfläche + Doku statisch aus dem RAM)
-        └──► stechuhrd      (Rust-Binary: API, MCP, Regeln, Jobs, SQLite)
+        └──► stechuhrd      (Rust-Binary: API, MCP, Regeln, Jobs) ── PostgreSQL
                  ├─► M-Con              (E-Mail: Einladungen, Erinnerungen, Berichte; HMAC v2)
                  ├─► tannbru/ALTCHA     (Bot-Schutz für öffentliche Formulare)
                  └─◄ secure-acme-dns    (Zertifikate interner Endpunkte, signierter Webhook)
@@ -54,8 +54,8 @@ SeDat (Edge: TLS, ACME, Rate-Limits, IP-Bans, h1/h2/h3)
 Details: [ARCHITECTURE.md](ARCHITECTURE.md), [INTEGRATIONS.md](INTEGRATIONS.md).
 
 **Technologie-Entscheid (siehe [ADR-0001](adr/0001-sprache-und-laufzeit.md), entschieden am 2026-12-19):**
-Server in **Rust** (gleicher geprüfter Stack wie SeDat/Seda), Datenbank **SQLite**
-(WAL, eingebettet) mit optionalem PostgreSQL-Adapter ab Phase 5, Web-Oberfläche
+Server in **Rust** (gleicher geprüfter Stack wie SeDat/Seda), Datenbank **PostgreSQL**
+lokal auf dem Host (Unix-Socket, Row-Level-Security für die Mandantentrennung), Web-Oberfläche
 ohne Framework (Standard-Web-Komponenten, kein npm-Abhängigkeitsbaum), mobile
 Apps **getrennt geführt**: Android nativ in **Kotlin**, iOS nativ in **Swift**,
 ohne gemeinsame Codebasis, jeweils nur mit Plattform-SDKs.
@@ -76,7 +76,8 @@ Dokumentation. Zeitangaben sind Richtwerte für einen Entwickler plus KI-Unterst
 ### Phase 1 — Kern-Server MVP (0.1.x) · 4–6 Wochen
 - Rust-Grundgerüst `stechuhrd` und `stechuhr-ctl` als Cargo-Workspace (Muster: SeDat/Seda), `cargo deny` ab dem ersten Commit
 - Fail-closed TOML-Konfiguration mit Schema-Version, `--validate`, `--resetconfig` (Muster: Seda/SeDat)
-- SQLite mit WAL, Migrationen mit Versionstabelle, Online-Backup
+- PostgreSQL über Unix-Socket (Peer-Auth), getrennte Rollen für Migration und Betrieb, Migrationen mit Versionstabelle, Backup mit `pg_dump` + WAL-Archiv
+- **Mandantenfähigkeit von Anfang an:** `organization_id` in allen Tabellen, Row-Level-Security ([ADR-0006](adr/0006-mandantenfaehigkeit.md))
 - Datenmodell: Organisation, Benutzer, Rollen, Kunden, Projekte, Tätigkeiten, Tags, Zeiteinträge
 - Timer starten/stoppen, manuelle Einträge, Stempeln Kommen/Gehen/Pause
 - Authentifizierung: Passwort (Argon2id) + TOTP, Sitzungen, CSRF-Schutz
@@ -111,7 +112,7 @@ Dokumentation. Zeitangaben sind Richtwerte für einen Entwickler plus KI-Unterst
 - Webhooks (signiert, Muster M-Con webhook v2), API-Tokens mit Scopes
 - MCP-Server (Werkzeuge: Zeiten abfragen, Timer starten/stoppen, Berichte) mit Benutzerrechten
 - Import aus Clockify (CSV/API-Export), Export für Lohnverrechnung (BMD, CSV)
-- OIDC-Login (optional), PostgreSQL-Adapter (optional)
+- OIDC-Login (optional), Mandanten-Selbstregistrierung mit ALTCHA (optional)
 - Rechnungen/Ausgaben (optional, nach Bedarf)
 
 ### Phase 6 — Härtung und 1.0 (0.9.x → 1.0.0) · 3–4 Wochen
@@ -133,7 +134,8 @@ Dokumentation. Zeitangaben sind Richtwerte für einen Entwickler plus KI-Unterst
 |--------|---------|---------------|
 | Rechtslage (AZG, Betriebsrat, DSGVO) falsch umgesetzt | Hoch | Juristische Prüfung in Phase 0 und 3, Regeln konfigurierbar |
 | Mobile-Plattform-Vorgaben (App Store, Hintergrundbetrieb) | Mittel | Früh Prototyp, PWA als Fallback |
-| SQLite-Grenzen bei vielen gleichzeitigen Schreibern | Mittel | Ein Schreib-Worker, Batch-Commits, PostgreSQL-Adapter als Ausweg |
+| Mandantenübergreifender Datenabfluss | Hoch | Row-Level-Security in PostgreSQL zusätzlich zur Prüfung im Code, Fremdzugriffstests je Endpunkt |
+| Gemeinsamer Host kmbhelp mit SeDat, Seda, Webseiten | Mittel | eigener Systembenutzer, systemd-Sandbox, Ressourcenlimits, PostgreSQL nur per Unix-Socket |
 | Abhängigkeit wird unsicher oder unmaintained | Mittel | Register, wöchentliche Prüfung, Austauschplan je Abhängigkeit |
 | Datenverlust | Hoch | WAL, stündliches Online-Backup, verschlüsselte Offsite-Kopie, Restore-Drill monatlich |
 | Ein-Personen-Projekt (Bus-Faktor) | Hoch | Vollständige Doku, reproduzierbarer Build, ADRs |
@@ -151,10 +153,12 @@ Entschieden am 2026-12-19 durch Wolfgang Preier:
 - ~~Mobile~~ → **Android und iOS getrennt**, nativ, keine gemeinsame Codebasis ([MOBILE.md](MOBILE.md))
 - ~~Lizenzen~~ → **alle mit Apache-2.0 kompatiblen Lizenzen sind erlaubt** ([DEPENDENCIES.md](DEPENDENCIES.md))
 - ~~Kryptografie-Provider~~ → **`ring`** ([DEPENDENCIES.md](DEPENDENCIES.md#4-register-server-geplant))
+- ~~Konfigurationsformat~~ → **TOML** ([ADR-0003](adr/0003-konfigurationsformat.md))
+- ~~Mandantenfähigkeit~~ → **ja, mehrere Organisationen je Installation** ([ADR-0006](adr/0006-mandantenfaehigkeit.md))
+- ~~Datenbank~~ → **PostgreSQL lokal** ([ADR-0002](adr/0002-datenbank.md))
+- ~~Zielhost~~ → **Debian 13 `kmbhelp`**: statische Webseiten über Seda, Dienste nativ oder hinter SeDat ([DEPLOY_KMBHELP.md](DEPLOY_KMBHELP.md))
 
 Noch offen:
 
-1. **Konfigurationsformat:** TOML wie SeDat/Seda (Vorschlag) → [ADR-0003](adr/0003-konfigurationsformat.md)
-2. **Mandantenfähigkeit:** ein Mandant je Installation oder mehrere Organisationen?
-3. **GPS/Geofencing:** überhaupt anbieten?
-4. **Zielhost:** Debian 13 wie secure-acme-dns oder zusätzlich AlmaLinux/Ubuntu?
+1. **GPS:** Ortsstempel beim Kommen/Gehen als Opt-in je Mandant (Vorschlag), gar kein GPS, oder zusätzlich Geofencing?
+2. **Hostname** der Anwendung (z. B. `zeit.ppc.at`) und DNS-Eintrag.

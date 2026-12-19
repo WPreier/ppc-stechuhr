@@ -61,7 +61,8 @@ Status: **geplant** = noch nicht im Code; die Prüfung K1–K8 wird beim Einbau 
 | `rustls` + `tokio-rustls` | Apache-2.0/MIT/ISC | nur interne mTLS-Endpunkte (Kiosk, Admin) | ✔ SeDat | – |
 | Krypto-Provider: **`ring`** (entschieden) | Apache-2.0 + ISC | SHA-256, HMAC, ECDSA-P256-Verify, Ed25519, AES-256-GCM, Zufall; auch als `rustls`-Provider (Feature `ring`) | – (SeDat nutzt aws-lc-rs) | `aws-lc-rs`, falls dessen Lizenzprüfung positiv ausfällt |
 | `argon2` (RustCrypto) | MIT/Apache-2.0 | Passwort-Hashing Argon2id | – | `scrypt` (RustCrypto) |
-| `rusqlite` (bundled) | MIT; SQLite Public Domain | Datenbank | – | `sqlx` / PostgreSQL-Adapter |
+| `tokio-postgres` + `postgres-types` | MIT/Apache-2.0 | PostgreSQL-Client (Unix-Socket, ohne TLS-Feature) | – | `sqlx` (MIT/Apache-2.0) |
+| `deadpool-postgres` | MIT/Apache-2.0 | Verbindungspool | – | eigener kleiner Pool |
 | `serde` + `serde_json` | MIT/Apache-2.0 | (De-)Serialisierung | ✔ beide | – |
 | `toml` | MIT/Apache-2.0 | Konfiguration | ✔ beide | – |
 | `tracing` + `tracing-subscriber` | MIT | strukturiertes Logging | ✔ beide | eigener JSON-Logger |
@@ -84,10 +85,17 @@ Die Prüfung von SeDat/`aws-lc-rs` läuft getrennt und ändert diese Entscheidun
 einen Grund für einen einheitlichen Provider liefert.
 
 Bewusst **selbst implementiert** (klein, testbar, gefuzzt): PROXY-v1/v2-Parser, Router,
-ULID, TOTP (RFC 6238), ALTCHA-Verifikation, HMAC-v2-Signaturen für M-Con, Prometheus-Textformat,
+UUIDv7-Erzeugung, TOTP (RFC 6238), ALTCHA-Verifikation, HMAC-v2-Signaturen für M-Con, Prometheus-Textformat,
 sd_notify/Watchdog, minimaler PDF-Generator für Tabellenberichte, CSV.
 
 Nicht verwendet: ORMs, JWT-Bibliotheken, OpenSSL-Bindings (`openssl`, `openssl-sys` in `deny.toml` verboten), `chrono`, MD5/SHA-1/RC4/DES-Crates (Verbotsliste wie Seda).
+
+### Systemsoftware auf dem Host
+
+| Software | Lizenz | Quelle | Wartung |
+|----------|--------|--------|---------|
+| PostgreSQL (Debian 13: Version 17) | PostgreSQL License (permissiv, Apache-2.0-kompatibel) | Debian-Sicherheitsupdates | Major-Upgrade geplant mit `pg_upgradecluster` |
+| systemd, OpenSSH | Debian-Pakete | Debian-Sicherheitsupdates | `unattended-upgrades` für Sicherheitsupdates |
 
 ## 5. Register Web-Oberfläche
 

@@ -4,19 +4,23 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # ADR-0002: Datenbank
 
-**Status:** vorgeschlagen
+**Status:** angenommen (Entscheidung Wolfgang Preier, 2026-12-19: lokale PostgreSQL)
 
 ## Kontext
-Wenige Betriebsabhängigkeiten, einfache Sicherung, Zielgröße bis einige hundert Benutzer je Installation.
+Der Zielhost `kmbhelp` (Debian 13) soll eine lokale PostgreSQL-Datenbank nutzen.
+Die Stechuhr ist mandantenfähig; die Trennung soll zusätzlich in der Datenbank erzwungen werden.
 
-## Entscheidung (Vorschlag)
-**SQLite** eingebettet über `rusqlite` mit Feature `bundled` (SQLite-Quelltext fest
-versioniert im Build, Public Domain; keine Abhängigkeit von der System-Bibliothek),
-WAL-Modus, ein Schreib-Thread (`spawn_blocking`/eigener Worker), Lese-Pool.
-Zugriff nur über eine schmale `store`-Schicht, damit ab Phase 5 ein
-**PostgreSQL-Adapter** (Crate nach Prüfung, z. B. `tokio-postgres`, MIT/Apache-2.0) ergänzt werden kann.
+## Entscheidung
+- **PostgreSQL** aus den Debian-Paketen, lokal auf dem Host.
+- Verbindung **nur über den Unix-Socket** `/run/postgresql` mit **Peer-Authentifizierung**
+  (Systembenutzer `stechuhr` → DB-Rolle): kein Passwort, kein TCP-Port, kein TLS nötig.
+- Client: `tokio-postgres` ohne TLS-Feature, Pool `deadpool-postgres`.
+- Rollen: `stechuhr_owner` (Schema, Migrationen; Peer-Zuordnung nur für root via `stechuhr-ctl migrate`), `stechuhr_app` (Dienst, DML, kein `BYPASSRLS`). Die Rollen sind nicht ineinander Mitglied, ein `SET ROLE` vom Dienst zum Eigentümer ist unmöglich.
+- **Row-Level-Security** für alle Mandantentabellen ([ADR-0006](0006-mandantenfaehigkeit.md)).
+- `audit_log` ist für `stechuhr_app` nur `INSERT`/`SELECT`; ein Trigger verhindert `UPDATE`/`DELETE`.
 
 ## Konsequenzen
-- Kein separater DB-Server, Backup über die SQLite-Online-Backup-API (`rusqlite::backup`).
-- Schreibdurchsatz begrenzt (ausreichend für Stempelvolumen; Batch-Commits für Sync).
-- SQLite-Updates kommen über `rusqlite`/`libsqlite3-sys`-Releases und werden im Register vermerkt.
+- Backups mit `pg_dump -Fc` plus WAL-Archivierung (Point-in-Time-Recovery).
+- CI testet gegen einen echten PostgreSQL-Dienst derselben Major-Version wie auf dem Host.
+- PostgreSQL-Updates kommen über Debian-Sicherheitsupdates; Major-Upgrades sind geplante Wartungen.
+- SQLite entfällt; die Mobile Apps nutzen weiterhin lokal SQLite für die Offline-Warteschlange.

@@ -10,13 +10,13 @@ selbst gehostet unter Linux, rechtssicher für Österreich und die EU,
 manipulationssicher, datensparsam, mit offline-fähigen Mobile Apps und unter
 der Apache-2.0-Lizenz.
 
-**Version:** [`0.0.3`](VERSION) · **Status:** Planung (Phase 0), noch kein ausführbarer Code · **Lizenz:** [Apache-2.0](LICENSE)
+**Version:** [`0.0.4`](VERSION) · **Status:** Planung (Phase 0), noch kein ausführbarer Code · **Lizenz:** [Apache-2.0](LICENSE)
 
 ```text
 Browser / PWA / Android / iOS / Kiosk / MCP-Client
         │ HTTPS
         ▼
-SeDat (TLS, ACME, Limits) ──PROXY v2──► stechuhrd (Rust, SQLite)
+SeDat (TLS, ACME, Limits) ──PROXY v2──► stechuhrd (Rust) ── PostgreSQL (lokal)
         └──PROXY v2──► Seda (Web-Oberfläche aus dem RAM)
 stechuhrd ──HMAC v2──► M-Con (E-Mail) · ALTCHA (tannbru-Muster) · secure-acme-dns (interne Zertifikate)
 ```
@@ -34,6 +34,7 @@ stechuhrd ──HMAC v2──► M-Con (E-Mail) · ALTCHA (tannbru-Muster) · se
 | Sicherheits- und Zugriffskonzept | [docs/SECURITY.md](docs/SECURITY.md) |
 | Bedrohungsmodell | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) |
 | Betrieb, Backup, Updates | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
+| Zielhost kmbhelp vorbereiten und betreiben | [docs/DEPLOY_KMBHELP.md](docs/DEPLOY_KMBHELP.md) |
 | Mobile Apps und Kiosk | [docs/MOBILE.md](docs/MOBILE.md) |
 | Abhängigkeiten und Lizenzen | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) |
 | Recht und Datenschutz (AZG, DSGVO) | [docs/COMPLIANCE.md](docs/COMPLIANCE.md) |

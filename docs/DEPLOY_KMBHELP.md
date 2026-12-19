@@ -1,0 +1,189 @@
+<!--
+Copyright 2026 Ing. Wolfgang Preier
+SPDX-License-Identifier: Apache-2.0
+-->
+# PPC-Stechuhr — Host `kmbhelp` vorbereiten und betreiben
+
+Hostspezifisches Runbook für **kmbhelp** (Debian 13, intern `192.168.36.55`,
+öffentlich `185.44.54.99`). Auf dem Host laufen bereits SeDat (Ports 80/443/8080,
+Metrics 9090/9091) und Seda-Sites (`127.0.0.1:8001`, `127.0.0.1:8002`), siehe
+[SeDat DEPLOY_KMBHELP.md](https://github.com/WPreier/sedat/blob/main/docs/DEPLOY_KMBHELP.md).
+
+Allgemeiner Betrieb: [OPERATIONS.md](OPERATIONS.md). Keine Secrets und keine
+Host-Konfiguration in Git.
+
+## Zielbild auf dem Host
+
+| Rolle | Pfad / Port |
+|-------|-------------|
+| Quellbaum | `/opt/ppc-stechuhr` |
+| Binaries | `/usr/local/bin/stechuhrd`, `/usr/local/bin/stechuhr-ctl` |
+| Konfiguration | `/etc/stechuhr/stechuhr.toml`, `/etc/stechuhr/secrets.toml` |
+| Zustand | `/var/lib/stechuhr` |
+| Backups | `/var/backups/stechuhr` |
+| Admin-Socket | `/run/stechuhr/admin.sock` |
+| API (hinter SeDat) | `127.0.0.1:8720` |
+| Admin/Metriken | `127.0.0.1:8721` |
+| Web-Oberfläche | neue Seda-Site `127.0.0.1:8003` |
+| Datenbank | PostgreSQL lokal, nur Unix-Socket `/run/postgresql`, DB `stechuhr` |
+| Systembenutzer | `stechuhr` (ohne Shell, ohne Login) |
+
+## Teil A — Vorbereitung (kann sofort erledigt werden)
+
+Alle Befehle als root auf kmbhelp. Jeder Schritt ist wiederholbar und ändert
+nichts an SeDat oder den bestehenden Seda-Sites.
+
+### A1. Ports und Bestand prüfen
+
+```bash
+ss -lntp | grep -E ':(8003|8720|8721)\b' || echo "Ports frei"
+systemctl is-active postgresql 2>/dev/null || echo "PostgreSQL nicht installiert"
+df -h / /var
+```
+
+Sind 8003, 8720 oder 8721 belegt, bitte melden; dann werden andere Ports gewählt.
+
+### A2. PostgreSQL installieren
+
+```bash
+apt update
+apt install -y postgresql
+pg_lsclusters            # Debian 13: Version 17, Cluster "main"
+```
+
+Läuft PostgreSQL bereits für andere Dienste, nichts an `listen_addresses`
+ändern. Ist es neu und nur für die Stechuhr, TCP abschalten:
+
+```bash
+PGV=$(pg_lsclusters -h | awk 'NR==1{print $1}')
+echo "listen_addresses = ''" > /etc/postgresql/$PGV/main/conf.d/10-nur-socket.conf
+systemctl restart postgresql
+```
+
+### A3. Systembenutzer und Verzeichnisse
+
+```bash
+useradd --system --home-dir /var/lib/stechuhr --no-create-home \
+        --shell /usr/sbin/nologin stechuhr
+install -d -m 0750 -o root     -g stechuhr /etc/stechuhr
+install -d -m 0700 -o stechuhr -g stechuhr /var/lib/stechuhr
+install -d -m 0700 -o stechuhr -g stechuhr /var/backups/stechuhr
+git clone https://github.com/WPreier/ppc-stechuhr /opt/ppc-stechuhr
+```
+
+### A4. Datenbank, Rollen und Peer-Zuordnung
+
+Zwei getrennte Rollen ohne gegenseitige Mitgliedschaft: `stechuhr_owner` für
+Migrationen (nur root darf sich so anmelden), `stechuhr_app` für den Dienst
+(nur Systembenutzer `stechuhr`). Kein Passwort, kein TCP.
+
+```bash
+sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE stechuhr_owner LOGIN;
+CREATE ROLE stechuhr_app   LOGIN;
+CREATE DATABASE stechuhr OWNER stechuhr_owner
+       ENCODING 'UTF8' TEMPLATE template0
+       LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.UTF-8';
+REVOKE ALL ON DATABASE stechuhr FROM PUBLIC;
+GRANT CONNECT ON DATABASE stechuhr TO stechuhr_app;
+\c stechuhr
+ALTER SCHEMA public OWNER TO stechuhr_owner;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO stechuhr_app;
+SQL
+```
+
+Peer-Zuordnung (Systembenutzer → DB-Rolle):
+
+```bash
+PGV=$(pg_lsclusters -h | awk 'NR==1{print $1}')
+cat >> /etc/postgresql/$PGV/main/pg_ident.conf <<'EOF'
+stechuhr   stechuhr   stechuhr_app
+stechuhr   root       stechuhr_owner
+EOF
+```
+
+In `/etc/postgresql/$PGV/main/pg_hba.conf` **vor** der ersten bestehenden
+`local`-Zeile einfügen:
+
+```text
+local   stechuhr   stechuhr_app,stechuhr_owner   peer map=stechuhr
+```
+
+```bash
+systemctl reload postgresql
+# Test: beide Anmeldungen müssen gehen, die vertauschte muss scheitern
+psql -d stechuhr -U stechuhr_owner -c 'select current_user'
+sudo -u stechuhr psql -d stechuhr -U stechuhr_app -c 'select current_user'
+sudo -u stechuhr psql -d stechuhr -U stechuhr_owner -c 'select 1' && echo "FEHLER: darf nicht gehen"
+```
+
+### A5. Hostname festlegen
+
+Bitte den gewünschten Namen nennen (Vorschlag `zeit.ppc.at`) und einen A-Eintrag
+auf `185.44.54.99` setzen. Das Zertifikat holt SeDat wie bei den anderen Domains.
+
+### A6. Rückmeldung
+
+Ausgabe von A1, `pg_lsclusters` und den drei Tests aus A4 reicht als Bestätigung.
+
+## Teil B — Zugriff für Deployments
+
+**Es werden keine privaten SSH-Schlüssel weitergegeben.** Die Cloud-Umgebung,
+in der Claude arbeitet, erreicht kmbhelp ohnehin nicht (Netzwerk-Allowlist).
+Zwei Wege:
+
+1. **Empfohlen:** Claude bereitet Release und Befehle vor; die Ausführung läuft
+   über eine Remote-Control-Sitzung auf Wolfgangs Rechner mit dem dort
+   vorhandenen SSH-Zugang oder Wolfgang führt Teil C selbst aus.
+2. **Optional, eigener Deploy-Benutzer** statt root, Schlüssel auf Wolfgangs Rechner erzeugt:
+
+   ```bash
+   # auf dem eigenen Rechner
+   ssh-keygen -t ed25519 -C stechuhr-deploy -f ~/.ssh/stechuhr_deploy
+   ```
+
+   ```bash
+   # auf kmbhelp
+   useradd --create-home --shell /bin/bash stechuhr-deploy
+   install -d -m 0700 -o stechuhr-deploy -g stechuhr-deploy /home/stechuhr-deploy/.ssh
+   echo 'restrict,pty ssh-ed25519 AAAA…(Inhalt von stechuhr_deploy.pub)… stechuhr-deploy' \
+     > /home/stechuhr-deploy/.ssh/authorized_keys
+   chown stechuhr-deploy: /home/stechuhr-deploy/.ssh/authorized_keys
+   chmod 0600 /home/stechuhr-deploy/.ssh/authorized_keys
+   printf '%s\n' 'stechuhr-deploy ALL=(root) NOPASSWD: /usr/local/sbin/stechuhr-install' \
+     > /etc/sudoers.d/stechuhr-deploy
+   chmod 0440 /etc/sudoers.d/stechuhr-deploy
+   visudo -c
+   ```
+
+   `/usr/local/sbin/stechuhr-install` wird in Phase 1 als geprüftes Skript
+   geliefert (Build prüfen, Backup, `migrate`, Installation, Neustart, Health-Check).
+   Der Deploy-Benutzer darf sonst nichts als root.
+
+## Teil C — Installation und Update (ab Phase 1)
+
+```bash
+cd /opt/ppc-stechuhr
+git fetch origin && git checkout main && git pull --ff-only origin main
+cat VERSION
+cargo test --workspace
+cargo build --release --locked
+./target/release/stechuhrd --config /etc/stechuhr/stechuhr.toml \
+                          --secrets /etc/stechuhr/secrets.toml --validate
+stechuhr-ctl backup create --tag pre-$(cat VERSION)
+install -m 0755 target/release/stechuhrd target/release/stechuhr-ctl /usr/local/bin/
+stechuhr-ctl migrate
+install -m 0644 deploy/stechuhr.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now stechuhr && systemctl restart stechuhr
+curl -fsS http://127.0.0.1:8721/readyz && curl -fsS http://127.0.0.1:8721/version
+```
+
+SeDat-Routen (in `/etc/sedat/sedat.toml` ergänzen, danach `sedat --validate`
+und Reload): siehe [INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge).
+
+## Teil D — Später in Phase 1
+
+- WAL-Archivierung für Point-in-Time-Recovery aktivieren (betrifft den ganzen Cluster, eigener Wartungsschritt).
+- Backup-Timer (`stechuhr-backup.timer`) und Offsite-Ziel festlegen.
+- Seda-Site `8003` für die Web-Oberfläche anlegen.

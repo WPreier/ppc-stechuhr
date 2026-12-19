@@ -64,7 +64,7 @@ Abweichungen sind bewusst und begründet.
 | F-TM-08 | Planung/Schichten (Scheduling) | ja | K | 5 |
 | F-TM-09 | Kiosk-Terminal (PIN, NFC, QR) | ja | M | 4 |
 | F-TM-10 | Ausgaben und Rechnungen | ja | K | 5 |
-| F-TM-11 | Mehrere Organisationen (Workspaces) | ja | S | 3 |
+| F-TM-11 | Mehrere Organisationen (Mandanten) je Installation, strikt getrennt | ja | M | 1 |
 
 ### 1.5 Schnittstellen
 
@@ -90,7 +90,7 @@ Abweichungen sind bewusst und begründet.
 
 | ID | Anforderung | Zielwert |
 |----|-------------|----------|
-| NF-01 | Plattform Server | Linux x86_64 und aarch64; Debian 13 Referenz, Ubuntu LTS, AlmaLinux 9/10 |
+| NF-01 | Plattform Server | Linux; Zielhost Debian 13 `kmbhelp` (x86_64), PostgreSQL aus Debian-Paketen |
 | NF-02 | Auslieferung | ein statisch gelinktes Binary + systemd-Unit, kein Container-Zwang |
 | NF-03 | Verfügbarkeit | 99,9 % pro Monat bei Einzelserver; RPO ≤ 1 h, RTO ≤ 1 h |
 | NF-04 | Antwortzeit | p95 < 150 ms für API-Lesezugriffe bei 200 Benutzern |
