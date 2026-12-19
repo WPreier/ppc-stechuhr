@@ -17,8 +17,8 @@ for f in $(git ls-files '*.md'); do
   head -n 5 "$f" | grep -q 'Apache' || { echo "Lizenzhinweis fehlt: $f" >&2; fail=1; }
   dir=$(dirname "$f")
   # relative Links [text](pfad) ohne Schema und ohne reinen Anker
-  for link in $(grep -o '](\([^)#: ]*\)' "$f" | sed 's/^](//' | sort -u); do
-    [ -z "$link" ] && continue
+  for link in $(grep -oE '\]\([^)[:space:]]+\)' "$f" | sed -e 's/^](//' -e 's/)$//' -e 's/#.*$//' | sort -u); do
+    case "$link" in ''|*:*) continue ;; esac
     [ -e "$dir/$link" ] || { echo "Toter Link in $f: $link" >&2; fail=1; }
   done
 done
