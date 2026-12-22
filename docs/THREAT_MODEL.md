@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Bedrohungsmodell (STRIDE)
 
+**Deutsch** · [English](en/THREAT_MODEL.md)
+
 ## Schützenswerte Güter
 
 1. Arbeitszeitdaten (rechtlich relevant, Grundlage für Lohn)

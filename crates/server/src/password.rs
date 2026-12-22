@@ -9,6 +9,7 @@
 use argon2::{Algorithm, Argon2, Params, Version};
 
 use crate::crypto::{self, CryptoError};
+use crate::i18n::op;
 
 /// Parameter nach RFC 9106, Abschnitt 4, zweite Empfehlung: 64 MiB, 3 Durchläufe, 1 Lane
 /// (stärker als das OWASP-Minimum 19 MiB/2). Ändern führt beim nächsten Login zum Rehash.
@@ -24,13 +25,13 @@ pub const MAX_BYTES: usize = 1024;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum PasswordError {
-    #[error("Passwort muss mindestens {MIN_LEN} Zeichen haben")]
+    #[error("{}", op("err.password_too_short", &[("min", &MIN_LEN)]))]
     TooShort,
-    #[error("Passwort darf höchstens {MAX_BYTES} Bytes haben")]
+    #[error("{}", op("err.password_too_long", &[("max", &MAX_BYTES)]))]
     TooLong,
-    #[error("Passwort darf nicht die E-Mail-Adresse enthalten")]
+    #[error("{}", op("err.password_contains_email", &[]))]
     ContainsEmail,
-    #[error("Passwort-Hash hat ein unbekanntes Format")]
+    #[error("{}", op("err.password_format", &[]))]
     Format,
     #[error("Argon2: {0}")]
     Argon2(String),

@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Betriebskonzept
 
+**Deutsch** · [English](en/OPERATIONS.md)
+
 Ziel: **maximale Betriebssicherheit mit minimalem Betriebsaufwand** auf einem
 Linux-Server. Muster: M-Con (`mcon.service`, sysusers, tmpfiles), Seda
 (fail-closed Reload), SeDat (Watchdog, cgroup-Limits).
@@ -99,6 +101,11 @@ Prüfung: `systemd-analyze security stechuhr` Ziel-Score ≤ 2,0 („OK“).
 - `SIGHUP` / `stechuhr-ctl reload`: neue Konfiguration wird vollständig geprüft; bei Fehler bleibt die alte aktiv (fail-closed, wie Seda).
 - Listen-Adressen ändern sich erst nach Neustart.
 - `--validate` prüft und beendet; `--resetconfig` schreibt die eingebettete Standardkonfiguration.
+
+**Sprache:** Konsole und Protokoll sind Deutsch oder Englisch (`--lang en` oder `STECHUHR_LANG=en`).
+Für den Dienst per Drop-in: `systemctl edit stechuhr`, dann `[Service]` und `Environment=STECHUHR_LANG=en`.
+`stechuhr-ctl` folgt zusätzlich der Systemsprache. Details: [I18N.md](I18N.md).
+Auswertungen des Protokolls sollten sich auf Felder stützen, nicht auf Meldungstexte.
 
 ## 4. Backup und Wiederherstellung
 

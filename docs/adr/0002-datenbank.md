@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # ADR-0002: Datenbank
 
+**Deutsch** · [English](../en/adr/0002-datenbank.md)
+
 **Status:** angenommen (Entscheidung Wolfgang Preier, 2026-12-19: lokale PostgreSQL)
 
 ## Kontext

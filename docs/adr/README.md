@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Architekturentscheidungen (ADR)
 
+**Deutsch** · [English](../en/adr/README.md)
+
 Format: Kontext · Entscheidung · Konsequenzen · Status (`vorgeschlagen`, `angenommen`, `abgelöst`).
 
 | Nr. | Titel | Status |

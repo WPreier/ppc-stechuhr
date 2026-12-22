@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Architektur
 
+**Deutsch** · [English](en/ARCHITECTURE.md)
+
 ## 1. Komponenten
 
 | Komponente | Art | Aufgabe | Port (Standard) |
@@ -52,6 +54,7 @@ crates/core/            Domäne: Organisation, Benutzer, Projekt, Zeiteintrag,
 crates/server/
   config                TOML-Schema, Validierung (fail-closed, Zeilennummer), Reload
   http                  hyper-Service, Router, Middleware: Request-ID, Limits, Auth, CSRF
+  i18n                  Sprachkataloge, Sprachwahl, Texte für Konsole und Protokoll
   proxy_protocol        PROXY v1/v2-Parser (eigen, gefuzzt, Testvektoren aus SeDat)
   auth                  Argon2id, TOTP, WebAuthn/Passkeys, Sitzungen, API-Tokens
   rbac                  Rollen, Rechte, Mandantengrenzen
@@ -67,6 +70,7 @@ crates/server/
   metrics               Prometheus-Textformat ohne Fremdbibliothek
 crates/hardening/       Privilege-Drop, Landlock, Seccomp-BPF (Muster SeDat)
 fuzz/                   cargo-fuzz-Ziele (PROXY, HTTP-Header, Sync-Ereignisse, CSV-Import)
+i18n/                   Sprachregister und Textkataloge für Server, Web und Apps
 web/                    PWA (HTML, CSS, JS-Module), Auslieferung durch Seda
 ```
 
@@ -103,4 +107,4 @@ web/                    PWA (HTML, CSS, JS-Module), Auslieferung durch Seda
 - **Metriken:** `/metrics` (Admin-Port, Bearer-Token).
 - **Health:** `/healthz` (lebt), `/readyz` (DB beschreibbar, Migrationen aktuell), `/version`.
 - **Zeit:** Server synchronisiert per `systemd-timesyncd`/chrony; Abweichung > 2 s → Warnung in `/readyz`.
-- **Internationalisierung:** Texte in JSON-Katalogen, Server liefert Fehlercodes, keine Fließtexte.
+- **Internationalisierung:** Texte in eingebetteten JSON-Katalogen (`i18n/`), 22 Sprachen; der Server liefert stabile Fehlercodes und dazu den Text nach `Accept-Language` ([I18N.md](I18N.md)).

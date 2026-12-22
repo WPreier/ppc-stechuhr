@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # PPC-Stechuhr — Host `kmbhelp` vorbereiten und betreiben
 
+**Deutsch** · [English](en/DEPLOY_KMBHELP.md)
+
 Hostspezifisches Runbook für **kmbhelp** (Debian 13, intern `192.168.36.55`,
 öffentlich `185.44.54.99`). Auf dem Host laufen bereits SeDat (Ports 80/443/8080,
 Metrics 9090/9091) und Seda-Sites (`127.0.0.1:8001`, `127.0.0.1:8002`), siehe

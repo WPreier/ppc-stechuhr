@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Abhängigkeitsrichtlinie und Register
 
+**Deutsch** · [English](en/DEPENDENCIES.md)
+
 ## 1. Grundsatz
 
 > So wenig Crates wie möglich, jede begründet, geprüft und mit Ausstiegsplan.

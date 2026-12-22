@@ -9,24 +9,33 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::i18n::op;
 use crate::net::{self, Allowlist, Cidr};
 use crate::version::CONFIG_SCHEMA_VERSION;
 
 /// Eingebettete Standardkonfiguration (`--resetconfig`).
 pub const DEFAULT_CONFIG: &str = include_str!("../../../configs/stechuhr.toml.example");
+/// Dieselbe Konfiguration mit englischen Kommentaren.
+pub const DEFAULT_CONFIG_EN: &str = include_str!("../../../configs/stechuhr.en.toml.example");
+
+/// Standardkonfiguration mit Kommentaren in der Sprache `lang`.
+#[must_use]
+pub fn default_config(lang: &str) -> &'static str {
+    if lang == "en" { DEFAULT_CONFIG_EN } else { DEFAULT_CONFIG }
+}
 
 /// Mindestlänge für Secrets in Bytes.
 pub const MIN_SECRET_LEN: usize = 32;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("{path}: kann nicht gelesen werden: {source}")]
+    #[error("{}", op("err.unreadable", &[("path", &path.display()), ("error", source)]))]
     Read { path: PathBuf, source: std::io::Error },
     #[error("{path}: {message}")]
     Parse { path: PathBuf, message: String },
     #[error("{path}: {message}")]
     Invalid { path: PathBuf, message: String },
-    #[error("{path}: unsichere Dateirechte {mode:o}; erlaubt ist höchstens 0640 (keine Rechte für andere)")]
+    #[error("{}", op("err.permissions", &[("path", &path.display()), ("mode", &format_args!("{mode:o}"))]))]
     Permissions { path: PathBuf, mode: u32 },
 }
 
@@ -210,23 +219,21 @@ impl Config {
     fn validate(self, path: &Path) -> Result<Validated, ConfigError> {
         let invalid = |message: String| ConfigError::Invalid { path: path.to_owned(), message };
         if self.schema_version != CONFIG_SCHEMA_VERSION {
-            return Err(invalid(format!(
-                "schema_version = {} wird nicht unterstützt (erwartet {CONFIG_SCHEMA_VERSION})",
-                self.schema_version
+            return Err(invalid(op(
+                "cfg.schema",
+                &[("value", &self.schema_version), ("expected", &CONFIG_SCHEMA_VERSION)],
             )));
         }
         for (key, addr) in [("server.listen", self.server.listen), ("server.admin_listen", self.server.admin_listen)] {
             if !net::is_allowed_bind(addr.ip()) {
-                return Err(invalid(format!(
-                    "{key} = {addr}: nur Loopback-, private oder Link-Local-Adressen sind erlaubt"
-                )));
+                return Err(invalid(op("cfg.bind", &[("key", &key), ("value", &addr)])));
             }
             if addr.port() == 0 {
-                return Err(invalid(format!("{key} = {addr}: Port 0 ist nicht erlaubt")));
+                return Err(invalid(op("cfg.port_zero", &[("key", &key), ("value", &addr)])));
             }
         }
         if self.server.listen == self.server.admin_listen {
-            return Err(invalid("server.listen und server.admin_listen müssen verschieden sein".into()));
+            return Err(invalid(op("cfg.same_listen", &[])));
         }
         check_range(&invalid, "server.max_connections", self.server.max_connections, 1, 65_536)?;
         check_range(&invalid, "server.header_timeout_secs", self.server.header_timeout_secs, 1, 120)?;
@@ -242,11 +249,11 @@ impl Config {
         check_range(&invalid, "auth.lockout_minutes", a.lockout_minutes, 1, 24 * 60)?;
         check_range(&invalid, "auth.login_attempts_per_minute", a.login_attempts_per_minute, 1, 1000)?;
         if a.totp_issuer.is_empty() || a.totp_issuer.len() > 64 || a.totp_issuer.contains(':') {
-            return Err(invalid("auth.totp_issuer: 1–64 Zeichen, kein Doppelpunkt".into()));
+            return Err(invalid(op("cfg.totp_issuer", &[])));
         }
 
         if self.trust.allowed_peers.is_empty() {
-            return Err(invalid("trust.allowed_peers darf nicht leer sein".into()));
+            return Err(invalid(op("cfg.no_peers", &[])));
         }
         let mut cidrs = Vec::with_capacity(self.trust.allowed_peers.len());
         for p in &self.trust.allowed_peers {
@@ -255,7 +262,7 @@ impl Config {
         }
 
         if !self.database.socket_dir.is_absolute() {
-            return Err(invalid("database.socket_dir muss ein absoluter Pfad sein".into()));
+            return Err(invalid(op("cfg.socket_dir", &[])));
         }
         for (key, v) in [
             ("database.name", &self.database.name),
@@ -263,11 +270,11 @@ impl Config {
             ("database.owner_role", &self.database.owner_role),
         ] {
             if !is_identifier(v) {
-                return Err(invalid(format!("{key} = {v:?}: erlaubt sind a-z, 0-9 und _, 1–63 Zeichen")));
+                return Err(invalid(op("cfg.identifier", &[("key", &key), ("value", &format_args!("{v:?}"))])));
             }
         }
         if self.database.app_role == self.database.owner_role {
-            return Err(invalid("database.app_role und database.owner_role müssen verschieden sein".into()));
+            return Err(invalid(op("cfg.same_roles", &[])));
         }
         Ok(Validated { peers: Allowlist::new(cidrs), config: self })
     }
@@ -281,7 +288,7 @@ fn check_range<T: PartialOrd + std::fmt::Display>(
     max: T,
 ) -> Result<(), ConfigError> {
     if v < min || v > max {
-        return Err(invalid(format!("{key} = {v} liegt außerhalb von {min}..={max}")));
+        return Err(invalid(op("cfg.range", &[("key", &key), ("value", &v), ("min", &min), ("max", &max)])));
     }
     Ok(())
 }
@@ -312,23 +319,21 @@ impl Secrets {
                 .filter(|f| matches!(*f, "admin_token" | "data_key"));
             ConfigError::Parse {
                 path: path.to_owned(),
-                message: missing.map_or_else(
-                    || "ungültig (Feldnamen und Typen prüfen)".to_owned(),
-                    |f| format!("Pflichtfeld {f} fehlt"),
-                ),
+                message: missing
+                    .map_or_else(|| op("cfg.secrets_invalid", &[]), |f| op("cfg.missing_field", &[("field", &f)])),
             }
         })?;
         let invalid = |message: String| ConfigError::Invalid { path: path.to_owned(), message };
         let mut s = s;
         if s.admin_token.len() < MIN_SECRET_LEN {
-            return Err(invalid(format!("admin_token muss mindestens {MIN_SECRET_LEN} Zeichen lang sein")));
+            return Err(invalid(op("cfg.token_length", &[("min", &MIN_SECRET_LEN)])));
         }
         let key: [u8; 32] = crate::crypto::hex_decode(&s.data_key)
             .ok()
             .and_then(|k| k.try_into().ok())
-            .ok_or_else(|| invalid("data_key muss genau 64 Hex-Zeichen (32 Byte) haben".into()))?;
+            .ok_or_else(|| invalid(op("cfg.data_key_length", &[])))?;
         if key.iter().all(|&b| b == key[0]) {
-            return Err(invalid("data_key ist kein Zufallswert".into()));
+            return Err(invalid(op("cfg.data_key_random", &[])));
         }
         s.data_key.clear();
         s.key = Some(crate::crypto::DataKey::new(key));
@@ -376,6 +381,13 @@ mod tests {
         assert_eq!(v.config.server.listen.port(), 8720);
         assert!(v.peers.allows("127.0.0.1".parse().unwrap()));
         assert!(!v.peers.allows("10.0.0.1".parse().unwrap()));
+    }
+
+    #[test]
+    fn english_default_config_has_same_values() {
+        let table = |s: &str| toml::from_str::<toml::Table>(s).unwrap();
+        assert_eq!(table(DEFAULT_CONFIG), table(DEFAULT_CONFIG_EN));
+        assert_eq!(default_config("en"), DEFAULT_CONFIG_EN);
     }
 
     #[test]

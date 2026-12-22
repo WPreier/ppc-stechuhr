@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # PPC-Stechuhr — Projektplan
 
+**Deutsch** · [English](en/PLAN.md)
+
 Stand: Version siehe [`VERSION`](../VERSION) · Status: **Planung (Phase 0)**
 
 Dieser Plan beschreibt, wie die PPC-Stechuhr entsteht: eine elektronische
@@ -89,7 +91,7 @@ Umsetzungsstand: [STATUS.md](STATUS.md).
 - Tests: Unit, Integration, Fuzzing der Parser (`cargo fuzz`), `cargo deny`, `cargo audit`, `clippy -D warnings`
 
 ### Phase 2 — Web-Oberfläche und Berichte (0.2.x) · 4–5 Wochen
-- PWA (Offline-Cache, installierbar), ausgeliefert durch Seda
+- PWA (Offline-Cache, installierbar), ausgeliefert durch Seda, mehrsprachig über `web/i18n.js` ([I18N.md](I18N.md))
 - Zeiterfassung (Timer, Wochen-Timesheet, Kalender), Projekte, Kunden
 - Berichte: Zusammenfassung, Detail, Woche; Export CSV, PDF (serverseitig, ohne Fremdbibliothek), JSON
 - Stundensätze, abrechenbar/nicht abrechenbar, Budgets und Schätzungen
@@ -121,7 +123,7 @@ Umsetzungsstand: [STATUS.md](STATUS.md).
 ### Phase 6 — Härtung und 1.0 (0.9.x → 1.0.0) · 3–4 Wochen
 - Externer Penetrationstest, Behebung, Remediation-Dokument (Muster: SECURITY_REMEDIATION_x.y.z.md)
 - Last- und Dauertests, Restore-Drill, Upgrade/Downgrade-Tests
-- Barrierefreiheit (WCAG 2.2 AA), Übersetzungen (de-AT, en)
+- Barrierefreiheit (WCAG 2.2 AA), Freigabe der 20 Sprachentwürfe durch Muttersprachler ([I18N.md](I18N.md))
 - Release 1.0.0 mit stabiler API v1
 
 ## 5. Arbeitsweise

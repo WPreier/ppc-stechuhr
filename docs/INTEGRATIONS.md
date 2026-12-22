@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Schnittstellen zu den PPC-Repositories
 
+**Deutsch** · [English](en/INTEGRATIONS.md)
+
 Stand der Gegenstücke bei Erstellung dieses Dokuments:
 
 | Repository | Version | Rolle für die Stechuhr |

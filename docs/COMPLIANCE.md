@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Recht und Datenschutz
 
+**Deutsch** · [English](en/COMPLIANCE.md)
+
 > **Hinweis:** Dieses Dokument ist eine technische Umsetzungsliste, keine
 > Rechtsberatung. Alle Werte sind konfigurierbar und vor Produktivbetrieb
 > juristisch zu prüfen (Kollektivvertrag, Betriebsvereinbarung).

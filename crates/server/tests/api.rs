@@ -43,6 +43,7 @@ struct Auth {
     bearer: Option<String>,
     cookie: Option<String>,
     csrf: Option<String>,
+    lang: Option<&'static str>,
 }
 
 async fn call(addr: SocketAddr, method: &str, path: &str, auth: &Auth, body: Option<Value>) -> Resp {
@@ -55,6 +56,9 @@ async fn call(addr: SocketAddr, method: &str, path: &str, auth: &Auth, body: Opt
     }
     if let Some(c) = &auth.csrf {
         head.push_str(&format!("X-CSRF-Token: {c}\r\n"));
+    }
+    if let Some(l) = auth.lang {
+        head.push_str(&format!("Accept-Language: {l}\r\n"));
     }
     let body = body.map(|b| b.to_string()).unwrap_or_default();
     if !body.is_empty() {
@@ -138,6 +142,38 @@ async fn full_flow() {
     assert_eq!(r.body["organizations"].as_array().unwrap().len(), 2, "{}", r.body);
     assert_eq!(r.body["mfa_enabled"], false);
 
+    // --- Sprachen: Fehlertexte nach Accept-Language, Katalog, eigene Einstellung
+    let title = async |lang| {
+        let a = Auth { lang, ..Auth::default() };
+        let r = call(addr, "GET", "/api/v1/me", &a, None).await;
+        assert_eq!((r.status, r.code()), (401, "unauthenticated"));
+        assert!(r.headers.contains("vary: accept-language"));
+        (r.body["title"].as_str().unwrap().to_owned(), r.headers)
+    };
+    assert_eq!(title(None).await.0, "Anmeldung erforderlich");
+    assert_eq!(title(Some("el;q=1, en;q=0.5")).await.0, "Sign-in required");
+    let (t_sl, h) = title(Some("sl-SI,sl;q=0.9,en;q=0.1")).await;
+    assert_eq!(t_sl, "Potrebna je prijava");
+    assert!(h.contains("content-language: sl"), "{h}");
+    let r = call(addr, "GET", "/api/v1/languages", &none, None).await;
+    let langs = r.body["languages"].as_array().unwrap().clone();
+    assert_eq!((r.status, langs.len()), (200, 22));
+    for l in &langs {
+        let r = call(addr, "GET", l["catalog"].as_str().unwrap(), &none, None).await;
+        assert_eq!((r.status, &r.body["language"]), (200, &l["code"]));
+        assert!(r.body["messages"]["ui.clock.in"].is_string());
+    }
+    for bad in ["el", "bg", "de/", "..%2f", ""] {
+        assert_eq!(call(addr, "GET", &format!("/api/v1/i18n/{bad}"), &none, None).await.status, 404, "{bad}");
+    }
+    assert_eq!(call(addr, "POST", "/api/v1/languages", &none, None).await.status, 405);
+    assert_eq!(call(addr, "PATCH", "/api/v1/me", &none, Some(json!({ "locale": "fr" }))).await.status, 401);
+    let r = call(addr, "PATCH", "/api/v1/me", &anna, Some(json!({ "locale": "el" }))).await;
+    assert_eq!((r.status, r.code()), (422, "invalid_locale"));
+    let r = call(addr, "PATCH", "/api/v1/me", &anna, Some(json!({ "locale": "fr" }))).await;
+    assert_eq!((r.status, r.body["locale"].as_str()), (200, Some("fr")), "{}", r.body);
+    assert_eq!(call(addr, "GET", "/api/v1/me", &anna, None).await.body["locale"], "fr");
+
     // --- Browser-Session: Cookie + CSRF
     let r = login(addr, "anna@ppc.at", PW, "web", None).await;
     assert_eq!(r.status, 200);
@@ -147,11 +183,13 @@ async fn full_flow() {
         assert!(cookie_line.contains(attr), "{cookie_line}");
     }
     let cookie = cookie_line.split_once('=').unwrap().1.split(';').next().unwrap().to_owned();
-    let web = Auth { cookie: Some(cookie.clone()), csrf: None, bearer: None };
+    let web = Auth { cookie: Some(cookie.clone()), csrf: None, ..Auth::default() };
     let clock = format!("/api/v1/orgs/{org}/clock");
     let r = call(addr, "GET", &clock, &web, None).await;
     assert_eq!((r.status, r.body["state"].as_str()), (200, Some("out")));
     let r = call(addr, "POST", &clock, &web, Some(json!({ "kind": "in" }))).await;
+    assert_eq!((r.status, r.code()), (403, "csrf"));
+    let r = call(addr, "PATCH", "/api/v1/me", &web, Some(json!({ "locale": "en" }))).await;
     assert_eq!((r.status, r.code()), (403, "csrf"));
     let bad = Auth { csrf: Some("0".repeat(64)), ..web.clone() };
     assert_eq!(call(addr, "POST", &clock, &bad, Some(json!({ "kind": "in" }))).await.status, 403);
@@ -160,7 +198,7 @@ async fn full_flow() {
     assert_eq!(call(addr, "GET", "/api/v1/me", &swapped, None).await.status, 401);
     // Richtiges CSRF-Token aus derselben Anmeldung (Bert).
     let r = login(addr, "bert@ppc.at", PW, "web", None).await;
-    let bert_web = Auth { cookie: Some(cookie_of(&r)), csrf: Some(r_csrf(&r)), bearer: None };
+    let bert_web = Auth { cookie: Some(cookie_of(&r)), csrf: Some(r_csrf(&r)), ..Auth::default() };
     let r = call(addr, "POST", &clock, &bert_web, Some(json!({ "kind": "in" }))).await;
     assert_eq!(r.status, 201, "{}", r.body);
     let r = call(addr, "POST", "/api/v1/auth/logout", &bert_web, None).await;
@@ -275,6 +313,7 @@ async fn full_flow() {
     )
     .await;
     assert_eq!((r.status, r.code()), (422, "weak_password"));
+    assert_eq!(r.body["title"], "Passwort muss mindestens 12 Zeichen haben");
     let chef2 = app_login(addr, "chef@ppc.at").await;
     let r = call(
         addr,

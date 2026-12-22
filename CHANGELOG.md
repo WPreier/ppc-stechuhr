@@ -11,6 +11,22 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
+### Added
+
+- Mehrsprachigkeit ([docs/I18N.md](docs/I18N.md)): Kataloge für 22 Sprachen unter `i18n/`. Deutsch und Englisch vollständig; Katalanisch, Tschechisch, Dänisch, Spanisch, Estnisch, Finnisch, Französisch, Galicisch, Kroatisch, Ungarisch, Italienisch, Litauisch, Lettisch, Niederländisch, Polnisch, Portugiesisch, Rumänisch, Slowakisch, Slowenisch und Schwedisch als Entwurf, noch nicht von Muttersprachlern geprüft.
+- API: Fehlertexte nach `Accept-Language` mit `Content-Language` und `Vary`; `GET /api/v1/languages`, `GET /api/v1/i18n/{code}`; `PATCH /api/v1/me` ändert die eigene Sprache (auditiert).
+- `stechuhrd` und `stechuhr-ctl` mit `--lang de|en` und `STECHUHR_LANG`: Hilfe, Ausgaben, Konfigurationsfehler und Protokoll; `--resetconfig` schreibt die Vorlage in der gewählten Sprache.
+- `web/i18n.js`: Sprachwahl, Mehrzahl, Zahlen- und Datumsformat und Auswahlliste für die künftige Web-Oberfläche, ohne Fremdbibliotheken.
+- Englische Fassung der Dokumentation unter `docs/en/`, `README.en.md`, `SECURITY.en.md` und der Konfigurationsvorlagen; Verlinkung in beide Richtungen, von der CI geprüft.
+
+### Changed
+
+- `stechuhr-ctl` folgt der Systemsprache (`LC_ALL`, `LC_MESSAGES`, `LANG`): auf englisch eingestellten Systemen erscheinen Ausgaben jetzt auf Englisch. `stechuhrd` bleibt ohne Angabe bei Deutsch.
+- Einige Fehlertexte (`title`) sind neu formuliert; `code` ist unverändert.
+- `scripts/bump-version.sh` aktualisiert auch die Version in den README-Dateien.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
@@ -31,8 +47,6 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 - `secrets.toml` braucht zusätzlich `data_key` (64 Hex-Zeichen); ohne ihn startet der Dienst nicht.
 - Neue Abhängigkeit `argon2` (RustCrypto, MIT/Apache-2.0) mit `blake2`, `base64ct`, `cpufeatures`, `zeroize`; `uuid` mit Feature `serde`.
-
-## [0.2.0] - 2026-12-19
 
 ## [0.1.0] - 2026-12-19
 

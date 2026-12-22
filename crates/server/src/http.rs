@@ -27,6 +27,7 @@ use tokio::sync::{Semaphore, watch};
 
 use crate::auth::RateLimiter;
 use crate::config::{ProxyMode, Secrets, Validated};
+use crate::i18n::{self, Lang, op};
 use crate::proxy_protocol::{self, Outcome};
 use crate::version::VersionInfo;
 
@@ -136,13 +137,13 @@ pub async fn serve(
         let (stream, peer) = match accepted {
             Ok(v) => v,
             Err(e) => {
-                tracing::warn!(error = %e, listener = kind.label(), "accept fehlgeschlagen");
+                tracing::warn!(error = %e, listener = kind.label(), "{}", op("log.accept_failed", &[]));
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             }
         };
         let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
-            tracing::warn!(listener = kind.label(), "Verbindungslimit erreicht");
+            tracing::warn!(listener = kind.label(), "{}", op("log.connection_limit", &[]));
             continue;
         };
         let state = Arc::clone(&state);
@@ -169,7 +170,7 @@ async fn handle_connection(
     let server = &rt.config.config.server;
     if !rt.config.peers.allows(peer.ip()) {
         state.metrics.rejected_peers.fetch_add(1, Ordering::Relaxed);
-        tracing::warn!(peer = %peer, listener = kind.label(), "Peer nicht erlaubt, Verbindung verworfen");
+        tracing::warn!(peer = %peer, listener = kind.label(), "{}", op("log.peer_rejected", &[]));
         return;
     }
     let _ = stream.set_nodelay(true);
@@ -178,7 +179,7 @@ async fn handle_connection(
         Ok(v) => v,
         Err(e) => {
             state.metrics.proxy_errors.fetch_add(1, Ordering::Relaxed);
-            tracing::warn!(peer = %peer, error = %e, "PROXY-Header abgelehnt");
+            tracing::warn!(peer = %peer, error = %e, "{}", op("log.proxy_rejected", &[]));
             return;
         }
     };
@@ -198,7 +199,7 @@ async fn handle_connection(
     tokio::select! {
         r = conn.as_mut() => {
             if let Err(e) = r {
-                tracing::debug!(error = %e, "HTTP-Verbindung beendet");
+                tracing::debug!(error = %e, "{}", op("log.http_closed", &[]));
             }
         }
         _ = shutdown.changed() => {
@@ -210,11 +211,11 @@ async fn handle_connection(
 
 #[derive(Debug, thiserror::Error)]
 enum AcceptError {
-    #[error("Zeitüberschreitung beim Lesen des Verbindungsanfangs")]
+    #[error("{}", op("err.accept_timeout", &[]))]
     Timeout,
-    #[error("Verbindung vor dem ersten Request geschlossen")]
+    #[error("{}", op("err.accept_closed", &[]))]
     Closed,
-    #[error("PROXY-Header verlangt, aber nicht vorhanden")]
+    #[error("{}", op("err.proxy_missing", &[]))]
     Missing,
     #[error(transparent)]
     Proxy(#[from] proxy_protocol::ProxyError),
@@ -307,12 +308,14 @@ async fn respond(
 ) -> Resp {
     let started = Instant::now();
     let request_id = request_id(&req);
+    let lang = Lang::negotiate(req.headers().get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()));
     let method = req.method().clone();
     let path = req.uri().path().to_owned();
     let mut resp = match tokio::time::timeout(timeout, route(req, kind, client, state)).await {
         Ok(r) => r,
-        Err(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "timeout", "Zeitüberschreitung"),
+        Err(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "timeout", "error.timeout"),
     };
+    localize(&mut resp, lang);
     if method == Method::HEAD {
         *resp.body_mut() = Full::new(Bytes::new());
     }
@@ -344,20 +347,25 @@ fn request_id(req: &Request<Incoming>) -> String {
         .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned)
 }
 
+/// Öffentliche Endpunkte ohne Anmeldung und ohne Datenbankzugriff im Mandanten.
+fn is_static_api(path: &str) -> bool {
+    matches!(path, "/api/v1/version" | "/api/v1/languages") || path.starts_with("/api/v1/i18n/")
+}
+
 async fn route(req: Request<Incoming>, kind: Listener, client: SocketAddr, state: &AppState) -> Resp {
     let path = req.uri().path();
-    if kind == Listener::Public && path.starts_with("/api/v1/") && path != "/api/v1/version" {
+    if kind == Listener::Public && path.starts_with("/api/v1/") && !is_static_api(path) {
         return crate::api::handle(req, client, state).await;
     }
     let known = match kind {
-        Listener::Public => matches!(path, "/api/v1/version"),
+        Listener::Public => is_static_api(path),
         Listener::Admin => matches!(path, "/healthz" | "/readyz" | "/version" | "/metrics"),
     };
     if !known {
-        return problem(StatusCode::NOT_FOUND, "not_found", "Unbekannter Pfad");
+        return problem(StatusCode::NOT_FOUND, "not_found", "error.unknown_path");
     }
     if req.method() != Method::GET && req.method() != Method::HEAD {
-        let mut r = problem(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", "Nur GET und HEAD");
+        let mut r = problem(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", "error.method_not_allowed");
         r.headers_mut().insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
         return r;
     }
@@ -368,9 +376,10 @@ async fn route(req: Request<Incoming>, kind: Listener, client: SocketAddr, state
             let db = schema_version(state).await.ok();
             json_resp(StatusCode::OK, &json!(VersionInfo::new(db)))
         }
+        "/api/v1/languages" => json_resp(StatusCode::OK, &i18n::languages_json()),
         "/metrics" => {
             if !authorized(&req, &state.runtime.load().secrets.admin_token) {
-                let mut r = problem(StatusCode::UNAUTHORIZED, "unauthorized", "Bearer-Token erforderlich");
+                let mut r = problem(StatusCode::UNAUTHORIZED, "unauthorized", "error.bearer_required");
                 r.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
                 return r;
             }
@@ -379,12 +388,15 @@ async fn route(req: Request<Incoming>, kind: Listener, client: SocketAddr, state
                 .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"));
             r
         }
-        _ => problem(StatusCode::NOT_FOUND, "not_found", "Unbekannter Pfad"),
+        _ => path.strip_prefix("/api/v1/i18n/").and_then(i18n::catalog_json).map_or_else(
+            || problem(StatusCode::NOT_FOUND, "not_found", "error.unknown_path"),
+            |c| json_resp(StatusCode::OK, &c),
+        ),
     }
 }
 
 async fn schema_version(state: &AppState) -> Result<i32, String> {
-    let pool = state.pool.as_ref().ok_or("keine Datenbank konfiguriert")?;
+    let pool = state.pool.as_ref().ok_or_else(|| op("err.no_database", &[]))?;
     let client = pool.get().await.map_err(|e| e.to_string())?;
     crate::db::ensure_current(&client).await.map_err(|e| e.to_string())
 }
@@ -393,7 +405,7 @@ async fn readiness(state: &AppState) -> Resp {
     match schema_version(state).await {
         Ok(v) => json_resp(StatusCode::OK, &json!({ "status": "ready", "db_schema": v })),
         Err(e) => {
-            tracing::warn!(error = %e, "nicht bereit");
+            tracing::warn!(error = %e, "{}", op("log.not_ready", &[]));
             json_resp(StatusCode::SERVICE_UNAVAILABLE, &json!({ "status": "not_ready", "reason": "database" }))
         }
     }
@@ -419,10 +431,38 @@ pub(crate) fn json_resp(status: StatusCode, v: &serde_json::Value) -> Resp {
     build(status, "application/json", Bytes::from(v.to_string()))
 }
 
-/// Fehlerantwort nach RFC 9457.
-pub(crate) fn problem(status: StatusCode, code: &str, title: &str) -> Resp {
-    let body = json!({ "type": "about:blank", "title": title, "status": status.as_u16(), "code": code });
-    build(status, "application/problem+json", Bytes::from(body.to_string()))
+/// Noch nicht übersetzte Fehlerantwort; `localize` schreibt den Body in der Sprache der Anfrage.
+#[derive(Debug, Clone)]
+struct Problem {
+    code: &'static str,
+    key: &'static str,
+    args: Vec<(&'static str, String)>,
+}
+
+/// Fehlerantwort nach RFC 9457; `key` ist ein Schlüssel im Benutzerkatalog.
+pub(crate) fn problem(status: StatusCode, code: &'static str, key: &'static str) -> Resp {
+    problem_with(status, code, key, Vec::new())
+}
+
+pub(crate) fn problem_with(
+    status: StatusCode,
+    code: &'static str,
+    key: &'static str,
+    args: Vec<(&'static str, String)>,
+) -> Resp {
+    let mut r = build(status, "application/problem+json", Bytes::new());
+    r.extensions_mut().insert(Problem { code, key, args });
+    r
+}
+
+/// Setzt den Text einer Fehlerantwort in der ausgehandelten Sprache ein.
+fn localize(r: &mut Resp, lang: Lang) {
+    let Some(p) = r.extensions_mut().remove::<Problem>() else { return };
+    let title = i18n::message(lang, p.key, &p.args);
+    let body = json!({ "type": "about:blank", "title": title, "status": r.status().as_u16(), "code": p.code });
+    *r.body_mut() = Full::new(Bytes::from(body.to_string()));
+    r.headers_mut().insert(header::CONTENT_LANGUAGE, HeaderValue::from_static(lang.code()));
+    r.headers_mut().insert(header::VARY, HeaderValue::from_static("accept-language"));
 }
 
 fn build(status: StatusCode, content_type: &'static str, body: Bytes) -> Resp {

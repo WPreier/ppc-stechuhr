@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::audit::{self, Event, Verdict};
 use crate::db::{self, DbError};
+use crate::i18n::op;
 use crate::password::{self, PasswordError};
 use crate::rbac::Role;
 
@@ -19,7 +20,7 @@ use crate::rbac::Role;
 pub enum AdminError {
     #[error(transparent)]
     Db(#[from] DbError),
-    #[error("Datenbank: {0}")]
+    #[error("{}", op("err.database", &[("error", &.0)]))]
     Postgres(String),
     #[error(transparent)]
     Password(#[from] PasswordError),
@@ -42,7 +43,7 @@ async fn set(tx: &Transaction<'_>, key: &str, value: &str) -> Result<(), AdminEr
 pub async fn create_org(c: &mut Client, name: &str, time_zone: &str) -> Result<Uuid, AdminError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 200 {
-        return Err(AdminError::Invalid("Name: 1–200 Zeichen".into()));
+        return Err(AdminError::Invalid(op("err.org_name", &[])));
     }
     let id = Uuid::now_v7();
     let tx = c.transaction().await?;
@@ -86,7 +87,7 @@ pub async fn add_user(
 ) -> Result<(Uuid, bool), AdminError> {
     let email = email.trim();
     if email.len() > 254 || !email.contains('@') {
-        return Err(AdminError::Invalid("E-Mail-Adresse ungültig".into()));
+        return Err(AdminError::Invalid(op("err.email", &[])));
     }
     let phc = match password {
         Some(pw) => {
@@ -98,7 +99,7 @@ pub async fn add_user(
     let tx = c.transaction().await?;
     db::set_tenant(&tx, org).await?;
     if tx.query_opt("SELECT 1 FROM organization WHERE id = $1", &[&org]).await?.is_none() {
-        return Err(AdminError::Invalid(format!("Mandant {org} existiert nicht")));
+        return Err(AdminError::Invalid(op("err.no_org", &[("org", &org)])));
     }
     let (user, created) = match find_user(&tx, email).await? {
         Some(u) => (u, false),
@@ -139,7 +140,7 @@ pub async fn set_password(c: &mut Client, email: &str, pw: &str) -> Result<Uuid,
     password::check_policy(pw, email)?;
     let phc = password::hash(pw)?;
     let tx = c.transaction().await?;
-    let user = find_user(&tx, email).await?.ok_or_else(|| AdminError::Invalid("Person nicht gefunden".into()))?;
+    let user = find_user(&tx, email).await?.ok_or_else(|| AdminError::Invalid(op("err.no_person", &[])))?;
     set(&tx, "stechuhr.user_id", &user.to_string()).await?;
     tx.execute(
         "INSERT INTO user_credential (user_id, password_hash) VALUES ($1, $2)
@@ -157,7 +158,7 @@ pub async fn set_password(c: &mut Client, email: &str, pw: &str) -> Result<Uuid,
 /// Entfernt TOTP (z. B. bei verlorenem Telefon) und beendet alle Sessions.
 pub async fn reset_mfa(c: &mut Client, email: &str) -> Result<Uuid, AdminError> {
     let tx = c.transaction().await?;
-    let user = find_user(&tx, email).await?.ok_or_else(|| AdminError::Invalid("Person nicht gefunden".into()))?;
+    let user = find_user(&tx, email).await?.ok_or_else(|| AdminError::Invalid(op("err.no_person", &[])))?;
     set(&tx, "stechuhr.user_id", &user.to_string()).await?;
     tx.execute(
         "UPDATE user_credential SET totp_secret_enc = NULL, totp_enabled_at = NULL, totp_last_step = NULL,

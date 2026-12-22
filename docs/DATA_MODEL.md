@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Datenmodell (Entwurf)
 
+**Deutsch** · [English](en/DATA_MODEL.md)
+
 Alle Tabellen tragen `id` (UUIDv7, Typ `uuid`), `created_at`, `updated_at` (`timestamptz`) und —
 außer globalen Tabellen — `organization_id`. Fremdschlüssel sind erzwungen.
 

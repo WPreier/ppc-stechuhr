@@ -7,6 +7,8 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
 
+use crate::i18n::op;
+
 /// Ein IP-Präfix wie `127.0.0.1/32` oder `fd00::/8`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cidr {
@@ -15,7 +17,7 @@ pub struct Cidr {
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
-#[error("ungültiges CIDR-Präfix `{0}`")]
+#[error("{}", op("err.cidr", &[("value", &.0)]))]
 pub struct CidrError(pub String);
 
 impl Cidr {

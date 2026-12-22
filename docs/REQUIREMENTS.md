@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Anforderungen
 
+**Deutsch** · [English](en/REQUIREMENTS.md)
+
 Priorität: **M** = Muss (1.0), **S** = Soll, **K** = Kann. Spalte „Phase“ verweist auf [PLAN.md](PLAN.md).
 Vorlage ist der Funktionsumfang von [Clockify](https://clockify.me/feature-list);
 Abweichungen sind bewusst und begründet.
@@ -100,7 +102,7 @@ Abweichungen sind bewusst und begründet.
 | NF-08 | Sicherheit | OWASP ASVS 4.0 Level 2, Mobile: OWASP MASVS L2 |
 | NF-09 | Datenschutz | DSGVO, Löschkonzept, Auskunft/Export je Person |
 | NF-10 | Barrierefreiheit | WCAG 2.2 AA |
-| NF-11 | Sprache | de-AT (Standard), en |
+| NF-11 | Sprache | de-AT (Standard) und en vollständig; 20 weitere EU-Sprachen vorbereitet ([I18N.md](I18N.md)) |
 | NF-12 | Zeit | Speicherung UTC + IANA-Zeitzone; korrekte Sommerzeit-Übergänge |
 | NF-13 | Nachvollziehbarkeit | jeder Schreibzugriff im Audit-Log mit Hash-Kette |
 | NF-14 | Reproduzierbarer Build | gleicher Commit → bitgleiches Binary (`-trimpath`, fixierte Toolchain) |

@@ -8,6 +8,8 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
+use crate::i18n::op;
+
 /// Signatur des v2-Headers.
 pub const V2_SIGNATURE: [u8; 12] = [0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D, 0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A];
 const V1_PREFIX: &[u8] = b"PROXY ";
@@ -30,11 +32,11 @@ pub enum Outcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProxyError {
-    #[error("ungültiger PROXY-v1-Header")]
+    #[error("{}", op("err.proxy_v1", &[]))]
     InvalidV1,
-    #[error("ungültiger PROXY-v2-Header")]
+    #[error("{}", op("err.proxy_v2", &[]))]
     InvalidV2,
-    #[error("PROXY-v2-Adressblock zu groß")]
+    #[error("{}", op("err.proxy_v2_large", &[]))]
     TooLarge,
 }
 

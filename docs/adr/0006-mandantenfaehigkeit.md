@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # ADR-0006: Mandantenfähigkeit
 
+**Deutsch** · [English](../en/adr/0006-mandantenfaehigkeit.md)
+
 **Status:** angenommen (Entscheidung Wolfgang Preier, 2026-12-19)
 
 ## Kontext
