@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Mobile Apps und Kiosk
 
+**Deutsch** · [English](en/MOBILE.md)
+
 ## 1. Strategie
 
 | Stufe | Plattform | Wann | Zweck |
@@ -19,7 +21,8 @@ Fremdbibliotheken; die Abhängigkeitsliste der Apps bleibt nahe null.
 
 Gemeinsam sind nur die **Verträge**, nicht der Code: REST-API (OpenAPI),
 Sync-Protokoll, kanonisches JSON für Signaturen und gemeinsame Testvektoren im
-Server-Repository (`spec/`). Beide Apps müssen dieselben Vektoren bestehen.
+Server-Repository (`spec/`). Beide Apps müssen dieselben Vektoren bestehen. Auch die Texte kommen aus einer Quelle,
+den Katalogen unter `i18n/messages` ([I18N.md](I18N.md)).
 
 | | Android | iOS |
 |-|---------|-----|

@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # ADR-0001: Sprache und Laufzeit des Servers
 
+**Deutsch** · [English](../en/adr/0001-sprache-und-laufzeit.md)
+
 **Status:** angenommen (Entscheidung Wolfgang Preier, 2026-12-19)
 
 ## Kontext

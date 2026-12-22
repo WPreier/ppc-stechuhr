@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # ADR-0004: Edge und Auslieferung über SeDat/Seda
 
+**Deutsch** · [English](../en/adr/0004-edge-und-auslieferung.md)
+
 **Status:** angenommen (Vorgabe Auftraggeber: vorhandene Schnittstellen nutzen)
 
 ## Entscheidung

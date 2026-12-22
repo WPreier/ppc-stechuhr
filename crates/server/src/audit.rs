@@ -114,8 +114,14 @@ pub async fn append<C: GenericClient>(tx: &C, ev: &Event<'_>) -> Result<i64, tok
 /// Ergebnis einer Kettenprüfung.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
-    Ok { entries: u64 },
-    Broken { seq: i64, reason: &'static str },
+    Ok {
+        entries: u64,
+    },
+    /// `reason` ist ein Schlüssel im Betriebskatalog (`i18n/ops`).
+    Broken {
+        seq: i64,
+        reason: &'static str,
+    },
 }
 
 /// Prüft eine Kette vollständig. Für Mandanten muss der Mandanten-Kontext gesetzt sein,
@@ -136,18 +142,18 @@ pub async fn verify<C: GenericClient>(c: &C, org: Option<Uuid>) -> Result<Verdic
         let row_prev: Vec<u8> = r.get(8);
         let row_hash: Vec<u8> = r.get(9);
         if row_prev != prev {
-            return Ok(Verdict::Broken { seq, reason: "prev_hash passt nicht zum Vorgänger" });
+            return Ok(Verdict::Broken { seq, reason: "err.chain_prev" });
         }
         let payload_text: String = r.get(7);
         let Ok(payload) = serde_json::from_str::<Value>(&payload_text) else {
-            return Ok(Verdict::Broken { seq, reason: "payload ist kein gültiges JSON" });
+            return Ok(Verdict::Broken { seq, reason: "err.chain_json" });
         };
         let ts: String = r.get(2);
         let action: String = r.get(4);
         let entity: String = r.get(5);
         let bytes = canonical(r.get(1), &ts, r.get(3), &action, &entity, r.get(6), &payload, &row_prev);
         if chain_hash(&row_prev, &bytes).as_slice() != row_hash.as_slice() {
-            return Ok(Verdict::Broken { seq, reason: "hash stimmt nicht mit dem Inhalt überein" });
+            return Ok(Verdict::Broken { seq, reason: "err.chain_hash" });
         }
         prev = row_hash;
         n += 1;

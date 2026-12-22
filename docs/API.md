@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # API (Entwurf v1)
 
+**Deutsch** · [English](en/API.md)
+
 Basis: `https://<host>/api/v1`. JSON (UTF-8), Zeiten als RFC 3339 mit Offset,
 IDs als UUIDv7. Die maschinenlesbare Spezifikation entsteht in Phase 1 als
 `api/openapi.yaml` und ist die verbindliche Quelle; dieses Dokument beschreibt
@@ -24,15 +26,18 @@ die Grundsätze.
 
 - **Rate-Limits:** Header `RateLimit-Policy` / `RateLimit` (IETF-Entwurf), 429 mit `Retry-After`.
 
-## Umgesetzt (0.2.0)
+## Umgesetzt (0.2.1)
 
 Basis `/api/v1`, nur über SeDat erreichbar. Fehler als RFC 9457 mit stabilem `code`.
 
 | Methode | Pfad | Berechtigung | Zweck |
 |---------|------|--------------|-------|
+| `GET` | `/languages` | – | unterstützte Sprachen mit Links auf die Kataloge ([I18N.md](I18N.md)) |
+| `GET` | `/i18n/{code}` | – | Textkatalog einer Sprache |
 | `POST` | `/auth/login` | – | `{email, password, totp?, client: "web"\|"app"}`. Browser: Cookie + `csrf_token`; App: `token` |
 | `POST` | `/auth/logout` | Session | Session beenden (Browser: Cookie wird gelöscht) |
 | `GET` | `/me` | Session | Profil, `mfa_enabled`, Mitgliedschaften |
+| `PATCH` | `/me` | Session | `{locale}`, z. B. `sl` oder `de-AT`; liefert das Profil. Nicht unterstützt: 422 `invalid_locale` |
 | `POST` | `/me/password` | Session | `{current_password, new_password}`; beendet alle anderen Sessions |
 | `POST` | `/me/totp/setup` | Session | `{current_password}` → `secret` (Base32) und `otpauth_uri` |
 | `POST` | `/me/totp/confirm` | Session | `{code}` schaltet TOTP ein |
@@ -49,6 +54,7 @@ Basis `/api/v1`, nur über SeDat erreichbar. Fehler als RFC 9457 mit stabilem `c
 
 Regeln:
 
+- **Sprache:** `title` in Fehlern folgt `Accept-Language` (ohne Angabe Deutsch); `code` ist sprachunabhängig. Clients werten nur `code` aus.
 - **Authentifizierung:** Browser mit Cookie `__Host-stechuhr_session`, Apps mit `Authorization: Bearer <token>`. Ein Token gilt nur auf dem Weg, für den es ausgestellt wurde.
 - **CSRF:** Browser-Anfragen außer `GET` brauchen `X-CSRF-Token` aus der Login-Antwort, sonst 403 `csrf`.
 - **Anmeldefehler** sind immer 401 `invalid_credentials` (unbekanntes Konto, falsches Passwort, gesperrt). Ist TOTP eingerichtet und fehlt der Code: 401 `mfa_required`. Zu viele Versuche je IP: 429 mit `Retry-After`.

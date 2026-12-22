@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # ADR-0005: Unveränderliche Zeitdaten mit Hash-Kette
 
+**Deutsch** · [English](../en/adr/0005-unveraenderliche-zeitdaten.md)
+
 **Status:** angenommen
 
 ## Kontext

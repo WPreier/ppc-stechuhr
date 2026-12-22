@@ -8,6 +8,8 @@
 
 use std::str::FromStr;
 
+use crate::i18n::op;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Owner,
@@ -84,7 +86,7 @@ impl FromStr for Role {
             "member" => Self::Member,
             "accountant" => Self::Accountant,
             "kiosk" => Self::Kiosk,
-            _ => return Err(format!("unbekannte Rolle {s:?}")),
+            _ => return Err(op("err.role", &[("role", &format_args!("{s:?}"))])),
         })
     }
 }

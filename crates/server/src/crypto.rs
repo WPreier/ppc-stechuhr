@@ -13,13 +13,15 @@ use ring::aead::{self, Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
 use ring::digest;
 use ring::rand::{SecureRandom, SystemRandom};
 
+use crate::i18n::op;
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum CryptoError {
-    #[error("Zufallsquelle nicht verfügbar")]
+    #[error("{}", op("err.random", &[]))]
     Random,
-    #[error("ungültige Kodierung")]
+    #[error("{}", op("err.encoding", &[]))]
     Encoding,
-    #[error("Entschlüsselung fehlgeschlagen")]
+    #[error("{}", op("err.decrypt", &[]))]
     Decrypt,
 }
 

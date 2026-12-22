@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # ADR-0003: Konfigurationsformat
 
+**Deutsch** · [English](../en/adr/0003-konfigurationsformat.md)
+
 **Status:** angenommen (Entscheidung Wolfgang Preier, 2026-12-19)
 
 ## Kontext

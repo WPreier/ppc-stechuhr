@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Versionierung
 
+**Deutsch** · [English](en/VERSIONING.md)
+
 ## 1. Produktversion
 
 - **Semantic Versioning 2.0** `MAJOR.MINOR.PATCH`, einzige Quelle: Datei [`VERSION`](../VERSION).
@@ -31,6 +33,8 @@ SPDX-License-Identifier: Apache-2.0
 | Sync-Protokoll | `sync_protocol: 1` | Sync-Endpunkte |
 | Signaturverträge | Präfix in der kanonischen Zeichenkette (`stechuhr-webhook-v1`) | Webhooks |
 | Mobile Apps | eigene SemVer je App (Android, iOS getrennt) + Build-Nummer | jeweiliges App-Repository |
+
+Die Dokumentation liegt in zwei Sprachen vor (`docs/`, `docs/en/`); beide Fassungen gelten für dieselbe Produktversion.
 
 ## 3. Ablauf eines Releases
 

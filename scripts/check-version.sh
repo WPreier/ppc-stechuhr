@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Prüft: VERSION ist SemVer, CHANGELOG enthält den Abschnitt, Markdown-Dateien
-# tragen einen Lizenzhinweis und relative Links zeigen auf existierende Dateien.
+# tragen einen Lizenzhinweis, relative Links zeigen auf existierende Dateien
+# und jede deutsche Dokumentation hat eine verlinkte englische Fassung.
 set -eu
 cd "$(dirname "$0")/.."
 fail=0
@@ -15,7 +16,26 @@ if [ -f Cargo.toml ]; then
   CV=$(awk '/^\[workspace\.package\]/{p=1;next} /^\[/{p=0} p && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)
   [ "$CV" = "$V" ] || { echo "Cargo.toml ($CV) weicht von VERSION ($V) ab" >&2; fail=1; }
 fi
-grep -Fq "[\`$V\`](VERSION)" README.md || { echo "README.md nennt nicht Version $V" >&2; fail=1; }
+for f in README.md README.en.md; do
+  grep -Fq "[\`$V\`](VERSION)" "$f" || { echo "$f nennt nicht Version $V" >&2; fail=1; }
+done
+
+# Jede deutsche Fassung hat eine englische und umgekehrt; beide verlinken aufeinander.
+pair() {
+  # $1 deutsche Datei, $2 englische Datei, $3 Link de→en, $4 Link en→de
+  [ -f "$1" ] && [ -f "$2" ] || { echo "Sprachfassung fehlt: $1 / $2" >&2; fail=1; return; }
+  grep -Fq "[English]($3)" "$1" || { echo "Link auf $2 fehlt in $1" >&2; fail=1; }
+  grep -Fq "[Deutsch]($4)" "$2" || { echo "Link auf $1 fehlt in $2" >&2; fail=1; }
+}
+pair README.md README.en.md README.en.md README.md
+pair SECURITY.md SECURITY.en.md SECURITY.en.md SECURITY.md
+for n in $(git ls-files 'docs/*.md' | sed -e 's#^docs/en/#docs/#' -e 's#^docs/##' | sort -u); do
+  case "$n" in
+    SECURITY_REMEDIATION_*) ;; # Berichte je Version, nur Deutsch
+    adr/*) pair "docs/$n" "docs/en/$n" "../en/$n" "../../$n" ;;
+    *) pair "docs/$n" "docs/en/$n" "en/$n" "../$n" ;;
+  esac
+done
 
 for f in $(git ls-files '*.md'); do
   case "$f" in README.md) continue ;; esac

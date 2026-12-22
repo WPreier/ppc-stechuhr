@@ -1,0 +1,54 @@
+<!--
+Copyright 2026 Ing. Wolfgang Preier
+SPDX-License-Identifier: Apache-2.0
+-->
+# Data model (draft)
+
+[Deutsch](../DATA_MODEL.md) · **English**
+
+All tables have `id` (UUIDv7, type `uuid`), `created_at`, `updated_at` (`timestamptz`) and —
+except global tables — `organization_id`. Foreign keys are enforced.
+
+```text
+organization 1─* membership *─1 user
+organization 1─* client 1─* project 1─* task
+organization 1─* tag *─* time_entry
+project 1─* project_member *─1 user
+user 1─* time_entry *─1 project/task
+user 1─* clock_event                 (in/out/break, raw data)
+user 1─* timesheet 1─* approval
+user 1─* time_off_request *─1 time_off_policy
+organization 1─* work_schedule 1─* user_schedule
+organization 1─* holiday_calendar 1─* holiday
+user 1─* device 1─* sync_event
+organization 1─* api_token, webhook, webhook_delivery
+global: session, webauthn_credential, totp_secret, audit_log, outbox, schema_migrations
+```
+
+## Core tables
+
+| Table | Important fields | Notes |
+|-------|------------------|-------|
+| `user` (`app_user`) | email (unique, case-insensitive), name, locale, tz, status | credentials separate in `user_credential` |
+| `user_credential` | password_hash (Argon2id PHC), failed_logins, locked_until, totp_secret_enc, totp_enabled_at, totp_last_step | RLS: visible only with the person's `stechuhr.user_id` (since 0.2.0) |
+| `user_session` | token_sha256, csrf_sha256 (browser only), kind (`web`/`app`), expires_at, idle_secs, last_seen_at, client_ip, user_agent, revoked_at | only hashes of the tokens; RLS by token hash or own person (since 0.2.0) |
+| `membership` | user_id, organization_id, role, cost_rate, hourly_rate, pin_hash, nfc_tag_hash | role per organisation |
+| `project` | client_id, name, color, billable, visibility, budget_hours, budget_amount, archived_at | |
+| `time_entry` | user_id, project_id, task_id, description, start_at, end_at, tz, billable, rate_snapshot, source (`web`/`app`/`kiosk`/`api`/`mcp`/`import`), voided_at, void_reason, locked | end `NULL` = running timer (max. 1 per user) |
+| `clock_event` | user_id, type, server_time, client_time, device_id, location (optional: lat, lon, accuracy_m; only if the tenant allows it), sig | immutable; working time is calculated from it |
+| `timesheet` | user_id, period_start, period_end, status (`open`/`submitted`/`approved`/`rejected`) | approved → entries locked |
+| `time_off_request` | user_id, policy_id, from, to, half_day, status, approver_id | sick leave without a diagnosis |
+| `work_schedule` | target per weekday, flexitime frame, break rule, overtime rule | |
+| `device` | user_id, public_key (SPKI), platform, attestation, last_seq, revoked_at | |
+| `audit_log` | seq, ts, actor, action, entity, entity_id, before_hash, after_hash, prev_hash, hash | append-only, a trigger prevents UPDATE/DELETE |
+| `outbox` | kind (`mail`/`webhook`), payload, attempts, next_at, state | |
+
+## Rules
+
+- At most one running timer per user (partial index `WHERE end_at IS NULL`).
+- Overlapping entries of the same user are forbidden by default (configurable).
+- The hourly rate is stored as `rate_snapshot` on saving; later rate changes do not alter old reports.
+- Amounts of money as `bigint` in cents + ISO 4217 currency.
+- Context per transaction (always `set_config(…, true)`, valid only until the end of the transaction): `stechuhr.org_id` (tenant), `stechuhr.user_id` (signed-in person), `stechuhr.login_email` (only during sign-in), `stechuhr.session_token` (hash of the presented token), `stechuhr.audit_system` (tenant-less audit chain).
+- Audit chain: `hash = SHA-256(prev_hash ‖ canonical JSON)` per tenant and for sign-ins; check with `stechuhr-ctl audit verify`.
+- Every tenant table has row-level security on `organization_id` ([ADR-0006](adr/0006-mandantenfaehigkeit.md)); unique indexes start with `organization_id`.

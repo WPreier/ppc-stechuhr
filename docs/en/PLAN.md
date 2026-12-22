@@ -1,0 +1,169 @@
+<!--
+Copyright 2026 Ing. Wolfgang Preier
+SPDX-License-Identifier: Apache-2.0
+-->
+# PPC-Stechuhr — project plan
+
+[Deutsch](../PLAN.md) · **English**
+
+As of: version see [`VERSION`](../../VERSION) · Status: **planning (phase 0)**
+
+This plan describes how PPC-Stechuhr is built: an electronic time clock and
+project time tracker modelled on
+[Clockify](https://clockify.me/feature-list), but self-hosted, on
+Linux, with as few external dependencies as possible, licensed under Apache 2.0 and
+embedded in the existing PPC platform (SeDat, Seda, M-Con, tannbru,
+secure-acme-dns).
+
+## 1. Goals
+
+| # | Goal | Measured by |
+|---|------|-------------|
+| Z1 | Clockify's range of functions for time tracking, projects, reports, team, approvals and time off | feature matrix in [REQUIREMENTS.md](REQUIREMENTS.md) 100 % fulfilled for "must" |
+| Z2 | Legally compliant working-time records for Austria/EU (AZG, ARG, ECJ C‑55/18, GDPR) | checklist in [COMPLIANCE.md](COMPLIANCE.md), legal sign-off |
+| Z3 | Maximum operational reliability: one binary, fail-closed configuration, systemd hardening, tested backup/restore | restore drill, chaos tests, SLO 99.9 % |
+| Z4 | Access security: passkeys, MFA, RBAC, tenant separation, tamper-evident audit log | penetration test without critical/high findings |
+| Z5 | Offline-capable mobile apps (Android, iOS), plus PWA | 7 days of offline stamping, sync without data loss |
+| Z6 | Minimal, vetted dependencies with Apache-2.0-compatible licences | dependency register, CI licence and vulnerability checks green |
+| Z7 | Open interfaces: REST API, webhooks, MCP server | OpenAPI specification, contract tests |
+
+## 2. What "better than Clockify" means
+
+1. **Sovereign and self-hosted** — no mandatory cloud, data stays in your own data centre.
+2. **Legally sound for Austria** — AZG rules (maximum working time, rest periods, breaks) are checked and warned about, not just counted.
+3. **Tamper-evident** — every stamp and every correction becomes part of a hash chain; corrections need a reason and are traceable.
+4. **Data-minimising** — no screenshots, no activity tracking, GPS only as an opt-in with a defined purpose.
+5. **Offline-first mobile** — stamping works without a network, signed with a device key.
+6. **Kiosk/terminal with NFC/QR and PIN** — for workshop, construction site, reception.
+7. **AI access via MCP** — questions such as "How many hours on project X this week?" directly from Claude or other MCP clients, with the same rights as the user.
+8. **Open source** under Apache 2.0, traceably documented and versioned.
+
+## 3. Solution overview
+
+```text
+Browser / PWA / Android / iOS / Kiosk / MCP client
+        │ HTTPS (TLS 1.3, PQ hybrid KEX)
+        ▼
+SeDat (Edge: TLS, ACME, rate limits, IP bans, h1/h2/h3)
+        │ PROXY Protocol v2, Loopback
+        ├──► Seda           (web interface + docs, static from RAM)
+        └──► stechuhrd      (Rust binary: API, MCP, rules, jobs) ── PostgreSQL
+                 ├─► M-Con              (email: invitations, reminders, reports; HMAC v2)
+                 ├─► tannbru/ALTCHA     (bot protection for public forms)
+                 └─◄ secure-acme-dns    (certificates for internal endpoints, signed webhook)
+```
+
+Details: [ARCHITECTURE.md](ARCHITECTURE.md), [INTEGRATIONS.md](INTEGRATIONS.md).
+
+**Technology decision (see [ADR-0001](adr/0001-sprache-und-laufzeit.md), decided on 2026-12-19):**
+server in **Rust** (same vetted stack as SeDat/Seda), database **PostgreSQL**
+local on the host (Unix socket, row-level security for tenant separation), web interface
+without a framework (standard web components, no npm dependency tree), mobile
+apps **maintained separately**: Android native in **Kotlin**, iOS native in **Swift**,
+without a shared code base, each using platform SDKs only.
+
+## 4. Phases and milestones
+
+Each phase ends with a tagged release (SemVer, see
+[VERSIONING.md](VERSIONING.md)), a security report and updated
+documentation. Durations are guideline values for one developer plus AI support.
+
+### Phase 0 — planning and foundation (0.0.x) · 1–2 weeks
+- [x] Project plan, requirements, architecture, security concept, operations concept
+- [x] Versioning (VERSION, CHANGELOG, bump script, CI consistency check)
+- [x] Dependency policy and register
+- [x] Review of the plans by Wolfgang Preier, open decisions (section 8) settled
+- [ ] Preliminary legal review of AZG/GDPR (works council, works agreement)
+
+### Phase 1 — core server MVP (0.1.x) · 4–6 weeks
+
+Implementation state: [STATUS.md](STATUS.md).
+
+- Rust foundation `stechuhrd` and `stechuhr-ctl` as a Cargo workspace (pattern: SeDat/Seda), `cargo deny` from the first commit
+- Fail-closed TOML configuration with schema version, `--validate`, `--resetconfig` (pattern: Seda/SeDat)
+- PostgreSQL over a Unix socket (peer auth), separate roles for migration and operation, migrations with a version table, backup with `pg_dump` + WAL archive
+- **Multi-tenancy from the start:** `organization_id` in all tables, row-level security ([ADR-0006](adr/0006-mandantenfaehigkeit.md))
+- Data model: organisation, users, roles, clients, projects, tasks, tags, time entries
+- Start/stop timer, manual entries, stamping in/out/break
+- Authentication: password (Argon2id) + TOTP, sessions, CSRF protection
+- REST API v1 (JSON), OpenAPI file, audit hash chain
+- systemd unit with notify/watchdog and sandbox, operation behind SeDat with PROXY v2
+- Tests: unit, integration, fuzzing of the parsers (`cargo fuzz`), `cargo deny`, `cargo audit`, `clippy -D warnings`
+
+### Phase 2 — web interface and reports (0.2.x) · 4–5 weeks
+- PWA (offline cache, installable), served by Seda, multilingual through `web/i18n.js` ([I18N.md](I18N.md))
+- Time tracking (timer, weekly timesheet, calendar), projects, clients
+- Reports: summary, detailed, weekly; export CSV, PDF (server-side, without a third-party library), JSON
+- Hourly rates, billable/non-billable, budgets and estimates
+- Email via M-Con: invitation, password reset, "timer still running" reminder, weekly report
+- ALTCHA protection for sign-in after failed attempts and for self-registration
+
+### Phase 3 — team, approvals, time off, law (0.3.x) · 4–6 weeks
+- Roles: owner, admin, manager (team/project), employee, accounting (read only), kiosk
+- Timesheet submission and approval, locking of past periods
+- Time off: holiday, sick leave, time in lieu, public holidays (AT per federal state)
+- Working-time models (target hours, flexitime, overtime, time accounts)
+- AZG/ARG rule checks with warnings (breaks, rest period, maximum limits)
+- Correction workflow with reason and countersignature
+
+### Phase 4 — mobile apps and kiosk (0.4.x) · 6–8 weeks
+- Android (Kotlin, Jetpack Compose) and iOS (Swift, SwiftUI)
+- Device registration with a hardware key, signed stamps, offline queue
+- Biometric unlock, push-free synchronisation (polling/background fetch) as the default
+- Kiosk mode (tablet): PIN, NFC tag, QR code; device certificate (mTLS) via secure-acme-dns/internal CA
+- Location stamp when clocking in/out (opt-in per tenant, off by default); no geofencing, no continuous tracking
+
+### Phase 5 — integrations and expansion (0.5.x) · 4 weeks
+- Webhooks (signed, pattern M-Con webhook v2), API tokens with scopes
+- MCP server (tools: query times, start/stop timer, reports) with user rights
+- Import from Clockify (CSV/API export), export for payroll (BMD, CSV)
+- OIDC sign-in (optional), tenant self-registration with ALTCHA (optional)
+- Invoices/expenses (optional, as needed)
+
+### Phase 6 — hardening and 1.0 (0.9.x → 1.0.0) · 3–4 weeks
+- External penetration test, fixes, remediation document (pattern: SECURITY_REMEDIATION_x.y.z.md)
+- Load and endurance tests, restore drill, upgrade/downgrade tests
+- Accessibility (WCAG 2.2 AA), approval of the 20 draft translations by native speakers ([I18N.md](I18N.md))
+- Release 1.0.0 with a stable API v1
+
+## 5. Way of working
+
+- **Branches:** `main` is always releasable; work happens in feature branches, merge by pull request with green CI.
+- **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `security:`, `BREAKING CHANGE:`).
+- **Definition of done:** tests green, documentation updated, CHANGELOG entry, security report without new findings, dependency register up to date.
+- **Reviews:** every security-relevant change (auth, crypto, rights, parsers) gets a second review and, where possible, a fuzz test.
+
+## 6. Risks
+
+| Risk | Impact | Countermeasure |
+|------|--------|----------------|
+| Legal situation (AZG, works council, GDPR) implemented wrongly | high | legal review in phases 0 and 3, configurable rules |
+| Mobile platform rules (app store, background operation) | medium | early prototype, PWA as a fallback |
+| Data leak across tenants | high | row-level security in PostgreSQL in addition to checks in code, foreign-access tests per endpoint |
+| Shared host kmbhelp with SeDat, Seda, websites | medium | own system user, systemd sandbox, resource limits, PostgreSQL over Unix socket only |
+| A dependency becomes insecure or unmaintained | medium | register, weekly check, replacement plan per dependency |
+| Data loss | high | WAL, hourly online backup, encrypted off-site copy, monthly restore drill |
+| One-person project (bus factor) | high | complete documentation, reproducible build, ADRs |
+
+## 7. Deliverables per release
+
+`VERSION`, `CHANGELOG.md`, signed release artefacts (binary, SHA-256 sums,
+SBOM in CycloneDX or SPDX format), security report, updated documentation.
+
+## 8. Open decisions
+
+Decided on 2026-12-19 by Wolfgang Preier:
+
+- ~~Server language~~ → **Rust** ([ADR-0001](adr/0001-sprache-und-laufzeit.md))
+- ~~Mobile~~ → **Android and iOS separate**, native, no shared code base ([MOBILE.md](MOBILE.md))
+- ~~Licences~~ → **all licences compatible with Apache 2.0 are allowed** ([DEPENDENCIES.md](DEPENDENCIES.md))
+- ~~Cryptography provider~~ → **`ring`** ([DEPENDENCIES.md](DEPENDENCIES.md#4-server-register-planned))
+- ~~Configuration format~~ → **TOML** ([ADR-0003](adr/0003-konfigurationsformat.md))
+- ~~Multi-tenancy~~ → **yes, several organisations per installation** ([ADR-0006](adr/0006-mandantenfaehigkeit.md))
+- ~~Database~~ → **PostgreSQL, local** ([ADR-0002](adr/0002-datenbank.md))
+- ~~GPS~~ → **location stamp when clocking in/out, opt-in per tenant**, no geofencing ([MOBILE.md](MOBILE.md))
+- ~~Target host~~ → **Debian 13 `kmbhelp`**: static websites via Seda, services native or behind SeDat ([DEPLOY_KMBHELP.md](DEPLOY_KMBHELP.md))
+
+Still open:
+
+1. **Host name** of the application (e.g. `zeit.ppc.at`) and DNS record.

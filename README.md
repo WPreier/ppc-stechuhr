@@ -4,13 +4,15 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # PPC-Stechuhr
 
+**Deutsch** · [English](README.en.md)
+
 PPC-Stechuhr ist eine elektronische Arbeits- und Projektzeiterfassung für alle
 möglichen Zwecke, mit REST-API und MCP-Server. Vorbild ist Clockify, aber
 selbst gehostet unter Linux, rechtssicher für Österreich und die EU,
 manipulationssicher, datensparsam, mit offline-fähigen Mobile Apps und unter
 der Apache-2.0-Lizenz.
 
-**Version:** [`0.2.0`](VERSION) · **Status:** Phase 1 (Kern-Server) in Arbeit, siehe [docs/STATUS.md](docs/STATUS.md) · **Lizenz:** [Apache-2.0](LICENSE)
+**Version:** [`0.2.1`](VERSION) · **Status:** Phase 1 (Kern-Server) in Arbeit, siehe [docs/STATUS.md](docs/STATUS.md) · **Lizenz:** [Apache-2.0](LICENSE)
 
 ```text
 Browser / PWA / Android / iOS / Kiosk / MCP-Client
@@ -31,6 +33,7 @@ stechuhrd ──HMAC v2──► M-Con (E-Mail) · ALTCHA (tannbru-Muster) · se
 | Architektur | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Datenmodell | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) |
 | API und MCP (Entwurf) | [docs/API.md](docs/API.md) |
+| Mehrsprachigkeit | [docs/I18N.md](docs/I18N.md) |
 | Schnittstellen zu SeDat, Seda, M-Con, tannbru, secure-acme-dns | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) |
 | Sicherheits- und Zugriffskonzept | [docs/SECURITY.md](docs/SECURITY.md) |
 | Bedrohungsmodell | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) |
@@ -48,6 +51,7 @@ stechuhrd ──HMAC v2──► M-Con (E-Mail) · ALTCHA (tannbru-Muster) · se
 
 ```sh
 cargo test --workspace      # braucht einen lokalen PostgreSQL-Server (initdb), kein laufender Dienst nötig
+node --test web/i18n.test.mjs
 cargo build --release --locked
 ./target/release/stechuhrd --config configs/stechuhr.toml.example --secrets /pfad/secrets.toml --validate
 ```
@@ -56,7 +60,7 @@ cargo build --release --locked
 
 Die Version steht in [`VERSION`](VERSION) und folgt SemVer. `scripts/bump-version.sh patch|minor|major`
 erhöht sie und legt den CHANGELOG-Abschnitt an. `scripts/check-version.sh` prüft Version,
-CHANGELOG, Lizenzhinweise und Links; die CI führt es bei jedem Push aus.
+CHANGELOG, Lizenzhinweise, Links und beide Sprachfassungen; die CI führt es bei jedem Push aus.
 
 ## Hersteller
 

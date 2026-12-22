@@ -1,0 +1,138 @@
+{
+  "default": "de",
+  "fallback": "en",
+  "languages": [
+    {
+      "code": "de",
+      "name": "Deutsch",
+      "english_name": "German",
+      "status": "complete"
+    },
+    {
+      "code": "en",
+      "name": "English",
+      "english_name": "English",
+      "status": "complete"
+    },
+    {
+      "code": "ca",
+      "name": "Català",
+      "english_name": "Catalan",
+      "status": "draft"
+    },
+    {
+      "code": "cs",
+      "name": "Čeština",
+      "english_name": "Czech",
+      "status": "draft"
+    },
+    {
+      "code": "da",
+      "name": "Dansk",
+      "english_name": "Danish",
+      "status": "draft"
+    },
+    {
+      "code": "es",
+      "name": "Español",
+      "english_name": "Spanish",
+      "status": "draft"
+    },
+    {
+      "code": "et",
+      "name": "Eesti",
+      "english_name": "Estonian",
+      "status": "draft"
+    },
+    {
+      "code": "fi",
+      "name": "Suomi",
+      "english_name": "Finnish",
+      "status": "draft"
+    },
+    {
+      "code": "fr",
+      "name": "Français",
+      "english_name": "French",
+      "status": "draft"
+    },
+    {
+      "code": "gl",
+      "name": "Galego",
+      "english_name": "Galician",
+      "status": "draft"
+    },
+    {
+      "code": "hr",
+      "name": "Hrvatski",
+      "english_name": "Croatian",
+      "status": "draft"
+    },
+    {
+      "code": "hu",
+      "name": "Magyar",
+      "english_name": "Hungarian",
+      "status": "draft"
+    },
+    {
+      "code": "it",
+      "name": "Italiano",
+      "english_name": "Italian",
+      "status": "draft"
+    },
+    {
+      "code": "lt",
+      "name": "Lietuvių",
+      "english_name": "Lithuanian",
+      "status": "draft"
+    },
+    {
+      "code": "lv",
+      "name": "Latviešu",
+      "english_name": "Latvian",
+      "status": "draft"
+    },
+    {
+      "code": "nl",
+      "name": "Nederlands",
+      "english_name": "Dutch",
+      "status": "draft"
+    },
+    {
+      "code": "pl",
+      "name": "Polski",
+      "english_name": "Polish",
+      "status": "draft"
+    },
+    {
+      "code": "pt",
+      "name": "Português",
+      "english_name": "Portuguese",
+      "status": "draft"
+    },
+    {
+      "code": "ro",
+      "name": "Română",
+      "english_name": "Romanian",
+      "status": "draft"
+    },
+    {
+      "code": "sk",
+      "name": "Slovenčina",
+      "english_name": "Slovak",
+      "status": "draft"
+    },
+    {
+      "code": "sl",
+      "name": "Slovenščina",
+      "english_name": "Slovenian",
+      "status": "draft"
+    },
+    {
+      "code": "sv",
+      "name": "Svenska",
+      "english_name": "Swedish",
+      "status": "draft"
+    }
+  ]
+}

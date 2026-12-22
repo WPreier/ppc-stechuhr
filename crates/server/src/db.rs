@@ -15,6 +15,7 @@ use tokio_postgres::{Client, NoTls, Transaction};
 use uuid::Uuid;
 
 use crate::config::DatabaseConfig;
+use crate::i18n::op;
 
 /// Eingebettete Migrationen, streng aufsteigend und lückenlos nummeriert.
 pub const MIGRATIONS: &[Migration] = &[
@@ -49,15 +50,15 @@ pub fn latest_version() -> i32 {
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
-    #[error("Datenbank: {0}")]
+    #[error("{}", op("err.database", &[("error", &.0)]))]
     Postgres(#[from] tokio_postgres::Error),
-    #[error("Verbindungspool: {0}")]
+    #[error("{}", op("err.pool", &[("error", &.0)]))]
     Pool(String),
-    #[error("Migration {version} wurde nach dem Einspielen verändert (Prüfsumme weicht ab)")]
+    #[error("{}", op("err.checksum", &[("version", version)]))]
     ChecksumMismatch { version: i32 },
-    #[error("Datenbank hat Schema-Version {db}, dieses Programm kennt nur bis {known}")]
+    #[error("{}", op("err.too_new", &[("db", db), ("known", known)]))]
     TooNew { db: i32, known: i32 },
-    #[error("{0} Migration(en) ausstehend; zuerst `stechuhr-ctl migrate` ausführen")]
+    #[error("{}", op("err.pending", &[("count", &.0)]))]
     Pending(usize),
 }
 
@@ -94,7 +95,7 @@ pub async fn connect(cfg: &DatabaseConfig, role: &str) -> Result<Client, DbError
     let (client, conn) = pg_config(cfg, role).connect(NoTls).await?;
     tokio::spawn(async move {
         if let Err(e) = conn.await {
-            tracing::warn!(error = %e, "Datenbankverbindung beendet");
+            tracing::warn!(error = %e, "{}", op("log.db_closed", &[]));
         }
     });
     Ok(client)
@@ -171,7 +172,7 @@ async fn migrate_locked(client: &mut Client) -> Result<Vec<i32>, DbError> {
         )
         .await?;
         tx.commit().await?;
-        tracing::info!(version = m.version, name = m.name, "Migration eingespielt");
+        tracing::info!(version = m.version, name = m.name, "{}", op("log.migration_applied", &[]));
         done.push(m.version);
     }
     Ok(done)

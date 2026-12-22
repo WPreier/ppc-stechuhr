@@ -25,8 +25,9 @@ use crate::auth::{self, Kind};
 use crate::config::AuthConfig;
 use crate::crypto;
 use crate::db;
-use crate::http::{AppState, json_resp, problem};
-use crate::password;
+use crate::http::{AppState, json_resp, problem, problem_with};
+use crate::i18n::{self, op};
+use crate::password::{self, PasswordError};
 use crate::rbac::{Permission, Role};
 use crate::totp;
 
@@ -42,42 +43,60 @@ const LIST_LIMIT: i64 = 1000;
 pub struct ApiError {
     status: StatusCode,
     code: &'static str,
-    title: String,
+    /// Schlüssel im Benutzerkatalog (`i18n/messages`) und Werte für dessen Platzhalter.
+    key: &'static str,
+    args: Vec<(&'static str, String)>,
     retry_after: Option<u32>,
 }
 
 impl ApiError {
-    fn new(status: StatusCode, code: &'static str, title: impl Into<String>) -> Self {
-        Self { status, code, title: title.into(), retry_after: None }
+    fn new(status: StatusCode, code: &'static str, key: &'static str) -> Self {
+        Self { status, code, key, args: Vec::new(), retry_after: None }
     }
-    fn bad_request(code: &'static str, title: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, code, title)
+    fn arg(mut self, name: &'static str, value: impl std::fmt::Display) -> Self {
+        self.args.push((name, value.to_string()));
+        self
     }
-    fn unauthorized(code: &'static str, title: impl Into<String>) -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, code, title)
+    fn bad_request(code: &'static str, key: &'static str) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, code, key)
+    }
+    fn unauthorized(code: &'static str, key: &'static str) -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, code, key)
     }
     fn forbidden() -> Self {
-        Self::new(StatusCode::FORBIDDEN, "forbidden", "Keine Berechtigung")
+        Self::new(StatusCode::FORBIDDEN, "forbidden", "error.forbidden")
     }
     fn not_found() -> Self {
-        Self::new(StatusCode::NOT_FOUND, "not_found", "Nicht gefunden")
+        Self::new(StatusCode::NOT_FOUND, "not_found", "error.not_found")
     }
-    fn conflict(code: &'static str, title: impl Into<String>) -> Self {
-        Self::new(StatusCode::CONFLICT, code, title)
+    fn conflict(code: &'static str, key: &'static str) -> Self {
+        Self::new(StatusCode::CONFLICT, code, key)
     }
-    fn unprocessable(code: &'static str, title: impl Into<String>) -> Self {
-        Self::new(StatusCode::UNPROCESSABLE_ENTITY, code, title)
+    fn unprocessable(code: &'static str, key: &'static str) -> Self {
+        Self::new(StatusCode::UNPROCESSABLE_ENTITY, code, key)
     }
-    fn internal(what: &str, e: &dyn std::fmt::Display) -> Self {
-        tracing::error!(error = %e, "{what}");
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Interner Fehler")
+    fn internal(what: &'static str, e: &dyn std::fmt::Display) -> Self {
+        tracing::error!(error = %e, "{}", op(what, &[]));
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "error.internal")
     }
     fn invalid_login() -> Self {
-        Self::unauthorized("invalid_credentials", "Anmeldung fehlgeschlagen")
+        Self::unauthorized("invalid_credentials", "error.invalid_credentials")
+    }
+
+    fn weak_password(e: PasswordError) -> Self {
+        let weak = |key| Self::unprocessable("weak_password", key);
+        match e {
+            PasswordError::TooShort => weak("error.password_too_short").arg("min", password::MIN_LEN),
+            PasswordError::TooLong => weak("error.password_too_long").arg("max", password::MAX_BYTES),
+            PasswordError::ContainsEmail => weak("error.password_contains_email"),
+            PasswordError::Format | PasswordError::Argon2(_) | PasswordError::Crypto(_) => {
+                Self::internal("log.what.password_hash", &e)
+            }
+        }
     }
 
     fn into_response(self) -> Resp {
-        let mut r = problem(self.status, self.code, &self.title);
+        let mut r = problem_with(self.status, self.code, self.key, self.args);
         if let Some(s) = self.retry_after
             && let Ok(v) = HeaderValue::from_str(&s.to_string())
         {
@@ -92,35 +111,35 @@ impl ApiError {
 
 impl From<tokio_postgres::Error> for ApiError {
     fn from(e: tokio_postgres::Error) -> Self {
-        let Some(code) = e.code() else { return Self::internal("Datenbank", &e) };
+        let Some(code) = e.code() else { return Self::internal("log.what.database", &e) };
         match *code {
-            SqlState::UNIQUE_VIOLATION => Self::conflict("conflict", "Eintrag existiert bereits"),
-            SqlState::FOREIGN_KEY_VIOLATION => Self::unprocessable("invalid_reference", "Verweis ungültig"),
+            SqlState::UNIQUE_VIOLATION => Self::conflict("conflict", "error.conflict"),
+            SqlState::FOREIGN_KEY_VIOLATION => Self::unprocessable("invalid_reference", "error.invalid_reference"),
             SqlState::CHECK_VIOLATION | SqlState::NOT_NULL_VIOLATION | SqlState::STRING_DATA_RIGHT_TRUNCATION => {
-                Self::unprocessable("invalid_value", "Wert ungültig")
+                Self::unprocessable("invalid_value", "error.invalid_value")
             }
             SqlState::INVALID_DATETIME_FORMAT
             | SqlState::DATETIME_FIELD_OVERFLOW
-            | SqlState::INVALID_TEXT_REPRESENTATION => Self::bad_request("invalid_input", "Eingabe ungültig"),
+            | SqlState::INVALID_TEXT_REPRESENTATION => Self::bad_request("invalid_input", "error.invalid_input"),
             SqlState::INSUFFICIENT_PRIVILEGE => {
-                tracing::warn!(error = %e, "Datenbank verweigert Zugriff (RLS oder Rechte)");
+                tracing::warn!(error = %e, "{}", op("log.db_denied", &[]));
                 Self::forbidden()
             }
-            _ => Self::internal("Datenbank", &e),
+            _ => Self::internal("log.what.database", &e),
         }
     }
 }
 
 impl From<deadpool_postgres::PoolError> for ApiError {
     fn from(e: deadpool_postgres::PoolError) -> Self {
-        tracing::warn!(error = %e, "Datenbank-Pool");
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "Vorübergehend nicht verfügbar")
+        tracing::warn!(error = %e, "{}", op("log.db_pool", &[]));
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "error.unavailable")
     }
 }
 
 impl From<crypto::CryptoError> for ApiError {
     fn from(e: crypto::CryptoError) -> Self {
-        Self::internal("Krypto", &e)
+        Self::internal("log.what.crypto", &e)
     }
 }
 
@@ -176,9 +195,11 @@ impl Route {
     fn methods(self) -> &'static [Method] {
         const GET: &[Method] = &[Method::GET];
         const POST: &[Method] = &[Method::POST];
+        const ME: &[Method] = &[Method::GET, Method::PATCH];
         const BOTH: &[Method] = &[Method::GET, Method::POST];
         match self {
-            Self::Me | Self::ClockEvents(_) | Self::Timer(_) | Self::TimeEntries(_) | Self::Members(_) => GET,
+            Self::Me => ME,
+            Self::ClockEvents(_) | Self::Timer(_) | Self::TimeEntries(_) | Self::Members(_) => GET,
             Self::Clock(_) | Self::Projects(_) => BOTH,
             _ => POST,
         }
@@ -192,7 +213,7 @@ pub async fn handle(req: Request<Incoming>, client: SocketAddr, state: &AppState
     };
     let allowed = route.methods();
     if !allowed.contains(req.method()) {
-        let mut r = problem(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", "Methode nicht erlaubt");
+        let mut r = problem(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", "error.method_not_allowed");
         let list = allowed.iter().map(Method::as_str).collect::<Vec<_>>().join(", ");
         if let Ok(v) = HeaderValue::from_str(&list) {
             r.headers_mut().insert(header::ALLOW, v);
@@ -219,7 +240,7 @@ pub async fn handle(req: Request<Incoming>, client: SocketAddr, state: &AppState
 }
 
 async fn read_body(headers: &HeaderMap, body: Incoming) -> Result<Bytes, ApiError> {
-    let too_large = || ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "Anfrage zu groß");
+    let too_large = || ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "error.too_large");
     if let Some(len) =
         headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<usize>().ok())
         && len > MAX_BODY
@@ -234,7 +255,7 @@ async fn read_body(headers: &HeaderMap, body: Incoming) -> Result<Bytes, ApiErro
             return Err(ApiError::new(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 "unsupported_media_type",
-                "Nur application/json",
+                "error.unsupported_media_type",
             ));
         }
     }
@@ -255,8 +276,7 @@ impl Ctx<'_> {
     fn json<T: DeserializeOwned>(&self) -> Result<T, ApiError> {
         let body: &[u8] = if self.body.is_empty() { b"{}" } else { &self.body };
         // Keine Details aus serde: Fehlermeldungen könnten Teile der Eingabe (Passwörter) enthalten.
-        serde_json::from_slice(body)
-            .map_err(|_| ApiError::bad_request("invalid_json", "JSON ungültig oder unvollständig"))
+        serde_json::from_slice(body).map_err(|_| ApiError::bad_request("invalid_json", "error.invalid_json"))
     }
 
     fn query(&self, key: &str) -> Option<String> {
@@ -295,10 +315,11 @@ fn pct_decode(s: &str) -> Option<String> {
 }
 
 async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
-    let pool =
-        ctx.state.pool.as_ref().ok_or_else(|| {
-            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "Keine Datenbank konfiguriert")
-        })?;
+    let pool = ctx
+        .state
+        .pool
+        .as_ref()
+        .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "error.unavailable"))?;
     let mut conn = pool.get().await?;
     let client: &mut tokio_postgres::Client = &mut conn;
     let tx = client.transaction().await?;
@@ -314,6 +335,7 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
     let resp = match route {
         Route::Login => unreachable_route(),
         Route::Logout => logout(ctx, &tx, &session).await,
+        Route::Me if ctx.method == Method::PATCH => me_update(ctx, &tx, &session).await,
         Route::Me => me(&tx, &session).await,
         Route::Password => change_password(ctx, &tx, &session).await,
         Route::TotpSetup => totp_setup(ctx, &tx, &session).await,
@@ -344,22 +366,22 @@ async fn set_ctx(tx: &Transaction<'_>, key: &str, value: &str) -> Result<(), Api
 
 /// Argon2-Prüfung außerhalb der async-Threads, begrenzt parallel (Schutz vor Überlast).
 async fn verify_password(state: &AppState, password: &str, phc: &str) -> Result<bool, ApiError> {
-    let _permit = state.hash_slots.acquire().await.map_err(|e| ApiError::internal("Hash-Slots", &e))?;
+    let _permit = state.hash_slots.acquire().await.map_err(|e| ApiError::internal("log.what.hash_slots", &e))?;
     let (pw, phc) = (password.to_owned(), phc.to_owned());
     match tokio::task::spawn_blocking(move || password::verify(&pw, &phc)).await {
         Ok(Ok(ok)) => Ok(ok),
-        Ok(Err(e)) => Err(ApiError::internal("Passwort-Hash", &e)),
-        Err(e) => Err(ApiError::internal("Passwort-Hash", &e)),
+        Ok(Err(e)) => Err(ApiError::internal("log.what.password_hash", &e)),
+        Err(e) => Err(ApiError::internal("log.what.password_hash", &e)),
     }
 }
 
 async fn hash_password(state: &AppState, password: &str) -> Result<String, ApiError> {
-    let _permit = state.hash_slots.acquire().await.map_err(|e| ApiError::internal("Hash-Slots", &e))?;
+    let _permit = state.hash_slots.acquire().await.map_err(|e| ApiError::internal("log.what.hash_slots", &e))?;
     let pw = password.to_owned();
     match tokio::task::spawn_blocking(move || password::hash(&pw)).await {
         Ok(Ok(h)) => Ok(h),
-        Ok(Err(e)) => Err(ApiError::internal("Passwort-Hash", &e)),
-        Err(e) => Err(ApiError::internal("Passwort-Hash", &e)),
+        Ok(Err(e)) => Err(ApiError::internal("log.what.password_hash", &e)),
+        Err(e) => Err(ApiError::internal("log.what.password_hash", &e)),
     }
 }
 
@@ -411,13 +433,13 @@ enum LoginOutcome {
 async fn login_inner(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<LoginOutcome, ApiError> {
     let cfg = ctx.auth_cfg();
     if !ctx.state.login_limiter.check(ctx.ip, cfg.login_attempts_per_minute) {
-        let mut e = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Zu viele Anmeldeversuche");
+        let mut e = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "error.rate_limited");
         e.retry_after = Some(60);
         return Err(e);
     }
     let req: LoginReq = ctx.json()?;
     let kind =
-        Kind::parse(&req.client).ok_or_else(|| ApiError::bad_request("invalid_client", "client: web oder app"))?;
+        Kind::parse(&req.client).ok_or_else(|| ApiError::bad_request("invalid_client", "error.invalid_client"))?;
     let email = req.email.trim().to_lowercase();
     if email.len() > 254 || req.password.len() > password::MAX_BYTES {
         return Err(ApiError::invalid_login());
@@ -466,14 +488,14 @@ async fn login_inner(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<LoginOutcome
     if ok && totp_enabled {
         let Some(code) = req.totp.as_deref() else {
             // Passwort stimmt, zweiter Faktor fehlt: kein Fehlversuch, Client fragt nach dem Code.
-            return Ok(LoginOutcome::Rejected(ApiError::unauthorized("mfa_required", "Einmalcode erforderlich")));
+            return Ok(LoginOutcome::Rejected(ApiError::unauthorized("mfa_required", "error.mfa_required")));
         };
         let sealed: Option<Vec<u8>> = cred.get(3);
         let last: Option<i64> = cred.get(5);
         let key = ctx.state.runtime.load().secrets.data_key().cloned();
         let secret = match (sealed, key) {
             (Some(s), Some(k)) => k.open(&s, user_id.as_bytes())?,
-            _ => return Err(ApiError::internal("TOTP", &"Secret oder data_key fehlt")),
+            _ => return Err(ApiError::internal("log.what.totp", &op("err.totp_material", &[]))),
         };
         totp_step = totp::verify(&secret, code, unix_now(), last.and_then(|l| u64::try_from(l).ok()));
         ok = totp_step.is_some();
@@ -493,7 +515,7 @@ async fn login_inner(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<LoginOutcome
         .await?;
         let reason = if totp_enabled && req.totp.is_some() { "bad_totp" } else { "bad_password" };
         if lock.is_some() {
-            tracing::warn!(user_id = %user_id, failures, "Konto nach Fehlversuchen gesperrt");
+            tracing::warn!(user_id = %user_id, failures, "{}", op("log.account_locked", &[]));
         }
         return reject(reason).await;
     }
@@ -577,7 +599,7 @@ impl Session {
 }
 
 async fn authenticate(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<Session, ApiError> {
-    let missing = || ApiError::unauthorized("unauthenticated", "Anmeldung erforderlich");
+    let missing = || ApiError::unauthorized("unauthenticated", "error.unauthenticated");
     let (token, source) = auth::presented_token(&ctx.headers).ok_or_else(missing)?;
     if !auth::is_token(&token) {
         return Err(missing());
@@ -600,14 +622,14 @@ async fn authenticate(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<Session, Ap
     }
     let valid: bool = row.get(4);
     if !valid {
-        return Err(ApiError::unauthorized("session_expired", "Sitzung abgelaufen"));
+        return Err(ApiError::unauthorized("session_expired", "error.session_expired"));
     }
     let session = Session { id: row.get(0), user_id: row.get(1), kind: source };
     set_ctx(tx, "stechuhr.user_id", &session.user_id.to_string()).await?;
     let status: Option<String> =
         tx.query_opt("SELECT status FROM app_user WHERE id = $1", &[&session.user_id]).await?.map(|r| r.get(0));
     if status.as_deref() != Some("active") {
-        return Err(ApiError::unauthorized("account_disabled", "Konto deaktiviert"));
+        return Err(ApiError::unauthorized("account_disabled", "error.account_disabled"));
     }
     if source == Kind::Web && ctx.method != Method::GET && ctx.method != Method::HEAD {
         let expected: Option<String> = row.get(3);
@@ -615,7 +637,7 @@ async fn authenticate(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<Session, Ap
         let given_hash = crypto::sha256_hex(given.as_bytes());
         if !expected.is_some_and(|e| !given.is_empty() && crypto::constant_time_eq(e.as_bytes(), given_hash.as_bytes()))
         {
-            return Err(ApiError::new(StatusCode::FORBIDDEN, "csrf", "CSRF-Token fehlt oder ist falsch"));
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "csrf", "error.csrf"));
         }
     }
     let stale: bool = row.get(5);
@@ -671,6 +693,23 @@ async fn me(tx: &Transaction<'_>, s: &Session) -> ApiResult {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct MeReq {
+    locale: String,
+}
+
+/// Ändert die eigene Spracheinstellung, z. B. `sl` oder `de-AT`.
+async fn me_update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> ApiResult {
+    let req: MeReq = ctx.json()?;
+    if !i18n::valid_locale(&req.locale) {
+        return Err(ApiError::unprocessable("invalid_locale", "error.invalid_locale"));
+    }
+    tx.execute("UPDATE app_user SET locale = $2, updated_at = now() WHERE id = $1", &[&s.user_id, &req.locale]).await?;
+    system_audit(tx, Some(s.user_id), "user.locale_changed", json!({ "locale": req.locale })).await?;
+    me(tx, s).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PasswordReq {
     current_password: String,
     new_password: String,
@@ -679,7 +718,7 @@ struct PasswordReq {
 /// Prüft das aktuelle Passwort erneut (für sicherheitskritische Änderungen).
 async fn reauthenticate(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, password: &str) -> Result<(), ApiError> {
     if !ctx.state.login_limiter.check(ctx.ip, ctx.auth_cfg().login_attempts_per_minute) {
-        let mut e = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Zu viele Versuche");
+        let mut e = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "error.rate_limited");
         e.retry_after = Some(60);
         return Err(e);
     }
@@ -688,7 +727,7 @@ async fn reauthenticate(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, passwo
     if verify_password(ctx.state, password, &phc).await? {
         Ok(())
     } else {
-        Err(ApiError::new(StatusCode::FORBIDDEN, "invalid_password", "Aktuelles Passwort ist falsch"))
+        Err(ApiError::new(StatusCode::FORBIDDEN, "invalid_password", "error.invalid_password"))
     }
 }
 
@@ -696,8 +735,7 @@ async fn change_password(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> Ap
     let req: PasswordReq = ctx.json()?;
     reauthenticate(ctx, tx, s, &req.current_password).await?;
     let email: String = tx.query_one("SELECT email FROM app_user WHERE id = $1", &[&s.user_id]).await?.get(0);
-    password::check_policy(&req.new_password, &email)
-        .map_err(|e| ApiError::unprocessable("weak_password", e.to_string()))?;
+    password::check_policy(&req.new_password, &email).map_err(ApiError::weak_password)?;
     let phc = hash_password(ctx.state, &req.new_password).await?;
     tx.execute(
         "UPDATE user_credential SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE user_id = $1",
@@ -728,10 +766,11 @@ async fn totp_setup(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> ApiResu
         .await?
         .get(0);
     if enabled {
-        return Err(ApiError::conflict("totp_enabled", "TOTP ist bereits eingerichtet"));
+        return Err(ApiError::conflict("totp_enabled", "error.totp_enabled"));
     }
     let rt = ctx.state.runtime.load();
-    let key = rt.secrets.data_key().ok_or_else(|| ApiError::internal("TOTP", &"data_key fehlt"))?;
+    let key =
+        rt.secrets.data_key().ok_or_else(|| ApiError::internal("log.what.totp", &op("err.data_key_missing", &[])))?;
     let secret = totp::new_secret()?;
     let sealed = key.seal(&secret, s.user_id.as_bytes())?;
     tx.execute(
@@ -767,9 +806,9 @@ async fn totp_confirm(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> ApiRe
         .await?;
     let sealed: Option<Vec<u8>> = row.get(0);
     if row.get::<_, bool>(1) {
-        return Err(ApiError::conflict("totp_enabled", "TOTP ist bereits eingerichtet"));
+        return Err(ApiError::conflict("totp_enabled", "error.totp_enabled"));
     }
-    let sealed = sealed.ok_or_else(|| ApiError::conflict("totp_not_started", "Zuerst /me/totp/setup aufrufen"))?;
+    let sealed = sealed.ok_or_else(|| ApiError::conflict("totp_not_started", "error.totp_not_started"))?;
     let key = ctx
         .state
         .runtime
@@ -777,10 +816,10 @@ async fn totp_confirm(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> ApiRe
         .secrets
         .data_key()
         .cloned()
-        .ok_or_else(|| ApiError::internal("TOTP", &"data_key fehlt"))?;
+        .ok_or_else(|| ApiError::internal("log.what.totp", &op("err.data_key_missing", &[])))?;
     let secret = key.open(&sealed, s.user_id.as_bytes())?;
     let step = totp::verify(&secret, &req.code, unix_now(), None)
-        .ok_or_else(|| ApiError::unprocessable("invalid_code", "Einmalcode ist falsch"))?;
+        .ok_or_else(|| ApiError::unprocessable("invalid_code", "error.invalid_code"))?;
     tx.execute(
         "UPDATE user_credential SET totp_enabled_at = now(), totp_last_step = $2, updated_at = now() WHERE user_id = $1",
         &[&s.user_id, &i64::try_from(step).unwrap_or(i64::MAX)],
@@ -802,7 +841,7 @@ struct Member {
 /// Setzt den Mandanten-Kontext und prüft Mitgliedschaft und Berechtigung.
 /// Ohne Mitgliedschaft: 404, damit fremde Mandanten-IDs nicht bestätigt werden.
 async fn enter_org(tx: &Transaction<'_>, s: &Session, org: Uuid, perm: Permission) -> Result<Member, ApiError> {
-    db::set_tenant(tx, org).await.map_err(|e| ApiError::internal("Mandant", &e))?;
+    db::set_tenant(tx, org).await.map_err(|e| ApiError::internal("log.what.tenant", &e))?;
     let row = tx
         .query_opt(
             "SELECT m.role, m.status, o.status, o.location_stamping
@@ -816,7 +855,7 @@ async fn enter_org(tx: &Transaction<'_>, s: &Session, org: Uuid, perm: Permissio
     if m_status != "active" || o_status != "active" {
         return Err(ApiError::forbidden());
     }
-    let role: Role = role.parse().map_err(|e: String| ApiError::internal("Rolle", &e))?;
+    let role: Role = role.parse().map_err(|e: String| ApiError::internal("log.what.role", &e))?;
     if !role.allows(perm) {
         return Err(ApiError::forbidden());
     }
@@ -852,7 +891,7 @@ fn target_user(ctx: &Ctx<'_>, s: &Session, m: &Member) -> Result<Uuid, ApiError>
     match ctx.query("user_id") {
         None => Ok(s.user_id),
         Some(v) => {
-            let u = Uuid::try_parse(&v).map_err(|_| ApiError::bad_request("invalid_input", "user_id ungültig"))?;
+            let u = Uuid::try_parse(&v).map_err(|_| ApiError::bad_request("invalid_input", "error.invalid_user_id"))?;
             if u != s.user_id && !m.role.allows(Permission::ViewTeam) {
                 return Err(ApiError::forbidden());
             }
@@ -866,7 +905,7 @@ fn range(ctx: &Ctx<'_>) -> Result<(Option<String>, Option<String>), ApiError> {
     let check = |v: Option<String>| -> Result<Option<String>, ApiError> {
         match v {
             Some(s) if s.len() > 40 || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-:.+ ".contains(&b)) => {
-                Err(ApiError::bad_request("invalid_input", "Zeitangabe ungültig (RFC 3339)"))
+                Err(ApiError::bad_request("invalid_input", "error.invalid_time"))
             }
             other => Ok(other),
         }
@@ -958,34 +997,30 @@ async fn clock(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> A
     let req: ClockReq = ctx.json()?;
     let m = enter_org(tx, s, org, Permission::ClockOwn).await?;
     if !matches!(req.kind.as_str(), "in" | "out" | "break_start" | "break_end") {
-        return Err(ApiError::bad_request("invalid_kind", "kind: in, out, break_start oder break_end"));
+        return Err(ApiError::bad_request("invalid_kind", "error.invalid_kind"));
     }
     if let Some(loc) = &req.location {
         if !m.location_stamping {
-            return Err(ApiError::unprocessable("location_disabled", "Ortsstempel ist für diesen Mandanten aus"));
+            return Err(ApiError::unprocessable("location_disabled", "error.location_disabled"));
         }
         if !matches!(req.kind.as_str(), "in" | "out") {
-            return Err(ApiError::unprocessable("location_not_allowed", "Ort nur bei Kommen und Gehen"));
+            return Err(ApiError::unprocessable("location_not_allowed", "error.location_not_allowed"));
         }
         let acc_ok = loc.accuracy_m.is_none_or(|a| a.is_finite() && (0.0..=100_000.0).contains(&a));
         if !(-90.0..=90.0).contains(&loc.lat) || !(-180.0..=180.0).contains(&loc.lon) || !acc_ok {
-            return Err(ApiError::unprocessable("invalid_location", "Koordinaten ungültig"));
+            return Err(ApiError::unprocessable("invalid_location", "error.invalid_location"));
         }
     }
     if req.client_time.as_ref().is_some_and(|t| t.len() > 40) {
-        return Err(ApiError::bad_request("invalid_input", "client_time ungültig"));
+        return Err(ApiError::bad_request("invalid_input", "error.invalid_client_time"));
     }
     // Serialisiert Stempel derselben Person (keine doppelten Übergänge bei parallelen Anfragen).
     tx.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&format!("clock:{}:{}", m.org, s.user_id)])
         .await?;
     let last = last_clock(tx, m.org, s.user_id).await?;
     let current = ClockState::from_last(last.as_ref().map(|(k, _)| k.as_str()));
-    let next = current.next(&req.kind).ok_or_else(|| {
-        ApiError::conflict(
-            "invalid_transition",
-            format!("{} ist im Zustand {} nicht möglich", req.kind, current.as_str()),
-        )
-    })?;
+    let next =
+        current.next(&req.kind).ok_or_else(|| ApiError::conflict("invalid_transition", "error.invalid_transition"))?;
     let id = Uuid::now_v7();
     let (lat, lon, acc) =
         req.location.as_ref().map_or((None, None, None), |l| (Some(l.lat), Some(l.lon), l.accuracy_m));
@@ -1110,7 +1145,7 @@ async fn timer_start(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid
     let req: TimerStartReq = ctx.json()?;
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
     if req.description.chars().count() > 2000 {
-        return Err(ApiError::unprocessable("invalid_value", "description: höchstens 2000 Zeichen"));
+        return Err(ApiError::unprocessable("invalid_value", "error.description_too_long").arg("max", 2000));
     }
     let mut billable = req.billable.unwrap_or(false);
     if let Some(p) = req.project_id {
@@ -1120,9 +1155,9 @@ async fn timer_start(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid
                 &[&m.org, &p],
             )
             .await?
-            .ok_or_else(|| ApiError::unprocessable("invalid_reference", "Projekt unbekannt"))?;
+            .ok_or_else(|| ApiError::unprocessable("invalid_reference", "error.unknown_project"))?;
         if row.get::<_, bool>(1) {
-            return Err(ApiError::unprocessable("archived", "Projekt ist archiviert"));
+            return Err(ApiError::unprocessable("archived", "error.project_archived"));
         }
         billable = req.billable.unwrap_or(row.get(0));
     }
@@ -1136,7 +1171,7 @@ async fn timer_start(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid
             .await?
             .is_some();
         if !ok {
-            return Err(ApiError::unprocessable("invalid_reference", "Aufgabe gehört nicht zum Projekt"));
+            return Err(ApiError::unprocessable("invalid_reference", "error.task_not_in_project"));
         }
     }
     let running = tx
@@ -1146,7 +1181,7 @@ async fn timer_start(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid
         )
         .await?;
     if running.is_some() {
-        return Err(ApiError::conflict("timer_running", "Es läuft bereits ein Timer"));
+        return Err(ApiError::conflict("timer_running", "error.timer_running"));
     }
     let id = Uuid::now_v7();
     let row = tx
@@ -1185,7 +1220,7 @@ async fn timer_stop(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
             &[&m.org, &s.user_id],
         )
         .await?
-        .ok_or_else(|| ApiError::conflict("no_timer", "Kein laufender Timer"))?;
+        .ok_or_else(|| ApiError::conflict("no_timer", "error.no_timer"))?;
     let id: Uuid = row.get(0);
     org_audit(tx, &m, s, "time_entry.stop", "time_entry", id, json!({})).await?;
     Ok(json_resp(StatusCode::OK, &entry_json(&row)))
@@ -1252,11 +1287,11 @@ async fn project_create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: U
     let m = enter_org(tx, s, org, Permission::ManageProjects).await?;
     let name = req.name.trim();
     if name.is_empty() || name.chars().count() > 200 {
-        return Err(ApiError::unprocessable("invalid_value", "name: 1–200 Zeichen"));
+        return Err(ApiError::unprocessable("invalid_value", "error.invalid_name").arg("max", 200));
     }
     let color = req.color.unwrap_or_else(|| "#3366cc".to_owned()).to_lowercase();
     if color.len() != 7 || !color.starts_with('#') || !color[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(ApiError::unprocessable("invalid_value", "color: #rrggbb"));
+        return Err(ApiError::unprocessable("invalid_value", "error.invalid_color"));
     }
     let id = Uuid::now_v7();
     let billable = req.billable.unwrap_or(true);

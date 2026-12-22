@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Sicherheitskonzept
 
+**Deutsch** · [English](en/SECURITY.md)
+
 Maßstab: **OWASP ASVS 4.0 Level 2** (Server/Web), **OWASP MASVS L2** (Mobile),
 Grundsätze aus SeDat/Seda/M-Con: *fail-closed*, kleinste Rechte, kein Vertrauen
 in weitergereichte Header, kein Fallback auf schwächere Verfahren.
