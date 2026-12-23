@@ -1,0 +1,104 @@
+#!/bin/bash
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installiert oder aktualisiert die PPC-Stechuhr auf dem Host. Läuft als root; das Konto
+# stechuhr-deploy darf es per sudo aufrufen (docs/DEPLOY_KMBHELP.md, Teil B).
+# Es wird immer der Stand von origin/main eingespielt.
+#
+# Usage: stechuhr-install [install|status|logs]
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root LC_ALL=C.UTF-8 GIT_TERMINAL_PROMPT=0
+umask 077
+
+SRC=/opt/ppc-stechuhr
+ETC=/etc/stechuhr
+BACKUPS=/var/backups/stechuhr
+CONFIG=$ETC/stechuhr.toml
+SECRETS=$ETC/secrets.toml
+ADMIN=http://127.0.0.1:8721
+
+say() { printf '\n== %s\n' "$*"; }
+die() { printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "nur als root (sudo) aufrufen"
+[ "$#" -le 1 ] || die "höchstens ein Argument: install, status oder logs"
+
+case "${1:-install}" in
+  install) ;;
+  status)
+    systemctl status stechuhr --no-pager --lines=0 || true
+    stechuhr-ctl status || true
+    curl -fsS -m 5 "$ADMIN/readyz" && echo && curl -fsS -m 5 "$ADMIN/version" && echo
+    exit ;;
+  logs) exec journalctl -u stechuhr -n 100 --no-pager ;;
+  *) die "unbekannter Befehl; erlaubt sind install, status und logs" ;;
+esac
+
+exec 9>/run/stechuhr-install.lock
+flock -n 9 || die "eine andere Installation läuft bereits"
+
+say "Voraussetzungen"
+[ -d "$SRC/.git" ] || die "$SRC fehlt (Teil A3)"
+id stechuhr >/dev/null 2>&1 || die "Systembenutzer stechuhr fehlt (Teil A3)"
+[ -d "$ETC" ] && [ -d "$BACKUPS" ] || die "$ETC oder $BACKUPS fehlt (Teil A3)"
+systemctl is-active --quiet postgresql || die "PostgreSQL läuft nicht"
+# shellcheck source=/dev/null
+[ ! -f /root/.cargo/env ] || . /root/.cargo/env
+command -v cargo >/dev/null || die "cargo fehlt (Rust-Toolchain für root installieren)"
+psql -X -d stechuhr -U stechuhr_owner -Atc 'select 1' >/dev/null \
+  || die "Datenbank stechuhr als stechuhr_owner nicht erreichbar (Teil A4)"
+
+say "Quellstand holen"
+cd "$SRC"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || die "$SRC enthält lokale Änderungen"
+git fetch --quiet origin main
+git checkout --quiet main
+git merge --quiet --ff-only origin/main
+VERSION=$(tr -d '[:space:]' < VERSION)
+echo "Version $VERSION, Commit $(git rev-parse --short HEAD)"
+
+say "Tests und Build"
+cargo test --workspace --locked
+cargo build --release --locked
+
+say "Konfiguration"
+if [ ! -e "$CONFIG" ]; then
+  install -m 0640 -o root -g stechuhr configs/stechuhr.toml.example "$CONFIG"
+  echo "$CONFIG angelegt"
+fi
+if [ ! -e "$SECRETS" ]; then
+  tmp=$(mktemp "$ETC/.secrets.XXXXXX")
+  printf 'admin_token = "%s"\ndata_key = "%s"\n' "$(head -c 32 /dev/urandom | base64)" \
+    "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" > "$tmp"
+  chown root:stechuhr "$tmp"
+  chmod 0640 "$tmp"
+  mv -n "$tmp" "$SECRETS"
+  echo "$SECRETS angelegt; data_key getrennt vom Datenbank-Backup sichern"
+fi
+./target/release/stechuhrd --config "$CONFIG" --secrets "$SECRETS" --validate
+
+say "Datenbank sichern"
+DUMP="$BACKUPS/pre-$VERSION-$(date +%F-%H%M%S).dump"
+(cd / && runuser -u postgres -- pg_dump -Fc stechuhr) > "$DUMP.part"
+mv "$DUMP.part" "$DUMP"
+echo "$DUMP"
+
+say "Installieren und migrieren"
+install -m 0755 target/release/stechuhrd target/release/stechuhr-ctl /usr/local/bin/
+install -m 0644 deploy/stechuhr.service /etc/systemd/system/stechuhr.service
+systemctl daemon-reload
+stechuhr-ctl migrate
+stechuhr-ctl status
+
+say "Dienst starten"
+systemctl enable --quiet stechuhr
+if ! systemctl restart stechuhr \
+  || ! curl -fsS -m 5 --retry 5 --retry-delay 2 --retry-connrefused "$ADMIN/readyz"; then
+  journalctl -u stechuhr -n 50 --no-pager >&2 || true
+  die "Dienst ist nicht bereit; Datenbankstand vor dem Update: $DUMP"
+fi
+echo
+curl -fsS -m 5 "$ADMIN/version"
+printf '\nOK: PPC-Stechuhr %s läuft\n' "$VERSION"

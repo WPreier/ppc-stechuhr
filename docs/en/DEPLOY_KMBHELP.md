@@ -171,23 +171,37 @@ Two ways:
 
    ```bash
    # on kmbhelp
-   useradd --create-home --shell /bin/bash stechuhr-deploy
+   bash -euo pipefail <<'SETUP'
+   PUBKEY='ssh-ed25519 AAAA… stechuhr-deploy'   # content of stechuhr_deploy.pub
+   id stechuhr-deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash stechuhr-deploy
    install -d -m 0700 -o stechuhr-deploy -g stechuhr-deploy /home/stechuhr-deploy/.ssh
-   echo 'restrict,pty ssh-ed25519 AAAA…(content of stechuhr_deploy.pub)… stechuhr-deploy' \
-     > /home/stechuhr-deploy/.ssh/authorized_keys
+   printf 'restrict %s\n' "$PUBKEY" > /home/stechuhr-deploy/.ssh/authorized_keys
    chown stechuhr-deploy: /home/stechuhr-deploy/.ssh/authorized_keys
    chmod 0600 /home/stechuhr-deploy/.ssh/authorized_keys
-   printf '%s\n' 'stechuhr-deploy ALL=(root) NOPASSWD: /usr/local/sbin/stechuhr-install' \
-     > /etc/sudoers.d/stechuhr-deploy
-   chmod 0440 /etc/sudoers.d/stechuhr-deploy
-   visudo -c
+   cd /opt/ppc-stechuhr
+   git fetch origin main
+   git show origin/main:deploy/stechuhr-install | install -m 0755 /dev/stdin /usr/local/sbin/stechuhr-install
+   RULE='stechuhr-deploy ALL=(root) NOPASSWD: /usr/local/sbin/stechuhr-install'
+   echo "$RULE" | visudo -cf -
+   echo "$RULE" | install -m 0440 /dev/stdin /etc/sudoers.d/stechuhr-deploy
+   SETUP
    ```
 
-   `/usr/local/sbin/stechuhr-install` is delivered in phase 1 as a reviewed script
-   (check build, backup, `migrate`, installation, restart, health check).
-   The deployment user may not do anything else as root.
+   As root, the deployment user may only call [`stechuhr-install`](../../deploy/stechuhr-install).
+   The script always installs the state of `origin/main`, so whoever may push to `main` decides
+   what is built as root. It does not update itself: root applies changes to the script with the
+   block above.
+
+   ```bash
+   # on your own computer
+   ssh -i ~/.ssh/stechuhr_deploy stechuhr-deploy@kmbhelp sudo stechuhr-install           # install/update
+   ssh -i ~/.ssh/stechuhr_deploy stechuhr-deploy@kmbhelp sudo stechuhr-install status
+   ssh -i ~/.ssh/stechuhr_deploy stechuhr-deploy@kmbhelp sudo stechuhr-install logs
+   ```
 
 ## Part C — installation and update (from 0.1.0)
+
+`stechuhr-install` (part B) handles first installation and updates in one run. The manual commands:
 
 First installation (once; for a configuration with English comments use
 `configs/stechuhr.en.toml.example`):

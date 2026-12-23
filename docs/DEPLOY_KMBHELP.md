@@ -171,23 +171,37 @@ Zwei Wege:
 
    ```bash
    # auf kmbhelp
-   useradd --create-home --shell /bin/bash stechuhr-deploy
+   bash -euo pipefail <<'SETUP'
+   PUBKEY='ssh-ed25519 AAAA… stechuhr-deploy'   # Inhalt von stechuhr_deploy.pub
+   id stechuhr-deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash stechuhr-deploy
    install -d -m 0700 -o stechuhr-deploy -g stechuhr-deploy /home/stechuhr-deploy/.ssh
-   echo 'restrict,pty ssh-ed25519 AAAA…(Inhalt von stechuhr_deploy.pub)… stechuhr-deploy' \
-     > /home/stechuhr-deploy/.ssh/authorized_keys
+   printf 'restrict %s\n' "$PUBKEY" > /home/stechuhr-deploy/.ssh/authorized_keys
    chown stechuhr-deploy: /home/stechuhr-deploy/.ssh/authorized_keys
    chmod 0600 /home/stechuhr-deploy/.ssh/authorized_keys
-   printf '%s\n' 'stechuhr-deploy ALL=(root) NOPASSWD: /usr/local/sbin/stechuhr-install' \
-     > /etc/sudoers.d/stechuhr-deploy
-   chmod 0440 /etc/sudoers.d/stechuhr-deploy
-   visudo -c
+   cd /opt/ppc-stechuhr
+   git fetch origin main
+   git show origin/main:deploy/stechuhr-install | install -m 0755 /dev/stdin /usr/local/sbin/stechuhr-install
+   RULE='stechuhr-deploy ALL=(root) NOPASSWD: /usr/local/sbin/stechuhr-install'
+   echo "$RULE" | visudo -cf -
+   echo "$RULE" | install -m 0440 /dev/stdin /etc/sudoers.d/stechuhr-deploy
+   SETUP
    ```
 
-   `/usr/local/sbin/stechuhr-install` wird in Phase 1 als geprüftes Skript
-   geliefert (Build prüfen, Backup, `migrate`, Installation, Neustart, Health-Check).
-   Der Deploy-Benutzer darf sonst nichts als root.
+   Der Deploy-Benutzer darf als root nur [`stechuhr-install`](../deploy/stechuhr-install)
+   aufrufen. Das Skript spielt immer den Stand von `origin/main` ein; wer auf `main` pushen darf,
+   bestimmt also, was als root gebaut wird. Es aktualisiert sich nicht selbst: Änderungen am
+   Skript übernimmt root mit dem Block oben.
+
+   ```bash
+   # auf dem eigenen Rechner
+   ssh -i ~/.ssh/stechuhr_deploy stechuhr-deploy@kmbhelp sudo stechuhr-install           # installieren/aktualisieren
+   ssh -i ~/.ssh/stechuhr_deploy stechuhr-deploy@kmbhelp sudo stechuhr-install status
+   ssh -i ~/.ssh/stechuhr_deploy stechuhr-deploy@kmbhelp sudo stechuhr-install logs
+   ```
 
 ## Teil C — Installation und Update (ab 0.1.0)
+
+`stechuhr-install` (Teil B) erledigt Erstinstallation und Update in einem Lauf. Die Handbefehle:
 
 Erstinstallation (einmalig):
 
