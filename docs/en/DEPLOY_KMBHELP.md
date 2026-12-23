@@ -22,7 +22,7 @@ host configuration in Git.
 | Binaries | `/usr/local/bin/stechuhrd`, `/usr/local/bin/stechuhr-ctl` |
 | Configuration | `/etc/stechuhr/stechuhr.toml`, `/etc/stechuhr/secrets.toml` |
 | State | `/var/lib/stechuhr` |
-| Backups | `/var/backups/stechuhr` |
+| Backups | `/var/backups/stechuhr`, before every update (root only): `/var/backups/stechuhr-install` |
 | Admin socket | `/run/stechuhr/admin.sock` |
 | API (behind SeDat) | `127.0.0.1:8720` |
 | Admin/metrics | `127.0.0.1:8721` |
@@ -232,8 +232,8 @@ cargo build --release --locked
                           --secrets /etc/stechuhr/secrets.toml --validate
 install -d -m 0700 -o root -g root /var/backups/stechuhr-install
 sudo -u postgres pg_dump -Fc stechuhr > /var/backups/stechuhr-install/pre-$(cat VERSION)-$(date +%F-%H%M).dump
+./target/release/stechuhr-ctl migrate                    # as root → role stechuhr_owner
 install -m 0755 target/release/stechuhrd target/release/stechuhr-ctl /usr/local/bin/
-stechuhr-ctl migrate                     # as root → role stechuhr_owner
 stechuhr-ctl status
 systemctl enable stechuhr && systemctl restart stechuhr
 curl -fsS http://127.0.0.1:8721/readyz && curl -fsS http://127.0.0.1:8721/version
