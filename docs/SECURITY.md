@@ -115,8 +115,8 @@ Verbotene Verfahren: MD5, SHA-1 (außer HMAC-SHA1 für TOTP-Kompatibilität, sie
 
 ## 6. Web-Sicherheit
 
-- Strikte **Content-Security-Policy** (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'`), keine Inline-Skripte, keine CDNs.
-- `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` minimal, `Cross-Origin-Opener-Policy: same-origin`.
+- Strikte **Content-Security-Policy** (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`), keine Inline-Skripte, keine CDNs.
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` minimal (`geolocation=(self)` für den Ortsstempel, sonst nichts), `Cross-Origin-Opener-Policy: same-origin`.
 - Ausgaben werden kontextbezogen escaped (serverseitig nur JSON-API ohne HTML-Erzeugung, clientseitig `textContent`).
 - Uploads (Import) nur CSV/JSON, Größenlimit, eigener Parser, kein Formel-Export (CSV-Injection-Schutz: führende `= + - @` werden entschärft).
 

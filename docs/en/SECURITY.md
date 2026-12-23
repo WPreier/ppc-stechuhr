@@ -115,8 +115,8 @@ Forbidden methods: MD5, SHA-1 (except HMAC-SHA1 for TOTP compatibility, see ADR)
 
 ## 6. Web security
 
-- Strict **Content Security Policy** (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'`), no inline scripts, no CDNs.
-- `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, minimal `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`.
+- Strict **Content Security Policy** (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`), no inline scripts, no CDNs.
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, minimal `Permissions-Policy` (`geolocation=(self)` for location stamps, nothing else), `Cross-Origin-Opener-Policy: same-origin`.
 - Output is escaped according to context (server side only a JSON API without HTML generation, client side `textContent`).
 - Uploads (import) only CSV/JSON, size limit, own parser, no formula export (CSV injection protection: leading `= + - @` are neutralised).
 

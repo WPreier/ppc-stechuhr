@@ -22,8 +22,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Version und Dokumentation prüfen
         run: scripts/check-version.sh
-      - name: Sprachmodul der Web-Oberfläche testen
-        run: node --test web/i18n.test.mjs
+      - name: Web-Oberfläche testen
+        run: node --test web/*.test.mjs
 
   rust:
     runs-on: ubuntu-latest
