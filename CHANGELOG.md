@@ -11,6 +11,12 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-23
+
+### Added
+
+- `deploy/stechuhr-install`: Erstinstallation und Update auf dem Host in einem Lauf (Tests, Build, Prüfung der Konfiguration, Datenbanksicherung, Migration, Neustart, Bereitschaftsprüfung), dazu `status` und `logs`. Das Konto `stechuhr-deploy` darf als root nur dieses Skript aufrufen ([docs/DEPLOY_KMBHELP.md](docs/DEPLOY_KMBHELP.md), Teil B).
+
 ## [0.2.1] - 2026-12-22
 
 ### Added
