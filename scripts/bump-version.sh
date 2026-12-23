@@ -2,7 +2,7 @@
 # Copyright 2026 Ing. Wolfgang Preier
 # SPDX-License-Identifier: Apache-2.0
 #
-# Erhöht VERSION (auch in README und Cargo.toml) und legt im CHANGELOG einen neuen Abschnitt an.
+# Erhöht VERSION (auch in README, Cargo.toml und web/sw.js) und legt im CHANGELOG einen neuen Abschnitt an.
 # Usage: scripts/bump-version.sh patch|minor|major
 set -eu
 cd "$(dirname "$0")/.."
@@ -34,6 +34,7 @@ printf '%s\n' "$NEXT" > VERSION
 for f in README.md README.en.md; do
   sed "s/\[\`[0-9.]*\`\](VERSION)/[\`$NEXT\`](VERSION)/" "$f" > "$TMP" && cat "$TMP" > "$f"
 done
+sed "s/^const VERSION = \"[0-9.]*\";/const VERSION = \"$NEXT\";/" web/sw.js > "$TMP" && cat "$TMP" > web/sw.js
 if [ -f Cargo.toml ]; then
   awk -v ver="$NEXT" '
     /^\[workspace\.package\]/ { inpkg=1 }

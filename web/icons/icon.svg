@@ -1,0 +1,8 @@
+<!-- Copyright 2026 Ing. Wolfgang Preier · SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <path fill="#14212e" d="M0 0h512v512H0z"/>
+  <circle cx="256" cy="256" r="150" fill="#f3f6f8"/>
+  <path fill="none" stroke="#14212e" stroke-width="26" stroke-linecap="round" d="M256 256V158"/>
+  <path fill="#f08a24" d="M250 226l104 30-104 30z"/>
+  <circle cx="256" cy="256" r="24" fill="#14212e"/>
+</svg>

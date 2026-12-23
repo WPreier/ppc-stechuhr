@@ -53,7 +53,7 @@ upstream = "http://127.0.0.1:8004"   # Seda site with the PWA (8003 is in use on
 - PWA files (HTML, CSS, JS modules, icons, `manifest.webmanifest`, service worker) are loaded into RAM as a separate `[[sites.site1.roots]]` entry on start/reload.
 - No symlinks in the root (Seda rule); deployment by an atomic directory switch + `seda reload`.
 - The time clock documentation is built to HTML and served at `/stechuhr-doku` (like `/sedat`, `/seda`).
-- Security headers (CSP etc.) are set by the SeDat or Seda configuration; the PWA needs no inline scripts.
+- Security headers (CSP etc.) are set by the SeDat or Seda configuration; the PWA needs no inline scripts. What to serve: [WEB.md](WEB.md#6-delivery).
 
 ## 3. M-Con (email)
 

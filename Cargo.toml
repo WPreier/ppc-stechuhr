@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/server", "crates/stechuhrd", "crates/stechuhr-ctl"]
 
 [workspace.package]
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"

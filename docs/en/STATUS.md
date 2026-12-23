@@ -8,7 +8,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Version see [`VERSION`](../../VERSION). Phase 1 (core server) is under way; plan: [PLAN.md](PLAN.md).
 
-## Implemented (0.1.0 to 0.2.3)
+## Implemented (0.1.0 to 0.2.4)
 
 | Area | State | Tests |
 |------|-------|-------|
@@ -31,10 +31,11 @@ Version see [`VERSION`](../../VERSION). Phase 1 (core server) is under way; plan
 | API (0.2.0) | `/auth/login`, `/auth/logout`, `/me`, `/me/password`, `/me/totp/*`, `/orgs/{org}/clock`, `/clock/events`, `/timer`, `/timer/start`, `/timer/stop`, `/time-entries`, `/projects`, `/members` | E2E |
 | Audit chain (0.2.0) | SHA-256 chain per tenant and for sign-ins, advisory lock against forks, `stechuhr-ctl audit verify` detects manipulation | unit + E2E |
 | Administration (0.2.0) | `stechuhr-ctl org create`, `user add`, `user set-password`, `user reset-mfa` (password via stdin only) | E2E |
-| Multilingual support (0.2.1) | 22 languages: German and English complete, 20 as drafts; API errors by `Accept-Language`, `GET /languages`, `GET /i18n/{code}`, `PATCH /me`; console and log in German/English; `web/i18n.js` for the future interface ([I18N.md](I18N.md)) | unit + E2E + Node |
+| Multilingual support (0.2.1) | 22 languages: German and English complete, 20 as drafts; API errors by `Accept-Language`, `GET /languages`, `GET /i18n/{code}`, `PATCH /me`; console and log in German/English; `web/i18n.js` for the interface ([I18N.md](I18N.md)) | unit + E2E + Node |
 | Time entries (0.2.3) | add later, change, void; other people's times only with `CorrectTeam` and a reason; no overlaps (even with parallel requests); audit with old and new value | E2E |
 | Master data (0.2.3) | clients, projects, tasks, tags: create, change, archive; tags on time entries | E2E |
 | Members (0.2.3) | change role and status, invite, revoke, accept (new or existing account); schema 0003 | unit + E2E |
+| Web interface (0.2.4) | PWA without third-party libraries: sign-in with second factor, clocking, timer, time entries, master data, members, invitations, settings; not deployed yet ([WEB.md](WEB.md)) | Node; browser flows checked with a script outside CI |
 
 ## Open in phase 1
 

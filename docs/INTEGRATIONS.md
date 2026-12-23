@@ -53,7 +53,7 @@ upstream = "http://127.0.0.1:8004"   # Seda-Site mit PWA (8003 ist auf kmbhelp b
 - PWA-Dateien (HTML, CSS, JS-Module, Icons, `manifest.webmanifest`, Service Worker) werden als eigener `[[sites.site1.roots]]`-Eintrag beim Start/Reload in den RAM geladen.
 - Keine Symlinks im Root (Seda-Vorgabe); Deploy per atomarem Verzeichniswechsel + `seda reload`.
 - Die Stechuhr-Dokumentation wird nach HTML gebaut und unter `/stechuhr-doku` ausgeliefert (analog `/sedat`, `/seda`).
-- Sicherheits-Header (CSP etc.) setzt SeDat bzw. Seda-Konfiguration; die PWA kommt ohne Inline-Skripte aus.
+- Sicherheits-Header (CSP etc.) setzt SeDat bzw. Seda-Konfiguration; die PWA kommt ohne Inline-Skripte aus. Was auszuliefern ist: [WEB.md](WEB.md#6-ausliefern).
 
 ## 3. M-Con (E-Mail)
 

@@ -19,6 +19,7 @@ fi
 for f in README.md README.en.md; do
   grep -Fq "[\`$V\`](VERSION)" "$f" || { echo "$f nennt nicht Version $V" >&2; fail=1; }
 done
+grep -Fq "const VERSION = \"$V\";" web/sw.js || { echo "web/sw.js nennt nicht Version $V" >&2; fail=1; }
 
 # Jede deutsche Fassung hat eine englische und umgekehrt; beide verlinken aufeinander.
 pair() {

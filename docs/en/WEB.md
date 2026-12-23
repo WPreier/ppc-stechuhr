@@ -1,0 +1,71 @@
+<!--
+Copyright 2026 Ing. Wolfgang Preier
+SPDX-License-Identifier: Apache-2.0
+-->
+# Web interface
+
+[Deutsch](../WEB.md) · **English**
+
+Static PWA in [`web/`](../../web/index.html), since 0.2.4. It uses only the REST API ([API.md](API.md)),
+needs no third-party libraries and no build step, and is served by Seda in production
+([INTEGRATIONS.md](INTEGRATIONS.md#2-seda-web-interface)).
+
+## 1. Scope
+
+| Page | Content | Visible to |
+|------|---------|------------|
+| Sign-in | email, password, one-time code (only if set up), language selection | everyone |
+| Invitation `#/invite/{token}` | create a new account or join with an existing one | whoever has the link |
+| Time tracking | clock in, break, clock out; day strip; timer; time entries per week: add, change, void, continue | everyone except kiosk |
+| – other people's times | choose the person; correction with a reason | owner, admin, manager; accounting read-only |
+| Projects, clients, tags | create, change, archive; tasks per project | owner, admin, manager |
+| Members | role and status; create and revoke invitation links | owner, admin; manager and accounting read-only |
+| Settings | language, password, second factor with QR code | everyone |
+
+The interface only hides what a role may not do; the server always checks.
+
+## 2. Rules
+
+- **Times** are shown in the time zone of the profile, not of the device. Running times follow the server's clock.
+- **Working time** comes from the stamps, **Tracked** from the time entries. Both are shown separately and not offset against each other.
+- **Input has minute precision.** If an entry starts in the minute in which another one ends, it follows on to the second.
+- **Continue** stops a running timer and starts a new one with the same details; archived items are left out.
+- **Location stamps** only if the tenant allows them **and** the person ticks "Send location" (default: off). Without permission or reception the stamp is made without a location.
+- **Texts** only through keys from `i18n/messages` ([I18N.md](I18N.md)).
+
+## 3. Security
+
+- The session cookie is `HttpOnly` and invisible to scripts. `localStorage` holds only the CSRF token (worthless without the cookie), the language, the chosen organisation and the location choice.
+- Input reaches the page only as text nodes; `innerHTML` and `eval` are ruled out by a test, inline scripts and inline styles by the Content Security Policy ([SECURITY.md](SECURITY.md)).
+- The QR code for the second factor is created in the browser (`web/qr.js`); the secret goes to no third-party service.
+- The invitation token is in the fragment of the address and therefore appears in no server log.
+- Expired or ended sessions lead back to the sign-in page.
+
+## 4. Without a network
+
+The service worker (`web/sw.js`) keeps the interface files and the language catalogues, so the app starts
+without a connection and says so. Responses with personal data are never stored.
+**Clocking needs a connection**; offline clocking comes with the apps (phase 4). A new version
+is offered and becomes active only on a click, so that no input is lost.
+
+## 5. Development
+
+```sh
+node scripts/web-dev.mjs            # http://localhost:8080, forwards /api/ to 127.0.0.1:8720
+node --test web/*.test.mjs
+```
+
+`--api` names another `stechuhrd`, `--sw` switches on the service worker. The development server sets
+the same security headers as production. New files belong in the `FILES` list in `web/sw.js`; a test checks this.
+
+## 6. Delivery
+
+- Serve everything in `web/` except `*.test.mjs`; `/` returns `index.html`. No path rewriting is needed, the pages are behind `#`.
+- `/api/` must be reachable under the same host name, otherwise cookie and CSP do not work. HTTPS is mandatory.
+- Headers as in [SECURITY.md](SECURITY.md), section 6, plus `Cache-Control: no-cache`, above all for `sw.js`.
+- MIME types: `.js` as `text/javascript`, `.webmanifest` as `application/manifest+json`.
+
+## 7. Still open
+
+Weekly grid and calendar, reports and export, adding times for others, switching off the second factor
+(until then `stechuhr-ctl user reset-mfa`), tenant settings.

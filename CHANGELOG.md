@@ -11,6 +11,19 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-23
+
+### Added
+
+- Web-Oberfläche als PWA unter `web/` ([docs/WEB.md](docs/WEB.md)), ohne Fremdbibliotheken: Anmeldung mit zweitem Faktor, Kommen/Pause/Gehen mit Tagesstreifen, Timer, Zeiteinträge je Woche (nachtragen, ändern, stornieren, fortsetzen), Zeiten anderer mit Begründung korrigieren, Projekte mit Tätigkeiten, Kunden, Tags, Mitglieder, Einladungslinks, Passwort und TOTP-Einrichtung mit QR-Code. Für Handy und Desktop, hell und dunkel. Noch nicht auf kmbhelp ausgeliefert.
+- 78 Oberflächentexte in allen 22 Sprachen (20 davon als Entwurf).
+- Service Worker für den Start ohne Netz; Daten von Personen werden nicht zwischengespeichert.
+- `scripts/web-dev.mjs`: Entwicklungsserver mit den Sicherheits-Headern des Betriebs.
+
+### Changed
+
+- `scripts/bump-version.sh` und `scripts/check-version.sh` pflegen und prüfen auch die Version in `web/sw.js`.
+
 ## [0.2.3] - 2026-12-23
 
 ### Added

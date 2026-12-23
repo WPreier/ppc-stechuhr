@@ -12,7 +12,7 @@ self-hosted on Linux, legally sound for Austria and the EU,
 tamper-evident, data-minimising, with offline-capable mobile apps and under
 the Apache 2.0 licence.
 
-**Version:** [`0.2.3`](VERSION) · **Status:** phase 1 (core server) in progress, see [docs/en/STATUS.md](docs/en/STATUS.md) · **Licence:** [Apache-2.0](LICENSE)
+**Version:** [`0.2.4`](VERSION) · **Status:** phase 1 (core server) in progress, see [docs/en/STATUS.md](docs/en/STATUS.md) · **Licence:** [Apache-2.0](LICENSE)
 
 ```text
 Browser / PWA / Android / iOS / Kiosk / MCP client
@@ -33,6 +33,7 @@ stechuhrd ──HMAC v2──► M-Con (email) · ALTCHA (tannbru pattern) · se
 | Architecture | [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) |
 | Data model | [docs/en/DATA_MODEL.md](docs/en/DATA_MODEL.md) |
 | API and MCP (draft) | [docs/en/API.md](docs/en/API.md) |
+| Web interface | [docs/en/WEB.md](docs/en/WEB.md) |
 | Multilingual support | [docs/en/I18N.md](docs/en/I18N.md) |
 | Interfaces to SeDat, Seda, M-Con, tannbru, secure-acme-dns | [docs/en/INTEGRATIONS.md](docs/en/INTEGRATIONS.md) |
 | Security and access concept | [docs/en/SECURITY.md](docs/en/SECURITY.md) |
@@ -51,7 +52,7 @@ stechuhrd ──HMAC v2──► M-Con (email) · ALTCHA (tannbru pattern) · se
 
 ```sh
 cargo test --workspace      # needs a local PostgreSQL server (initdb), no running service required
-node --test web/i18n.test.mjs
+node --test web/*.test.mjs
 cargo build --release --locked
 ./target/release/stechuhrd --lang en --config configs/stechuhr.en.toml.example --secrets /path/secrets.toml --validate
 ```
