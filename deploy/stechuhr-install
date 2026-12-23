@@ -14,7 +14,7 @@ umask 077
 
 SRC=/opt/ppc-stechuhr
 ETC=/etc/stechuhr
-BACKUPS=/var/backups/stechuhr
+BACKUPS=/var/backups/stechuhr-install   # gehört nur root
 CONFIG=$ETC/stechuhr.toml
 SECRETS=$ETC/secrets.toml
 ADMIN=http://127.0.0.1:8721
@@ -42,7 +42,8 @@ flock -n 9 || die "eine andere Installation läuft bereits"
 say "Voraussetzungen"
 [ -d "$SRC/.git" ] || die "$SRC fehlt (Teil A3)"
 id stechuhr >/dev/null 2>&1 || die "Systembenutzer stechuhr fehlt (Teil A3)"
-[ -d "$ETC" ] && [ -d "$BACKUPS" ] || die "$ETC oder $BACKUPS fehlt (Teil A3)"
+[ -d "$ETC" ] || die "$ETC fehlt (Teil A3)"
+install -d -m 0700 -o root -g root "$BACKUPS"
 systemctl is-active --quiet postgresql || die "PostgreSQL läuft nicht"
 # shellcheck source=/dev/null
 [ ! -f /root/.cargo/env ] || . /root/.cargo/env
@@ -85,11 +86,11 @@ DUMP="$BACKUPS/pre-$VERSION-$(date +%F-%H%M%S).dump"
 mv "$DUMP.part" "$DUMP"
 echo "$DUMP"
 
-say "Installieren und migrieren"
+say "Migrieren und installieren"
+./target/release/stechuhr-ctl migrate
 install -m 0755 target/release/stechuhrd target/release/stechuhr-ctl /usr/local/bin/
 install -m 0644 deploy/stechuhr.service /etc/systemd/system/stechuhr.service
 systemctl daemon-reload
-stechuhr-ctl migrate
 stechuhr-ctl status
 
 say "Dienst starten"

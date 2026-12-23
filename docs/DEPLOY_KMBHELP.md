@@ -229,7 +229,8 @@ cargo test --workspace --locked          # startet einen privaten Test-Cluster (
 cargo build --release --locked
 ./target/release/stechuhrd --config /etc/stechuhr/stechuhr.toml \
                           --secrets /etc/stechuhr/secrets.toml --validate
-sudo -u postgres pg_dump -Fc stechuhr > /var/backups/stechuhr/pre-$(cat VERSION)-$(date +%F-%H%M).dump
+install -d -m 0700 -o root -g root /var/backups/stechuhr-install
+sudo -u postgres pg_dump -Fc stechuhr > /var/backups/stechuhr-install/pre-$(cat VERSION)-$(date +%F-%H%M).dump
 install -m 0755 target/release/stechuhrd target/release/stechuhr-ctl /usr/local/bin/
 stechuhr-ctl migrate                     # als root → Rolle stechuhr_owner
 stechuhr-ctl status
