@@ -8,7 +8,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Version siehe [`VERSION`](../VERSION). Phase 1 (Kern-Server) läuft; Plan: [PLAN.md](PLAN.md).
 
-## Umgesetzt (0.1.0 bis 0.2.1)
+## Umgesetzt (0.1.0 bis 0.2.3)
 
 | Bereich | Stand | Tests |
 |---------|-------|-------|
@@ -32,13 +32,16 @@ Version siehe [`VERSION`](../VERSION). Phase 1 (Kern-Server) läuft; Plan: [PLAN
 | Audit-Kette (0.2.0) | SHA-256-Kette je Mandant und für Anmeldungen, Advisory-Lock gegen Verzweigung, `stechuhr-ctl audit verify` erkennt Manipulation | Unit + E2E |
 | Verwaltung (0.2.0) | `stechuhr-ctl org create`, `user add`, `user set-password`, `user reset-mfa` (Passwort nur über stdin) | E2E |
 | Mehrsprachigkeit (0.2.1) | 22 Sprachen: Deutsch und Englisch vollständig, 20 als Entwurf; API-Fehler nach `Accept-Language`, `GET /languages`, `GET /i18n/{code}`, `PATCH /me`; Konsole und Protokoll Deutsch/Englisch; `web/i18n.js` für die künftige Oberfläche ([I18N.md](I18N.md)) | Unit + E2E + Node |
+| Zeiteinträge (0.2.3) | nachtragen, ändern, stornieren; Zeiten anderer nur mit `CorrectTeam` und Begründung; keine Überschneidungen (auch bei parallelen Anfragen); Audit mit altem und neuem Wert | E2E |
+| Stammdaten (0.2.3) | Kunden, Projekte, Tätigkeiten, Tags: anlegen, ändern, archivieren; Tags an Zeiteinträgen | E2E |
+| Mitglieder (0.2.3) | Rolle und Status ändern, einladen, widerrufen, annehmen (neues oder bestehendes Konto); Schema 0003 | Unit + E2E |
 
 ## Offen in Phase 1
 
 - MFA-Pflicht je Rolle (Inhaber, Admin, Manager, Buchhaltung), Wiederherstellungscodes, Passkeys (WebAuthn)
 - ALTCHA (tannbru) nach Fehlversuchen, `Origin`-Prüfung zusätzlich zum CSRF-Token
-- Mitglieder einladen und Rollen ändern über die API (bisher `stechuhr-ctl user add`)
-- REST-API für Kunden, Tätigkeiten, Tags; Zeiteinträge bearbeiten und stornieren; Idempotency-Key
+- Einladungen per E-Mail über M-Con versenden (Phase 2); bis dahin gibt die einladende Person das Token weiter
+- `Idempotency-Key`, `ETag`/`If-Match`, Paginierung; Zeiten für andere Personen nachtragen
 - Mandanten-Einstellungen über die API (z. B. Ortsstempel einschalten); bis dahin per SQL als Eigentümer
 - `stechuhr-ctl backup`, Aufräumen abgelaufener Sessions
 - OpenAPI-Datei `api/openapi.yaml`

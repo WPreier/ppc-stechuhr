@@ -305,8 +305,12 @@ mod tests {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
         let mut seen = 0;
         for krate in ["server", "stechuhrd", "stechuhr-ctl"] {
-            for f in std::fs::read_dir(format!("{root}/{krate}/src")).unwrap() {
-                let path = f.unwrap().path();
+            let mut paths = vec![std::path::PathBuf::from(format!("{root}/{krate}/src"))];
+            while let Some(path) = paths.pop() {
+                if path.is_dir() {
+                    paths.extend(std::fs::read_dir(&path).unwrap().map(|f| f.unwrap().path()));
+                    continue;
+                }
                 if path.ends_with("i18n.rs") {
                     continue;
                 }

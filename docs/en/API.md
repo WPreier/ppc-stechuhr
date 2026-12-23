@@ -26,7 +26,7 @@ the principles.
 
 - **Rate limits:** headers `RateLimit-Policy` / `RateLimit` (IETF draft), 429 with `Retry-After`.
 
-## Implemented (0.2.1)
+## Implemented (0.2.3)
 
 Base `/api/v1`, reachable only through SeDat. Errors as RFC 9457 with a stable `code`.
 
@@ -45,12 +45,28 @@ Base `/api/v1`, reachable only through SeDat. Errors as RFC 9457 with a stable `
 | `POST` | `/orgs/{org}/clock` | `ClockOwn` | `{kind, client_time?, location?: {lat, lon, accuracy_m?}}` |
 | `GET` | `/orgs/{org}/clock/events?from=&to=&user_id=` | `ClockOwn`, another person `ViewTeam` | stamps (default: last 7 days, max. 1000) |
 | `GET` | `/orgs/{org}/timer` | `TrackOwn` | running timer or `null` |
-| `POST` | `/orgs/{org}/timer/start` | `TrackOwn` | `{project_id?, task_id?, description?, billable?}` |
+| `POST` | `/orgs/{org}/timer/start` | `TrackOwn` | `{project_id?, task_id?, description?, billable?, tag_ids?}` |
 | `POST` | `/orgs/{org}/timer/stop` | `TrackOwn` | stop the running timer |
-| `GET` | `/orgs/{org}/time-entries?from=&to=&user_id=` | `TrackOwn`, another person `ViewTeam` | time entries |
-| `GET` | `/orgs/{org}/projects` | `TrackOwn` | active projects |
-| `POST` | `/orgs/{org}/projects` | `ManageProjects` | `{name, color?, billable?}` |
-| `GET` | `/orgs/{org}/members` | `ViewTeam` | members with their role |
+| `GET` | `/orgs/{org}/time-entries?from=&to=&user_id=&include_voided=` | `TrackOwn`, another person `ViewTeam` | time entries; voided ones only with `include_voided=true` |
+| `POST` | `/orgs/{org}/time-entries` | `TrackOwn` | add own time later: `{start_at, end_at, project_id?, task_id?, description?, billable?, tag_ids?}` |
+| `PATCH` | `/orgs/{org}/time-entries/{id}` | `TrackOwn`, another person `CorrectTeam` | the same fields plus `reason` (mandatory for other people's entries) |
+| `POST` | `/orgs/{org}/time-entries/{id}/void` | `TrackOwn`, another person `CorrectTeam` | `{reason}`: void |
+| `GET` | `/orgs/{org}/projects?include_archived=` | `TrackOwn` | projects |
+| `POST` | `/orgs/{org}/projects` | `ManageProjects` | `{name, color?, billable?, client_id?}` |
+| `PATCH` | `/orgs/{org}/projects/{id}` | `ManageProjects` | `{name?, color?, billable?, client_id?, archived?}` |
+| `GET` | `/orgs/{org}/projects/{id}/tasks?include_archived=` | `TrackOwn` | tasks of a project |
+| `POST` | `/orgs/{org}/projects/{id}/tasks` | `ManageProjects` | `{name}` |
+| `PATCH` | `/orgs/{org}/tasks/{id}` | `ManageProjects` | `{name?, archived?}` |
+| `GET` | `/orgs/{org}/clients?include_archived=`, `/tags?include_archived=` | `TrackOwn` | clients, tags |
+| `POST` | `/orgs/{org}/clients`, `/tags` | `ManageProjects` | `{name}`; tag names are unique per tenant (409 `conflict`) |
+| `PATCH` | `/orgs/{org}/clients/{id}`, `/tags/{id}` | `ManageProjects` | `{name?, archived?}` |
+| `GET` | `/orgs/{org}/members` | `ViewTeam` | members with role and status |
+| `PATCH` | `/orgs/{org}/members/{user_id}` | `ManageMembers` | `{role?, status?: "active"\|"disabled"}` |
+| `GET` | `/orgs/{org}/invitations` | `ManageMembers` | open invitations |
+| `POST` | `/orgs/{org}/invitations` | `ManageMembers` | `{email, role}`; the response contains `token` once |
+| `POST` | `/orgs/{org}/invitations/{id}/revoke` | `ManageMembers` | revoke an invitation |
+| `POST` | `/invitations/accept` | – | `{token, name, password}`: create a new account and join |
+| `POST` | `/me/invitations/accept` | session | `{token}`: join with an existing account |
 
 Rules:
 
@@ -61,6 +77,12 @@ Rules:
 - **Stamp transitions:** `in` only when absent, `break_start` only while working, `break_end` only during a break, `out` from work or break; otherwise 409 `invalid_transition`. Location only with `in`/`out` and only if the tenant allows location stamping (otherwise 422 `location_disabled`).
 - **Times** as RFC 3339; responses always in UTC with microseconds. Encode `+` as `%2B` in query parameters.
 - **Foreign tenants** and tenants without a membership answer with 404.
+- **PATCH:** fields that are not named stay unchanged. `null` is only allowed for `project_id`, `task_id` and `client_id` and removes the reference. If the project changes without a new `task_id`, the task is dropped. `billable` stays unchanged when the project changes.
+- **Time entries:** end after start (422 `invalid_range`), not in the future (422 `in_future`, one minute of tolerance), no overlap with the person's own entries or the running timer (409 `time_entry_overlap`). Setting `end_at` on the running timer stops it.
+- **Reason:** 3 to 500 characters, mandatory when voiding and for other people's entries (422 `reason_required`). Voided entries can no longer be changed (409 `voided`). The old and new value of every changed field are in the audit chain.
+- **Archiving:** `archived: true` hides master data and blocks it for new references (422 `archived` for projects, otherwise `invalid_reference`); existing entries keep it, `false` brings it back. Projects of an archived client stay active. Nothing is deleted.
+- **Members:** nobody can change their own membership (409 `own_membership`); only an owner changes an owner. Role and status take effect with the next request. A running timer keeps running when a member is disabled and has to be ended with `PATCH`.
+- **Invitations:** valid for 7 days and once; a new invitation to the same address replaces the open one. It is only valid while the inviting person may still assign the role (otherwise 422 `invitation_invalid`). If the address already has an account: 409 `account_exists`, then sign in and use `/me/invitations/accept`; the address has to match (403 `invitation_email`). Accepting counts towards the sign-in rate limit.
 - Body at most 64 KiB, only `application/json`.
 
 ## Resources (plan, excerpt)
@@ -71,19 +93,9 @@ Rules:
 | `POST` | `/auth/webauthn/begin` · `/auth/webauthn/finish` | passkey sign-in |
 | `POST` | `/auth/logout` | end the session |
 | `GET` | `/me` | own profile, roles, settings |
-| `GET/POST` | `/orgs/{org}/clients` | clients |
-| `GET/POST/PATCH` | `/orgs/{org}/projects` | projects |
-| `GET/POST` | `/orgs/{org}/projects/{id}/tasks` | tasks |
-| `GET/POST` | `/orgs/{org}/tags` | tags |
-| `GET/POST` | `/orgs/{org}/time-entries` | time entries (filters: user, project, period) |
-| `PATCH` | `/orgs/{org}/time-entries/{id}` | change (with a reason if locked/someone else's) |
-| `POST` | `/orgs/{org}/time-entries/{id}/void` | void with a reason |
-| `POST` | `/orgs/{org}/timer/start` · `/timer/stop` | timer |
-| `POST` | `/orgs/{org}/clock` | stamp `in` / `out` / `break_start` / `break_end` |
 | `GET` | `/orgs/{org}/reports/summary` · `/detailed` · `/weekly` | reports (`format=json|csv|pdf`) |
 | `GET/POST` | `/orgs/{org}/timesheets` · `/{id}/submit` · `/{id}/approve` · `/{id}/reject` | approvals |
 | `GET/POST` | `/orgs/{org}/time-off/requests` | time-off requests |
-| `GET/POST` | `/orgs/{org}/members` | members, invitations |
 | `GET/POST/DELETE` | `/orgs/{org}/api-tokens` | API tokens |
 | `GET/POST/DELETE` | `/orgs/{org}/webhooks` | webhooks |
 | `POST` | `/devices/register` | device registration (public key, attestation) |

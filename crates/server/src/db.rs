@@ -21,6 +21,7 @@ use crate::i18n::op;
 pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 1, name: "init", sql: include_str!("../migrations/0001_init.sql") },
     Migration { version: 2, name: "auth", sql: include_str!("../migrations/0002_auth.sql") },
+    Migration { version: 3, name: "invitations", sql: include_str!("../migrations/0003_invitations.sql") },
 ];
 
 #[derive(Debug, Clone, Copy)]

@@ -63,19 +63,29 @@ for all browser requests other than `GET`. An additional `Origin` check is plann
 | Kiosk | only stamp events for users with a valid PIN/tag |
 | API token / MCP | intersection of the token's scopes and the owner's rights |
 
-Implemented matrix (0.2.0, `crates/server/src/rbac.rs`, fixed by tests):
+Implemented matrix (0.2.3, `crates/server/src/rbac.rs`, fixed by tests):
 
 | Permission | owner | admin | manager | member | accountant | kiosk |
 |------------|:-----:|:-----:|:-------:|:------:|:----------:|:-----:|
 | `ClockOwn` own stamps | ✔ | ✔ | ✔ | ✔ | ✔ | – |
 | `TrackOwn` own times, timer, read projects | ✔ | ✔ | ✔ | ✔ | ✔ | – |
 | `ViewTeam` members, other people's times | ✔ | ✔ | ✔ | – | ✔ | – |
-| `ManageProjects` | ✔ | ✔ | ✔ | – | – | – |
+| `CorrectTeam` change or void other people's times with a reason | ✔ | ✔ | ✔ | – | – | – |
+| `ManageProjects` clients, projects, tasks, tags | ✔ | ✔ | ✔ | – | – | – |
 | `ManageMembers` | ✔ | ✔ | – | – | – | – |
 | `ManageOrg` | ✔ | ✔ | – | – | – | – |
 | `KioskClock` | ✔ | – | – | – | – | ✔ |
 
-Assigning roles: `owner` all, `admin` all except `owner`, nobody else.
+Assigning roles: `owner` all, `admin` all except `owner`, nobody else. Nobody can change their own
+membership, so every tenant always keeps an owner.
+
+**Invitations (0.2.3):** 256-bit token, stored only as SHA-256, valid for 7 days and once. If the
+inviting person loses the necessary rights, the invitation lapses. An existing account joins only
+while signed in and with the same e-mail address; a password is never overwritten.
+**Residual risk until sending through M-Con:** the token is in the response to the inviting person.
+The e-mail address therefore counts as unconfirmed, and anyone who may invite can create the account
+for a new address themselves or find out whether an address already has an account. With M-Con the
+token goes only to the invited address.
 
 - Every query is bound to `organization_id` (tenant separation in the store, not only in the handler) and additionally enforced by PostgreSQL row-level security; tests check every endpoint for foreign access (IDOR).
 - Database access only through the Unix socket with peer auth; the operating role `stechuhr_app` may not use DDL, `TRUNCATE`, or `DELETE` on `audit_log`, and does not bypass RLS.

@@ -8,7 +8,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Version see [`VERSION`](../../VERSION). Phase 1 (core server) is under way; plan: [PLAN.md](PLAN.md).
 
-## Implemented (0.1.0 to 0.2.1)
+## Implemented (0.1.0 to 0.2.3)
 
 | Area | State | Tests |
 |------|-------|-------|
@@ -32,13 +32,16 @@ Version see [`VERSION`](../../VERSION). Phase 1 (core server) is under way; plan
 | Audit chain (0.2.0) | SHA-256 chain per tenant and for sign-ins, advisory lock against forks, `stechuhr-ctl audit verify` detects manipulation | unit + E2E |
 | Administration (0.2.0) | `stechuhr-ctl org create`, `user add`, `user set-password`, `user reset-mfa` (password via stdin only) | E2E |
 | Multilingual support (0.2.1) | 22 languages: German and English complete, 20 as drafts; API errors by `Accept-Language`, `GET /languages`, `GET /i18n/{code}`, `PATCH /me`; console and log in German/English; `web/i18n.js` for the future interface ([I18N.md](I18N.md)) | unit + E2E + Node |
+| Time entries (0.2.3) | add later, change, void; other people's times only with `CorrectTeam` and a reason; no overlaps (even with parallel requests); audit with old and new value | E2E |
+| Master data (0.2.3) | clients, projects, tasks, tags: create, change, archive; tags on time entries | E2E |
+| Members (0.2.3) | change role and status, invite, revoke, accept (new or existing account); schema 0003 | unit + E2E |
 
 ## Open in phase 1
 
 - Mandatory MFA per role (owner, admin, manager, accounting), recovery codes, passkeys (WebAuthn)
 - ALTCHA (tannbru) after failed attempts, `Origin` check in addition to the CSRF token
-- Invite members and change roles through the API (so far `stechuhr-ctl user add`)
-- REST API for clients, tasks, tags; edit and void time entries; Idempotency-Key
+- Send invitations by e-mail through M-Con (phase 2); until then the inviting person passes on the token
+- `Idempotency-Key`, `ETag`/`If-Match`, pagination; add times for other people
 - Tenant settings through the API (e.g. switch on location stamping); until then by SQL as the owner
 - `stechuhr-ctl backup`, cleaning up expired sessions
 - OpenAPI file `api/openapi.yaml`

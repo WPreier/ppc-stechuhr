@@ -63,19 +63,29 @@ für alle Browser-Anfragen außer `GET`. Zusätzliche `Origin`-Prüfung ist gepl
 | Kiosk | nur Stempel-Ereignisse für Benutzer mit gültiger PIN/Tag |
 | API-Token / MCP | Schnittmenge aus Token-Scopes und Rechten des Besitzers |
 
-Umgesetzte Matrix (0.2.0, `crates/server/src/rbac.rs`, durch Tests festgeschrieben):
+Umgesetzte Matrix (0.2.3, `crates/server/src/rbac.rs`, durch Tests festgeschrieben):
 
 | Berechtigung | owner | admin | manager | member | accountant | kiosk |
 |--------------|:-----:|:-----:|:-------:|:------:|:----------:|:-----:|
 | `ClockOwn` eigene Stempel | ✔ | ✔ | ✔ | ✔ | ✔ | – |
 | `TrackOwn` eigene Zeiten, Timer, Projekte lesen | ✔ | ✔ | ✔ | ✔ | ✔ | – |
 | `ViewTeam` Mitglieder, Zeiten anderer | ✔ | ✔ | ✔ | – | ✔ | – |
-| `ManageProjects` | ✔ | ✔ | ✔ | – | – | – |
+| `CorrectTeam` Zeiten anderer mit Begründung ändern oder stornieren | ✔ | ✔ | ✔ | – | – | – |
+| `ManageProjects` Kunden, Projekte, Tätigkeiten, Tags | ✔ | ✔ | ✔ | – | – | – |
 | `ManageMembers` | ✔ | ✔ | – | – | – | – |
 | `ManageOrg` | ✔ | ✔ | – | – | – | – |
 | `KioskClock` | ✔ | – | – | – | – | ✔ |
 
-Rollen vergeben: `owner` alle, `admin` alle außer `owner`, sonst niemand.
+Rollen vergeben: `owner` alle, `admin` alle außer `owner`, sonst niemand. Die eigene Mitgliedschaft
+kann niemand ändern, dadurch bleibt je Mandant immer ein Inhaber.
+
+**Einladungen (0.2.3):** 256-Bit-Token, gespeichert nur als SHA-256, 7 Tage und einmal gültig.
+Verliert die einladende Person ihre Rechte, verfällt die Einladung. Ein bestehendes Konto tritt nur
+angemeldet und mit derselben E-Mail-Adresse bei; ein Passwort wird dabei nie überschrieben.
+**Restrisiko bis zum Versand über M-Con:** Das Token steht in der Antwort an die einladende Person.
+Die E-Mail-Adresse gilt daher als nicht bestätigt, und wer einladen darf, kann das Konto zu einer
+neuen Adresse selbst anlegen oder erkennen, ob es zu einer Adresse schon ein Konto gibt. Mit M-Con
+geht das Token nur noch an die eingeladene Adresse.
 
 - Jede Abfrage ist an `organization_id` gebunden (Mandantentrennung im Store, nicht nur im Handler) und wird zusätzlich durch PostgreSQL Row-Level-Security erzwungen; Tests prüfen jeden Endpunkt auf Fremdzugriff (IDOR).
 - Datenbankzugriff nur über Unix-Socket mit Peer-Auth; die Betriebsrolle `stechuhr_app` darf kein DDL, kein `TRUNCATE`, kein `DELETE` auf `audit_log` und umgeht RLS nicht.

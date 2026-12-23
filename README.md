@@ -12,7 +12,7 @@ selbst gehostet unter Linux, rechtssicher für Österreich und die EU,
 manipulationssicher, datensparsam, mit offline-fähigen Mobile Apps und unter
 der Apache-2.0-Lizenz.
 
-**Version:** [`0.2.2`](VERSION) · **Status:** Phase 1 (Kern-Server) in Arbeit, siehe [docs/STATUS.md](docs/STATUS.md) · **Lizenz:** [Apache-2.0](LICENSE)
+**Version:** [`0.2.3`](VERSION) · **Status:** Phase 1 (Kern-Server) in Arbeit, siehe [docs/STATUS.md](docs/STATUS.md) · **Lizenz:** [Apache-2.0](LICENSE)
 
 ```text
 Browser / PWA / Android / iOS / Kiosk / MCP-Client

@@ -31,6 +31,12 @@ use crate::password::{self, PasswordError};
 use crate::rbac::{Permission, Role};
 use crate::totp;
 
+mod catalog;
+mod entries;
+mod members;
+
+use catalog::Kind as Catalog;
+
 type Resp = Response<Full<Bytes>>;
 
 /// Größte erlaubte Request-Body-Größe.
@@ -153,14 +159,28 @@ enum Route {
     Password,
     TotpSetup,
     TotpConfirm,
+    AcceptNew,
+    Accept,
     Clock(Uuid),
     ClockEvents(Uuid),
     Timer(Uuid),
     TimerStart(Uuid),
     TimerStop(Uuid),
     TimeEntries(Uuid),
+    TimeEntry(Uuid, Uuid),
+    TimeEntryVoid(Uuid, Uuid),
     Projects(Uuid),
+    Project(Uuid, Uuid),
+    Tasks(Uuid, Uuid),
+    Task(Uuid, Uuid),
+    Clients(Uuid),
+    Client(Uuid, Uuid),
+    Tags(Uuid),
+    Tag(Uuid, Uuid),
     Members(Uuid),
+    Member(Uuid, Uuid),
+    Invitations(Uuid),
+    InvitationRevoke(Uuid, Uuid),
 }
 
 impl Route {
@@ -174,7 +194,10 @@ impl Route {
             ["me", "password"] => Self::Password,
             ["me", "totp", "setup"] => Self::TotpSetup,
             ["me", "totp", "confirm"] => Self::TotpConfirm,
+            ["me", "invitations", "accept"] => Self::Accept,
+            ["invitations", "accept"] => Self::AcceptNew,
             ["orgs", org, tail @ ..] => {
+                let id = |s: &str| Uuid::try_parse(s).ok();
                 let org = Uuid::try_parse(org).ok()?;
                 match tail {
                     ["clock"] => Self::Clock(org),
@@ -183,8 +206,20 @@ impl Route {
                     ["timer", "start"] => Self::TimerStart(org),
                     ["timer", "stop"] => Self::TimerStop(org),
                     ["time-entries"] => Self::TimeEntries(org),
+                    ["time-entries", e] => Self::TimeEntry(org, id(e)?),
+                    ["time-entries", e, "void"] => Self::TimeEntryVoid(org, id(e)?),
                     ["projects"] => Self::Projects(org),
+                    ["projects", p] => Self::Project(org, id(p)?),
+                    ["projects", p, "tasks"] => Self::Tasks(org, id(p)?),
+                    ["tasks", t] => Self::Task(org, id(t)?),
+                    ["clients"] => Self::Clients(org),
+                    ["clients", c] => Self::Client(org, id(c)?),
+                    ["tags"] => Self::Tags(org),
+                    ["tags", t] => Self::Tag(org, id(t)?),
                     ["members"] => Self::Members(org),
+                    ["members", u] => Self::Member(org, id(u)?),
+                    ["invitations"] => Self::Invitations(org),
+                    ["invitations", i, "revoke"] => Self::InvitationRevoke(org, id(i)?),
                     _ => return None,
                 }
             }
@@ -195,12 +230,25 @@ impl Route {
     fn methods(self) -> &'static [Method] {
         const GET: &[Method] = &[Method::GET];
         const POST: &[Method] = &[Method::POST];
+        const PATCH: &[Method] = &[Method::PATCH];
         const ME: &[Method] = &[Method::GET, Method::PATCH];
         const BOTH: &[Method] = &[Method::GET, Method::POST];
         match self {
             Self::Me => ME,
-            Self::ClockEvents(_) | Self::Timer(_) | Self::TimeEntries(_) | Self::Members(_) => GET,
-            Self::Clock(_) | Self::Projects(_) => BOTH,
+            Self::ClockEvents(_) | Self::Timer(_) | Self::Members(_) => GET,
+            Self::Clock(_)
+            | Self::TimeEntries(_)
+            | Self::Projects(_)
+            | Self::Tasks(..)
+            | Self::Clients(_)
+            | Self::Tags(_)
+            | Self::Invitations(_) => BOTH,
+            Self::TimeEntry(..)
+            | Self::Project(..)
+            | Self::Task(..)
+            | Self::Client(..)
+            | Self::Tag(..)
+            | Self::Member(..) => PATCH,
             _ => POST,
         }
     }
@@ -287,6 +335,25 @@ impl Ctx<'_> {
             .and_then(|(_, v)| pct_decode(v))
     }
 
+    /// Schalter in der Query: `true`, `false` oder nicht angegeben (`false`).
+    fn flag(&self, key: &str) -> Result<bool, ApiError> {
+        match self.query(key).as_deref() {
+            None | Some("false") => Ok(false),
+            Some("true") => Ok(true),
+            Some(_) => Err(ApiError::bad_request("invalid_input", "error.invalid_input")),
+        }
+    }
+
+    /// Zählt einen Versuch mit Zugangsdaten (Passwort, Einladung) gegen das Limit der Client-IP.
+    fn rate_limit(&self) -> Result<(), ApiError> {
+        if self.state.login_limiter.check(self.ip, self.auth_cfg().login_attempts_per_minute) {
+            return Ok(());
+        }
+        let mut e = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "error.rate_limited");
+        e.retry_after = Some(60);
+        Err(e)
+    }
+
     fn user_agent(&self) -> Option<String> {
         self.headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(|s| s.chars().take(300).collect())
     }
@@ -294,6 +361,29 @@ impl Ctx<'_> {
     fn auth_cfg(&self) -> AuthConfig {
         self.state.runtime.load().config.config.auth.clone()
     }
+}
+
+/// Für PATCH: unterscheidet „nicht genannt“ (`None`) von einem genannten Wert. `null` ist nur
+/// erlaubt, wenn der innere Typ selbst eine `Option` ist.
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+/// Prüft die Form nach RFC 3339 mit Sekunden und Offset. PostgreSQL nähme sonst auch `now`,
+/// `infinity` oder Zeiten ohne Zone an; Wertebereiche prüft PostgreSQL.
+fn is_rfc3339(s: &str) -> bool {
+    let shape = |s: &str, pattern: &str| {
+        s.len() == pattern.len()
+            && s.bytes().zip(pattern.bytes()).all(|(b, p)| if p == b'0' { b.is_ascii_digit() } else { b == p })
+    };
+    let Some((time, rest)) = s.split_at_checked(19) else { return false };
+    let digits = rest.strip_prefix('.').map_or(0, |f| f.bytes().take_while(u8::is_ascii_digit).count());
+    let zone = match (rest.starts_with('.'), digits) {
+        (false, _) => rest,
+        (true, 1..=9) => &rest[1 + digits..],
+        (true, _) => return false,
+    };
+    shape(time, "0000-00-00T00:00:00") && (zone == "Z" || shape(zone, "+00:00") || shape(zone, "-00:00"))
 }
 
 /// Prozent-Dekodierung für Query-Werte (`+` bleibt `+`, damit Zeitzonen-Offsets funktionieren).
@@ -331,25 +421,49 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         }
         return result;
     }
+    if route == Route::AcceptNew {
+        let resp = members::accept_new(ctx, &tx).await?;
+        tx.commit().await?;
+        return Ok(resp);
+    }
     let session = authenticate(ctx, &tx).await?;
+    let get = ctx.method == Method::GET;
     let resp = match route {
-        Route::Login => unreachable_route(),
+        Route::Login | Route::AcceptNew => unreachable_route(),
         Route::Logout => logout(ctx, &tx, &session).await,
         Route::Me if ctx.method == Method::PATCH => me_update(ctx, &tx, &session).await,
         Route::Me => me(&tx, &session).await,
         Route::Password => change_password(ctx, &tx, &session).await,
         Route::TotpSetup => totp_setup(ctx, &tx, &session).await,
         Route::TotpConfirm => totp_confirm(ctx, &tx, &session).await,
-        Route::Clock(org) if ctx.method == Method::GET => clock_state(&tx, &session, org).await,
+        Route::Clock(org) if get => clock_state(&tx, &session, org).await,
         Route::Clock(org) => clock(ctx, &tx, &session, org).await,
         Route::ClockEvents(org) => clock_events(ctx, &tx, &session, org).await,
-        Route::Timer(org) => timer_current(&tx, &session, org).await,
-        Route::TimerStart(org) => timer_start(ctx, &tx, &session, org).await,
-        Route::TimerStop(org) => timer_stop(&tx, &session, org).await,
-        Route::TimeEntries(org) => time_entries(ctx, &tx, &session, org).await,
-        Route::Projects(org) if ctx.method == Method::GET => projects(&tx, &session, org).await,
-        Route::Projects(org) => project_create(ctx, &tx, &session, org).await,
-        Route::Members(org) => members(&tx, &session, org).await,
+        Route::Timer(org) => entries::timer_current(&tx, &session, org).await,
+        Route::TimerStart(org) => entries::timer_start(ctx, &tx, &session, org).await,
+        Route::TimerStop(org) => entries::timer_stop(&tx, &session, org).await,
+        Route::TimeEntries(org) if get => entries::list(ctx, &tx, &session, org).await,
+        Route::TimeEntries(org) => entries::create(ctx, &tx, &session, org).await,
+        Route::TimeEntry(org, id) => entries::update(ctx, &tx, &session, org, id).await,
+        Route::TimeEntryVoid(org, id) => entries::void(ctx, &tx, &session, org, id).await,
+        Route::Projects(org) if get => catalog::projects(ctx, &tx, &session, org).await,
+        Route::Projects(org) => catalog::project_create(ctx, &tx, &session, org).await,
+        Route::Project(org, id) => catalog::project_update(ctx, &tx, &session, org, id).await,
+        Route::Tasks(org, p) if get => catalog::list(ctx, &tx, &session, org, Catalog::Task, Some(p)).await,
+        Route::Tasks(org, p) => catalog::create(ctx, &tx, &session, org, Catalog::Task, Some(p)).await,
+        Route::Task(org, id) => catalog::update(ctx, &tx, &session, org, Catalog::Task, id).await,
+        Route::Clients(org) if get => catalog::list(ctx, &tx, &session, org, Catalog::Client, None).await,
+        Route::Clients(org) => catalog::create(ctx, &tx, &session, org, Catalog::Client, None).await,
+        Route::Client(org, id) => catalog::update(ctx, &tx, &session, org, Catalog::Client, id).await,
+        Route::Tags(org) if get => catalog::list(ctx, &tx, &session, org, Catalog::Tag, None).await,
+        Route::Tags(org) => catalog::create(ctx, &tx, &session, org, Catalog::Tag, None).await,
+        Route::Tag(org, id) => catalog::update(ctx, &tx, &session, org, Catalog::Tag, id).await,
+        Route::Members(org) => members::list(&tx, &session, org).await,
+        Route::Member(org, user) => members::update(ctx, &tx, &session, org, user).await,
+        Route::Invitations(org) if get => members::invitations(&tx, &session, org).await,
+        Route::Invitations(org) => members::invite(ctx, &tx, &session, org).await,
+        Route::InvitationRevoke(org, id) => members::invitation_revoke(&tx, &session, org, id).await,
+        Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;
     Ok(resp)
@@ -432,11 +546,7 @@ enum LoginOutcome {
 
 async fn login_inner(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<LoginOutcome, ApiError> {
     let cfg = ctx.auth_cfg();
-    if !ctx.state.login_limiter.check(ctx.ip, cfg.login_attempts_per_minute) {
-        let mut e = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "error.rate_limited");
-        e.retry_after = Some(60);
-        return Err(e);
-    }
+    ctx.rate_limit()?;
     let req: LoginReq = ctx.json()?;
     let kind =
         Kind::parse(&req.client).ok_or_else(|| ApiError::bad_request("invalid_client", "error.invalid_client"))?;
@@ -647,11 +757,16 @@ async fn authenticate(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<Session, Ap
     Ok(session)
 }
 
+fn no_content() -> Resp {
+    let mut r = Response::new(Full::new(Bytes::new()));
+    *r.status_mut() = StatusCode::NO_CONTENT;
+    r
+}
+
 async fn logout(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> ApiResult {
     tx.execute("UPDATE user_session SET revoked_at = now() WHERE id = $1", &[&s.id]).await?;
     system_audit(tx, Some(s.user_id), "auth.logout", json!({ "session_id": s.id.to_string() })).await?;
-    let mut r = Response::new(Full::new(Bytes::new()));
-    *r.status_mut() = StatusCode::NO_CONTENT;
+    let mut r = no_content();
     if s.kind == Kind::Web || auth::presented_token(&ctx.headers).is_some_and(|(_, k)| k == Kind::Web) {
         r.headers_mut().insert(header::SET_COOKIE, auth::clear_cookie());
     }
@@ -717,11 +832,7 @@ struct PasswordReq {
 
 /// Prüft das aktuelle Passwort erneut (für sicherheitskritische Änderungen).
 async fn reauthenticate(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, password: &str) -> Result<(), ApiError> {
-    if !ctx.state.login_limiter.check(ctx.ip, ctx.auth_cfg().login_attempts_per_minute) {
-        let mut e = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "error.rate_limited");
-        e.retry_after = Some(60);
-        return Err(e);
-    }
+    ctx.rate_limit()?;
     let phc: String =
         tx.query_one("SELECT password_hash FROM user_credential WHERE user_id = $1", &[&s.user_id]).await?.get(0);
     if verify_password(ctx.state, password, &phc).await? {
@@ -886,6 +997,32 @@ async fn org_audit(
     Ok(())
 }
 
+/// Schreibt `<entity>.update` mit altem und neuem Wert je geändertem Feld; ohne Änderung nichts.
+#[allow(clippy::too_many_arguments)]
+async fn audit_changes(
+    tx: &Transaction<'_>,
+    m: &Member,
+    s: &Session,
+    entity: &str,
+    id: Uuid,
+    before: &Value,
+    after: &Value,
+    mut payload: Value,
+) -> Result<(), ApiError> {
+    let changes: serde_json::Map<String, Value> = after
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, v)| before.get(k.as_str()) != Some(v))
+        .map(|(k, v)| (k.clone(), json!({ "from": before.get(k.as_str()), "to": v })))
+        .collect();
+    if changes.is_empty() {
+        return Ok(());
+    }
+    payload["changes"] = Value::Object(changes);
+    org_audit(tx, m, s, &format!("{entity}.update"), entity, id, payload).await
+}
+
 /// Liest `user_id` aus der Query. Fremde Personen erfordern `ViewTeam`.
 fn target_user(ctx: &Ctx<'_>, s: &Session, m: &Member) -> Result<Uuid, ApiError> {
     match ctx.query("user_id") {
@@ -1011,7 +1148,7 @@ async fn clock(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> A
             return Err(ApiError::unprocessable("invalid_location", "error.invalid_location"));
         }
     }
-    if req.client_time.as_ref().is_some_and(|t| t.len() > 40) {
+    if req.client_time.as_ref().is_some_and(|t| !is_rfc3339(t)) {
         return Err(ApiError::bad_request("invalid_input", "error.invalid_client_time"));
     }
     // Serialisiert Stempel derselben Person (keine doppelten Übergänge bei parallelen Anfragen).
@@ -1095,240 +1232,6 @@ async fn clock_events(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uui
     Ok(json_resp(StatusCode::OK, &json!({ "user_id": user, "events": events })))
 }
 
-// ---------------------------------------------------------------- Timer und Zeiteinträge
-
-const ENTRY_COLUMNS: &str = "id, user_id, project_id, task_id, description, stechuhr_rfc3339(start_at),
-     stechuhr_rfc3339(end_at), billable, source";
-
-fn entry_json(r: &tokio_postgres::Row) -> Value {
-    json!({
-        "id": r.get::<_, Uuid>(0),
-        "user_id": r.get::<_, Uuid>(1),
-        "project_id": r.get::<_, Option<Uuid>>(2),
-        "task_id": r.get::<_, Option<Uuid>>(3),
-        "description": r.get::<_, String>(4),
-        "start_at": r.get::<_, String>(5),
-        "end_at": r.get::<_, Option<String>>(6),
-        "billable": r.get::<_, bool>(7),
-        "source": r.get::<_, String>(8),
-    })
-}
-
-async fn timer_current(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
-    let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
-    let row = tx
-        .query_opt(
-            &format!(
-                "SELECT {ENTRY_COLUMNS} FROM time_entry
-                 WHERE organization_id = $1 AND user_id = $2 AND end_at IS NULL AND voided_at IS NULL"
-            ),
-            &[&m.org, &s.user_id],
-        )
-        .await?;
-    Ok(json_resp(StatusCode::OK, &json!({ "running": row.as_ref().map(entry_json) })))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TimerStartReq {
-    #[serde(default)]
-    project_id: Option<Uuid>,
-    #[serde(default)]
-    task_id: Option<Uuid>,
-    #[serde(default)]
-    description: String,
-    #[serde(default)]
-    billable: Option<bool>,
-}
-
-async fn timer_start(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
-    let req: TimerStartReq = ctx.json()?;
-    let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
-    if req.description.chars().count() > 2000 {
-        return Err(ApiError::unprocessable("invalid_value", "error.description_too_long").arg("max", 2000));
-    }
-    let mut billable = req.billable.unwrap_or(false);
-    if let Some(p) = req.project_id {
-        let row = tx
-            .query_opt(
-                "SELECT billable, archived_at IS NOT NULL FROM project WHERE organization_id = $1 AND id = $2",
-                &[&m.org, &p],
-            )
-            .await?
-            .ok_or_else(|| ApiError::unprocessable("invalid_reference", "error.unknown_project"))?;
-        if row.get::<_, bool>(1) {
-            return Err(ApiError::unprocessable("archived", "error.project_archived"));
-        }
-        billable = req.billable.unwrap_or(row.get(0));
-    }
-    if let Some(t) = req.task_id {
-        let ok = tx
-            .query_opt(
-                "SELECT 1 FROM task WHERE organization_id = $1 AND id = $2 AND project_id IS NOT DISTINCT FROM $3
-                   AND archived_at IS NULL",
-                &[&m.org, &t, &req.project_id],
-            )
-            .await?
-            .is_some();
-        if !ok {
-            return Err(ApiError::unprocessable("invalid_reference", "error.task_not_in_project"));
-        }
-    }
-    let running = tx
-        .query_opt(
-            "SELECT 1 FROM time_entry WHERE organization_id = $1 AND user_id = $2 AND end_at IS NULL AND voided_at IS NULL",
-            &[&m.org, &s.user_id],
-        )
-        .await?;
-    if running.is_some() {
-        return Err(ApiError::conflict("timer_running", "error.timer_running"));
-    }
-    let id = Uuid::now_v7();
-    let row = tx
-        .query_one(
-            &format!(
-                "INSERT INTO time_entry (organization_id, id, user_id, project_id, task_id, description, start_at,
-                                         time_zone, billable, source)
-                 VALUES ($1, $2, $3, $4, $5, $6, now(), (SELECT time_zone FROM app_user WHERE id = $3), $7, $8)
-                 RETURNING {ENTRY_COLUMNS}"
-            ),
-            &[&m.org, &id, &s.user_id, &req.project_id, &req.task_id, &req.description, &billable, &s.source()],
-        )
-        .await?;
-    org_audit(
-        tx,
-        &m,
-        s,
-        "time_entry.start",
-        "time_entry",
-        id,
-        json!({ "project_id": req.project_id.map(|p| p.to_string()) }),
-    )
-    .await?;
-    Ok(json_resp(StatusCode::CREATED, &entry_json(&row)))
-}
-
-async fn timer_stop(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
-    let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
-    let row = tx
-        .query_opt(
-            &format!(
-                "UPDATE time_entry SET end_at = greatest(now(), start_at + interval '1 microsecond'), updated_at = now()
-                 WHERE organization_id = $1 AND user_id = $2 AND end_at IS NULL AND voided_at IS NULL
-                 RETURNING {ENTRY_COLUMNS}"
-            ),
-            &[&m.org, &s.user_id],
-        )
-        .await?
-        .ok_or_else(|| ApiError::conflict("no_timer", "error.no_timer"))?;
-    let id: Uuid = row.get(0);
-    org_audit(tx, &m, s, "time_entry.stop", "time_entry", id, json!({})).await?;
-    Ok(json_resp(StatusCode::OK, &entry_json(&row)))
-}
-
-async fn time_entries(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
-    let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
-    let user = target_user(ctx, s, &m)?;
-    let (from, to) = range(ctx)?;
-    let rows = tx
-        .query(
-            &format!(
-                "SELECT {ENTRY_COLUMNS} FROM time_entry
-                 WHERE organization_id = $1 AND user_id = $2 AND voided_at IS NULL
-                   AND start_at >= coalesce($3::text::timestamptz, now() - interval '7 days')
-                   AND start_at < coalesce($4::text::timestamptz, now() + interval '1 minute')
-                 ORDER BY start_at, id LIMIT $5"
-            ),
-            &[&m.org, &user, &from, &to, &LIST_LIMIT],
-        )
-        .await?;
-    let entries: Vec<Value> = rows.iter().map(entry_json).collect();
-    Ok(json_resp(StatusCode::OK, &json!({ "user_id": user, "entries": entries })))
-}
-
-// ---------------------------------------------------------------- Projekte und Mitglieder
-
-async fn projects(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
-    let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
-    let rows = tx
-        .query(
-            "SELECT id, name, color, billable, client_id FROM project
-             WHERE organization_id = $1 AND archived_at IS NULL ORDER BY lower(name) LIMIT $2",
-            &[&m.org, &LIST_LIMIT],
-        )
-        .await?;
-    let list: Vec<Value> = rows
-        .iter()
-        .map(|r| {
-            json!({
-                "id": r.get::<_, Uuid>(0),
-                "name": r.get::<_, String>(1),
-                "color": r.get::<_, String>(2),
-                "billable": r.get::<_, bool>(3),
-                "client_id": r.get::<_, Option<Uuid>>(4),
-            })
-        })
-        .collect();
-    Ok(json_resp(StatusCode::OK, &json!({ "projects": list })))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ProjectReq {
-    name: String,
-    #[serde(default)]
-    color: Option<String>,
-    #[serde(default)]
-    billable: Option<bool>,
-}
-
-async fn project_create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
-    let req: ProjectReq = ctx.json()?;
-    let m = enter_org(tx, s, org, Permission::ManageProjects).await?;
-    let name = req.name.trim();
-    if name.is_empty() || name.chars().count() > 200 {
-        return Err(ApiError::unprocessable("invalid_value", "error.invalid_name").arg("max", 200));
-    }
-    let color = req.color.unwrap_or_else(|| "#3366cc".to_owned()).to_lowercase();
-    if color.len() != 7 || !color.starts_with('#') || !color[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(ApiError::unprocessable("invalid_value", "error.invalid_color"));
-    }
-    let id = Uuid::now_v7();
-    let billable = req.billable.unwrap_or(true);
-    tx.execute(
-        "INSERT INTO project (organization_id, id, name, color, billable) VALUES ($1, $2, $3, $4, $5)",
-        &[&m.org, &id, &name, &color, &billable],
-    )
-    .await?;
-    org_audit(tx, &m, s, "project.create", "project", id, json!({ "name": name })).await?;
-    Ok(json_resp(StatusCode::CREATED, &json!({ "id": id, "name": name, "color": color, "billable": billable })))
-}
-
-async fn members(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
-    let m = enter_org(tx, s, org, Permission::ViewTeam).await?;
-    let rows = tx
-        .query(
-            "SELECT u.id, u.name, u.email, m.role, m.status FROM membership m
-             JOIN app_user u ON u.id = m.user_id
-             WHERE m.organization_id = $1 ORDER BY lower(u.name) LIMIT $2",
-            &[&m.org, &LIST_LIMIT],
-        )
-        .await?;
-    let list: Vec<Value> = rows
-        .iter()
-        .map(|r| {
-            json!({
-                "user_id": r.get::<_, Uuid>(0),
-                "name": r.get::<_, String>(1),
-                "email": r.get::<_, String>(2),
-                "role": r.get::<_, String>(3),
-                "status": r.get::<_, String>(4),
-            })
-        })
-        .collect();
-    Ok(json_resp(StatusCode::OK, &json!({ "members": list })))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1356,6 +1259,28 @@ mod tests {
         assert_eq!(S::Out.next("break_start"), None);
         assert_eq!(S::from_last(None), S::Out);
         assert_eq!(S::from_last(Some("break_end")), S::In);
+    }
+
+    #[test]
+    fn rfc3339_shape() {
+        for ok in ["2026-12-19T08:00:00Z", "2026-12-19T08:00:00+01:00", "2026-12-19T08:00:00.123456-05:30"] {
+            assert!(is_rfc3339(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "now",
+            "infinity",
+            "2026-12-19",
+            "2026-12-19T08:00:00",
+            "2026-12-19 08:00:00Z",
+            "2026-12-19T08:00:00.Z",
+            "2026-12-19T08:00:00.1234567890Z",
+            "2026-12-19T08:00:00+0100",
+            "2026-12-19T08:00:0\u{e4}Z",
+            "2026-12-19T08:00:00ZZ",
+        ] {
+            assert!(!is_rfc3339(bad), "{bad}");
+        }
     }
 
     #[test]

@@ -94,6 +94,21 @@ fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
 }
 
+/// Startet den öffentlichen Listener; er läuft, solange der Sender lebt.
+async fn serve(t: &common::TestDb) -> (SocketAddr, watch::Sender<bool>) {
+    let config = DEFAULT_CONFIG.replace("login_attempts_per_minute = 10", "login_attempts_per_minute = 1000");
+    let config = Config::parse(&config, Path::new("t.toml")).unwrap();
+    let key = crypto::hex_encode(&crypto::random::<32>().unwrap());
+    let secrets =
+        Secrets::parse(&format!("admin_token = \"{}\"\ndata_key = \"{key}\"", "x".repeat(40)), Path::new("s")).unwrap();
+    let state = Arc::new(AppState::new(Runtime { config, secrets }, Some(db::app_pool(&t.cfg).unwrap())));
+    let (stop, rx) = watch::channel(false);
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(http::serve(l, Listener::Public, state, rx, Duration::from_secs(1)));
+    (addr, stop)
+}
+
 #[tokio::test]
 async fn full_flow() {
     let t = common::TestDb::start();
@@ -110,16 +125,7 @@ async fn full_flow() {
     let (again, created) = admin::add_user(&mut o, other, "ANNA@ppc.at", "Anna", Role::Member, None).await.unwrap();
     assert_eq!((again, created), (worker, false));
 
-    let config = DEFAULT_CONFIG.replace("login_attempts_per_minute = 10", "login_attempts_per_minute = 1000");
-    let config = Config::parse(&config, Path::new("t.toml")).unwrap();
-    let key = crypto::hex_encode(&crypto::random::<32>().unwrap());
-    let secrets =
-        Secrets::parse(&format!("admin_token = \"{}\"\ndata_key = \"{key}\"", "x".repeat(40)), Path::new("s")).unwrap();
-    let state = Arc::new(AppState::new(Runtime { config, secrets }, Some(db::app_pool(&t.cfg).unwrap())));
-    let (_stop, rx) = watch::channel(false);
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    tokio::spawn(http::serve(l, Listener::Public, state, rx, Duration::from_secs(1)));
+    let (addr, _stop) = serve(&t).await;
     let none = Auth::default();
 
     // --- Anmeldung
@@ -365,4 +371,364 @@ fn r_csrf(r: &Resp) -> String {
 fn cookie_of(r: &Resp) -> String {
     let line = r.headers.lines().find(|l| l.starts_with("set-cookie:")).unwrap();
     line.split_once('=').unwrap().1.split(';').next().unwrap().to_owned()
+}
+
+/// Testumgebung mit einem Mandanten und je einer Person pro Rolle.
+struct Team {
+    t: common::TestDb,
+    o: tokio_postgres::Client,
+    org: Uuid,
+    addr: SocketAddr,
+    _stop: watch::Sender<bool>,
+}
+
+impl Team {
+    async fn start(people: &[(&str, Role)]) -> Self {
+        let t = common::TestDb::start();
+        let mut o = db::connect(&t.cfg, &t.cfg.owner_role).await.unwrap();
+        db::migrate(&mut o).await.unwrap();
+        let org = admin::create_org(&mut o, "PPC", "Europe/Vienna").await.unwrap();
+        for (name, role) in people {
+            admin::add_user(&mut o, org, &format!("{name}@ppc.at"), name, *role, Some(PW)).await.unwrap();
+        }
+        let (addr, stop) = serve(&t).await;
+        Self { t, o, org, addr, _stop: stop }
+    }
+
+    async fn login(&self, name: &str) -> Auth {
+        app_login(self.addr, &format!("{name}@ppc.at")).await
+    }
+
+    /// Anfrage unter `/orgs/{org}/…`.
+    async fn org(&self, auth: &Auth, method: &str, path: &str, body: Value) -> Resp {
+        let body = if body.is_null() { None } else { Some(body) };
+        call(self.addr, method, &format!("/api/v1/orgs/{}/{path}", self.org), auth, body).await
+    }
+
+    async fn create(&self, auth: &Auth, path: &str, body: Value) -> String {
+        let r = self.org(auth, "POST", path, body).await;
+        assert_eq!(r.status, 201, "{path}: {}", r.body);
+        r.body["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn audit_ok(&mut self) {
+        let v = admin::verify_audit(&mut self.o, Some(self.org)).await.unwrap();
+        assert!(matches!(v, Verdict::Ok { .. }), "{v:?}");
+    }
+
+    /// Payload des letzten Audit-Eintrags mit dieser Aktion.
+    async fn audit(&mut self, action: &str) -> Value {
+        let tx = self.o.transaction().await.unwrap();
+        db::set_tenant(&tx, self.org).await.unwrap();
+        let sql = "SELECT payload::text FROM audit_log WHERE action = $1 ORDER BY seq DESC LIMIT 1";
+        serde_json::from_str(tx.query_one(sql, &[&action]).await.unwrap().get(0)).unwrap()
+    }
+}
+
+macro_rules! check {
+    ($r:expr, $status:expr, $code:expr) => {{
+        let r = $r;
+        assert_eq!((r.status, r.code()), ($status, $code), "{}", r.body);
+    }};
+}
+
+#[tokio::test]
+async fn catalog() {
+    let mut e = Team::start(&[("chef", Role::Manager), ("anna", Role::Member)]).await;
+    let (chef, anna) = (e.login("chef").await, e.login("anna").await);
+
+    for path in ["clients", "tags"] {
+        check!(e.org(&anna, "POST", path, json!({ "name": "x" })).await, 403, "forbidden");
+        check!(e.org(&chef, "POST", path, json!({ "name": "  " })).await, 422, "invalid_value");
+        let id = e.create(&chef, path, json!({ "name": " Alt " })).await;
+        let one = format!("{path}/{id}");
+        check!(e.org(&anna, "PATCH", &one, json!({ "name": "x" })).await, 403, "forbidden");
+        check!(e.org(&chef, "PATCH", &one, json!({ "name": null })).await, 400, "invalid_json");
+        check!(e.org(&chef, "PATCH", &format!("{path}/{}", Uuid::now_v7()), json!({})).await, 404, "not_found");
+        let r = e.org(&chef, "PATCH", &one, json!({ "name": "Neu", "archived": true })).await;
+        assert_eq!((r.status, &r.body["name"], &r.body["archived"]), (200, &json!("Neu"), &json!(true)));
+        let a = e.audit(&format!("{}.update", path.trim_end_matches('s'))).await;
+        assert_eq!(a["changes"]["name"], json!({ "from": "Alt", "to": "Neu" }));
+        assert_eq!(e.org(&anna, "GET", path, Value::Null).await.body[path], json!([]));
+        let r = e.org(&anna, "GET", &format!("{path}?include_archived=true"), Value::Null).await;
+        assert_eq!(r.body[path].as_array().unwrap().len(), 1);
+        // Umbenennen lässt den Archivstatus unverändert, `false` holt zurück.
+        let r = e.org(&chef, "PATCH", &one, json!({ "name": "Neu 2" })).await;
+        assert_eq!(r.body["archived"], true);
+        assert_eq!(e.org(&chef, "PATCH", &one, json!({ "archived": false })).await.body["archived"], false);
+    }
+    check!(e.org(&anna, "GET", "tags?include_archived=ja", Value::Null).await, 400, "invalid_input");
+    check!(e.org(&chef, "POST", "tags", json!({ "name": "NEU 2" })).await, 409, "conflict");
+
+    // Projekte mit Kunden
+    let client = e.create(&chef, "clients", json!({ "name": "Kunde" })).await;
+    let bad = json!({ "name": "P", "client_id": Uuid::now_v7() });
+    check!(e.org(&chef, "POST", "projects", bad).await, 422, "invalid_reference");
+    let p = e.create(&chef, "projects", json!({ "name": "P", "client_id": client })).await;
+    let one = format!("projects/{p}");
+    e.org(&chef, "PATCH", &format!("clients/{client}"), json!({ "archived": true })).await;
+    let r = e.org(&chef, "PATCH", &one, json!({ "color": "#ABCDEF", "billable": false })).await;
+    assert_eq!((r.status, &r.body["client_id"], &r.body["color"]), (200, &json!(client), &json!("#abcdef")));
+    check!(e.org(&chef, "PATCH", &one, json!({ "color": "#äää" })).await, 422, "invalid_value");
+    let r = e.org(&chef, "PATCH", &one, json!({ "client_id": null })).await;
+    assert_eq!(r.body["client_id"], Value::Null);
+    check!(e.org(&chef, "PATCH", &one, json!({ "client_id": client })).await, 422, "invalid_reference");
+    check!(e.org(&anna, "PATCH", &one, json!({ "name": "x" })).await, 403, "forbidden");
+
+    // Tätigkeiten
+    let tasks = format!("{one}/tasks");
+    let task = e.create(&chef, &tasks, json!({ "name": "Analyse" })).await;
+    let r = e.org(&anna, "GET", &tasks, Value::Null).await;
+    assert_eq!((&r.body["tasks"][0]["id"], &r.body["tasks"][0]["project_id"]), (&json!(task), &json!(p)));
+    let none = format!("projects/{}/tasks", Uuid::now_v7());
+    check!(e.org(&anna, "GET", &none, Value::Null).await, 404, "not_found");
+    check!(e.org(&chef, "POST", &none, json!({ "name": "x" })).await, 404, "not_found");
+    assert_eq!(e.org(&chef, "PATCH", &format!("tasks/{task}"), json!({ "name": "Test" })).await.body["name"], "Test");
+    e.org(&chef, "PATCH", &one, json!({ "archived": true })).await;
+    check!(e.org(&chef, "POST", &tasks, json!({ "name": "x" })).await, 422, "archived");
+
+    // Stammdaten eines anderen Mandanten sind weder sichtbar noch änderbar.
+    let other = admin::create_org(&mut e.o, "Fremd", "Europe/Vienna").await.unwrap();
+    admin::add_user(&mut e.o, other, "fremd@ppc.at", "Fremd", Role::Owner, Some(PW)).await.unwrap();
+    let fremd = e.login("fremd").await;
+    let path = |p: &str| format!("/api/v1/orgs/{other}/{p}");
+    let change = Some(json!({ "name": "x" }));
+    for p in [&one, &format!("tasks/{task}"), &format!("clients/{client}")] {
+        check!(call(e.addr, "PATCH", &path(p), &fremd, change.clone()).await, 404, "not_found");
+    }
+    check!(e.org(&fremd, "GET", "clients", Value::Null).await, 404, "not_found");
+    e.audit_ok().await;
+}
+
+#[tokio::test]
+async fn entries() {
+    let people = [("chef", Role::Manager), ("anna", Role::Member), ("bert", Role::Member), ("rita", Role::Accountant)];
+    let mut e = Team::start(&people).await;
+    let (chef, anna, bert, rita) =
+        (e.login("chef").await, e.login("anna").await, e.login("bert").await, e.login("rita").await);
+    let p1 = e.create(&chef, "projects", json!({ "name": "Eins" })).await;
+    let p2 = e.create(&chef, "projects", json!({ "name": "Zwei" })).await;
+    let t1 = e.create(&chef, &format!("projects/{p1}/tasks"), json!({ "name": "T" })).await;
+    let g1 = e.create(&chef, "tags", json!({ "name": "vor Ort" })).await;
+    let g2 = e.create(&chef, "tags", json!({ "name": "Reise" })).await;
+    let range = "from=2026-01-01T00:00:00Z&include_voided";
+
+    // --- Nachtragen
+    let at = |a: &str, b: &str| json!({ "start_at": format!("2026-02-03T{a}:00+01:00"), "end_at": format!("2026-02-03T{b}:00+01:00") });
+    let mut body = at("08:00", "10:00");
+    body["project_id"] = json!(p1);
+    body["task_id"] = json!(t1);
+    body["tag_ids"] = json!([g1, g2, g1]);
+    let r = e.org(&anna, "POST", "time-entries", body).await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    assert_eq!(r.body["start_at"], "2026-02-03T07:00:00.000000Z");
+    assert_eq!((&r.body["billable"], r.body["tag_ids"].as_array().unwrap().len()), (&json!(true), 2));
+    let id = r.body["id"].as_str().unwrap().to_owned();
+    let one = format!("time-entries/{id}");
+    check!(e.org(&anna, "POST", "time-entries", at("10:00", "10:00")).await, 422, "invalid_range");
+    check!(e.org(&anna, "POST", "time-entries", at("09:00", "11:00")).await, 409, "time_entry_overlap");
+    check!(e.org(&anna, "POST", "time-entries", at("07:00", "11:00")).await, 409, "time_entry_overlap");
+    let future = json!({ "start_at": "2026-02-03T12:00:00Z", "end_at": "2999-01-01T00:00:00Z" });
+    check!(e.org(&anna, "POST", "time-entries", future).await, 422, "in_future");
+    for bad in ["now", "infinity", "2026-02-03T12:00:00", "2026-13-03T12:00:00Z"] {
+        let b = json!({ "start_at": bad, "end_at": "2026-02-03T12:00:00Z" });
+        check!(e.org(&anna, "POST", "time-entries", b).await, 400, "invalid_input");
+    }
+    let mut bad = at("20:00", "21:00");
+    bad["tag_ids"] = json!([Uuid::now_v7()]);
+    check!(e.org(&anna, "POST", "time-entries", bad).await, 422, "invalid_reference");
+    // Direkt anschließend ist erlaubt, ebenso dieselbe Zeit bei einer anderen Person.
+    let second = e.create(&anna, "time-entries", at("10:00", "11:00")).await;
+    e.create(&bert, "time-entries", at("08:00", "10:00")).await;
+    // Zwei gleichzeitige Anfragen: genau eine gewinnt.
+    let (a, b) = tokio::join!(
+        e.org(&anna, "POST", "time-entries", at("14:00", "15:00")),
+        e.org(&anna, "POST", "time-entries", at("14:30", "15:30"))
+    );
+    let mut st = [a.status, b.status];
+    st.sort_unstable();
+    assert_eq!(st, [201, 409]);
+
+    // --- Ändern
+    let r = e.org(&anna, "PATCH", &one, json!({ "description": "Neu", "tag_ids": [g2] })).await;
+    assert_eq!((r.status, &r.body["task_id"], &r.body["tag_ids"]), (200, &json!(t1), &json!([g2])), "{}", r.body);
+    let a = e.audit("time_entry.update").await;
+    assert_eq!(a["changes"]["description"], json!({ "from": "", "to": "Neu" }));
+    assert!(a["changes"].get("start_at").is_none());
+    let r = e.org(&anna, "PATCH", &one, json!({ "project_id": p2 })).await;
+    assert_eq!(
+        (&r.body["project_id"], &r.body["task_id"]),
+        (&json!(p2), &Value::Null),
+        "Tätigkeit gehört zum alten Projekt"
+    );
+    check!(e.org(&anna, "PATCH", &one, json!({ "task_id": t1 })).await, 422, "invalid_reference");
+    check!(e.org(&anna, "PATCH", &one, json!({ "end_at": null })).await, 400, "invalid_json");
+    check!(
+        e.org(&anna, "PATCH", &one, json!({ "end_at": "2026-02-03T10:30:00+01:00" })).await,
+        409,
+        "time_entry_overlap"
+    );
+    check!(e.org(&anna, "PATCH", &one, json!({ "start_at": "2026-02-03T11:00:00+01:00" })).await, 422, "invalid_range");
+    assert_eq!(e.org(&anna, "PATCH", &one, json!({ "end_at": "2026-02-03T09:30:00+01:00" })).await.status, 200);
+    // Archiviertes bleibt am Eintrag, ist aber nicht neu wählbar.
+    e.org(&chef, "PATCH", &format!("projects/{p2}"), json!({ "archived": true })).await;
+    e.org(&chef, "PATCH", &format!("tags/{g2}"), json!({ "archived": true })).await;
+    let same = json!({ "project_id": p2, "tag_ids": [g2], "description": "x" });
+    assert_eq!(e.org(&anna, "PATCH", &one, same).await.status, 200);
+    let other = format!("time-entries/{second}");
+    check!(e.org(&anna, "PATCH", &other, json!({ "project_id": p2 })).await, 422, "archived");
+    check!(e.org(&anna, "PATCH", &other, json!({ "tag_ids": [g2] })).await, 422, "invalid_reference");
+
+    // --- Fremde Einträge
+    let change = json!({ "description": "fremd", "reason": "Korrektur laut Beleg" });
+    check!(e.org(&bert, "PATCH", &one, change.clone()).await, 404, "not_found");
+    check!(e.org(&bert, "POST", &format!("{one}/void"), json!({ "reason": "weg damit" })).await, 404, "not_found");
+    check!(e.org(&rita, "PATCH", &one, change.clone()).await, 403, "forbidden");
+    check!(e.org(&chef, "PATCH", &one, json!({ "description": "fremd" })).await, 422, "reason_required");
+    assert_eq!(e.org(&chef, "PATCH", &one, change).await.status, 200);
+    assert_eq!(e.audit("time_entry.update").await["reason"], "Korrektur laut Beleg");
+
+    // --- Stornieren
+    let void = format!("{one}/void");
+    check!(e.org(&anna, "POST", &void, Value::Null).await, 422, "reason_required");
+    check!(e.org(&anna, "POST", &void, json!({ "reason": " x " })).await, 422, "reason_required");
+    let r = e.org(&anna, "POST", &void, json!({ "reason": "doppelt erfasst" })).await;
+    assert_eq!((r.status, &r.body["void_reason"]), (200, &json!("doppelt erfasst")), "{}", r.body);
+    check!(e.org(&anna, "POST", &void, json!({ "reason": "noch einmal" })).await, 409, "voided");
+    check!(e.org(&anna, "PATCH", &one, json!({ "description": "y" })).await, 409, "voided");
+    let count = async |v: &str| {
+        let r = e.org(&anna, "GET", &format!("time-entries?{range}={v}"), Value::Null).await;
+        r.body["entries"].as_array().unwrap().len()
+    };
+    assert_eq!((count("false").await, count("true").await), (2, 3));
+    // Die Zeit ist wieder frei.
+    e.create(&anna, "time-entries", at("08:00", "10:00")).await;
+
+    // --- Laufender Timer
+    let r = e.org(&anna, "POST", "timer/start", json!({ "tag_ids": [g1] })).await;
+    assert_eq!((r.status, &r.body["tag_ids"]), (201, &json!([g1])), "{}", r.body);
+    let run = format!("time-entries/{}", r.body["id"].as_str().unwrap());
+    let r = e.org(&anna, "PATCH", &run, json!({ "start_at": "2026-02-04T08:00:00Z" })).await;
+    assert_eq!((r.status, &r.body["end_at"]), (200, &Value::Null), "{}", r.body);
+    check!(e.org(&anna, "PATCH", &run, json!({ "start_at": "2026-02-03T08:00:00Z" })).await, 409, "time_entry_overlap");
+    let during = json!({ "start_at": "2026-02-05T08:00:00Z", "end_at": "2026-02-05T09:00:00Z" });
+    check!(e.org(&anna, "POST", "time-entries", during).await, 409, "time_entry_overlap");
+    let r = e.org(&anna, "PATCH", &run, json!({ "end_at": "2026-02-04T09:00:00Z" })).await;
+    assert_eq!(r.body["end_at"], "2026-02-04T09:00:00.000000Z");
+    check!(e.org(&anna, "POST", "timer/stop", Value::Null).await, 409, "no_timer");
+
+    let fremd = Uuid::now_v7();
+    check!(e.org(&chef, "PATCH", &format!("time-entries/{fremd}"), json!({})).await, 404, "not_found");
+    e.audit_ok().await;
+}
+
+#[tokio::test]
+async fn members_and_invitations() {
+    let people = [("boss", Role::Owner), ("adam", Role::Admin), ("mia", Role::Manager), ("anna", Role::Member)];
+    let mut e = Team::start(&people).await;
+    let (boss, adam, mia, anna) =
+        (e.login("boss").await, e.login("adam").await, e.login("mia").await, e.login("anna").await);
+    let r = e.org(&boss, "GET", "members", Value::Null).await;
+    let member = |name: &str| {
+        let list = r.body["members"].as_array().unwrap();
+        let m = list.iter().find(|m| m["name"] == name).unwrap();
+        format!("members/{}", m["user_id"].as_str().unwrap())
+    };
+    let (m_boss, m_adam, m_anna) = (member("boss"), member("adam"), member("anna"));
+
+    // --- Rollen
+    check!(e.org(&mia, "PATCH", &m_anna, json!({ "role": "manager" })).await, 403, "forbidden");
+    check!(e.org(&adam, "PATCH", &m_anna, json!({ "role": "owner" })).await, 403, "forbidden");
+    check!(e.org(&adam, "PATCH", &m_boss, json!({ "status": "disabled" })).await, 403, "forbidden");
+    check!(e.org(&boss, "PATCH", &m_boss, json!({ "role": "member" })).await, 409, "own_membership");
+    check!(e.org(&adam, "PATCH", &m_anna, json!({ "role": "root" })).await, 422, "invalid_role");
+    check!(e.org(&adam, "PATCH", &m_anna, json!({ "status": "invited" })).await, 422, "invalid_value");
+    check!(e.org(&adam, "PATCH", &format!("members/{}", Uuid::now_v7()), json!({})).await, 404, "not_found");
+    let r = e.org(&adam, "PATCH", &m_anna, json!({ "role": "accountant" })).await;
+    assert_eq!((r.status, &r.body["role"], &r.body["status"]), (200, &json!("accountant"), &json!("active")));
+    assert_eq!(
+        e.audit("membership.update").await["changes"],
+        json!({ "role": { "from": "member", "to": "accountant" } })
+    );
+    assert_eq!(e.org(&anna, "GET", "members", Value::Null).await.status, 200, "neue Rolle gilt sofort");
+    assert_eq!(e.org(&adam, "PATCH", &m_anna, json!({ "status": "disabled" })).await.status, 200);
+    check!(e.org(&anna, "GET", "clock", Value::Null).await, 403, "forbidden");
+    assert_eq!(e.org(&adam, "PATCH", &m_anna, json!({ "status": "active" })).await.status, 200);
+
+    // --- Einladen
+    let invite = |email: &str, role: &str| json!({ "email": email, "role": role });
+    check!(e.org(&mia, "POST", "invitations", invite("neu@ppc.at", "member")).await, 403, "forbidden");
+    check!(e.org(&mia, "GET", "invitations", Value::Null).await, 403, "forbidden");
+    check!(e.org(&adam, "POST", "invitations", invite("neu@ppc.at", "owner")).await, 403, "forbidden");
+    check!(e.org(&adam, "POST", "invitations", invite("neu", "member")).await, 422, "invalid_email");
+    check!(e.org(&adam, "POST", "invitations", invite("ANNA@ppc.at", "member")).await, 409, "already_member");
+    let first = e.org(&adam, "POST", "invitations", invite(" Neu@PPC.at ", "member")).await;
+    assert_eq!((first.status, &first.body["email"]), (201, &json!("neu@ppc.at")), "{}", first.body);
+    let token = |r: &Resp| r.body["token"].as_str().unwrap().to_owned();
+    let second = e.org(&adam, "POST", "invitations", invite("neu@ppc.at", "manager")).await;
+    let r = e.org(&adam, "GET", "invitations", Value::Null).await;
+    let list = r.body["invitations"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "die ältere Einladung ist verfallen");
+    assert!(list[0].get("token").is_none(), "Token nur in der Antwort auf das Anlegen");
+
+    let none = Auth::default();
+    let accept = async |token: &str, name: &str, pw: &str| {
+        let b = json!({ "token": token, "name": name, "password": pw });
+        call(e.addr, "POST", "/api/v1/invitations/accept", &none, Some(b)).await
+    };
+    check!(accept(&token(&first), "Neu", PW).await, 422, "invitation_invalid");
+    check!(accept(&"0".repeat(64), "Neu", PW).await, 422, "invitation_invalid");
+    check!(accept("kurz", "Neu", PW).await, 422, "invitation_invalid");
+    check!(accept(&token(&second), "Neu", "kurz").await, 422, "weak_password");
+    check!(accept(&token(&second), " ", PW).await, 422, "invalid_value");
+    let r = accept(&token(&second), "Neu", PW).await;
+    assert_eq!((r.status, &r.body["role"]), (201, &json!("manager")), "{}", r.body);
+    check!(accept(&token(&second), "Neu", PW).await, 422, "invitation_invalid");
+    let neu = e.login("neu").await;
+    assert_eq!(e.org(&neu, "GET", "members", Value::Null).await.body["members"].as_array().unwrap().len(), 5);
+
+    // --- Bestehendes Konto aus einem anderen Mandanten
+    let other = admin::create_org(&mut e.o, "Fremd", "Europe/Vienna").await.unwrap();
+    admin::add_user(&mut e.o, other, "fremd@ppc.at", "Fremd", Role::Owner, Some(PW)).await.unwrap();
+    let fremd = e.login("fremd").await;
+    let r = e.org(&adam, "POST", "invitations", invite("fremd@ppc.at", "member")).await;
+    assert_eq!(r.status, 201, "kein Hinweis auf das Konto im anderen Mandanten");
+    let t = token(&r);
+    let b = json!({ "token": t, "name": "X", "password": PW });
+    check!(call(e.addr, "POST", "/api/v1/invitations/accept", &none, Some(b)).await, 409, "account_exists");
+    let me = async |a: &Auth, t: &str| {
+        call(e.addr, "POST", "/api/v1/me/invitations/accept", a, Some(json!({ "token": t }))).await
+    };
+    check!(me(&none, &t).await, 401, "unauthenticated");
+    check!(me(&anna, &t).await, 403, "invitation_email");
+    assert_eq!(me(&fremd, &t).await.status, 201);
+    assert_eq!(e.org(&fremd, "GET", "clock", Value::Null).await.status, 200);
+
+    // --- Widerruf, Ablauf und Rechteverlust der einladenden Person
+    let r = e.org(&adam, "POST", "invitations", invite("a@ppc.at", "member")).await;
+    let id = r.body["id"].as_str().unwrap().to_owned();
+    assert_eq!(e.org(&adam, "POST", &format!("invitations/{id}/revoke"), Value::Null).await.status, 204);
+    check!(e.org(&adam, "POST", &format!("invitations/{id}/revoke"), Value::Null).await, 404, "not_found");
+    let accept = async |token: &str| {
+        let b = json!({ "token": token, "name": "Neu", "password": PW });
+        call(e.addr, "POST", "/api/v1/invitations/accept", &none, Some(b)).await
+    };
+    check!(accept(&token(&r)).await, 422, "invitation_invalid");
+    let r = e.org(&adam, "POST", "invitations", invite("b@ppc.at", "member")).await;
+    e.t.psql("stechuhr", "UPDATE invitation SET expires_at = now() WHERE email = 'b@ppc.at'");
+    check!(accept(&token(&r)).await, 422, "invitation_invalid");
+    let r = e.org(&adam, "POST", "invitations", invite("c@ppc.at", "admin")).await;
+    assert_eq!(e.org(&boss, "PATCH", &m_adam, json!({ "role": "manager" })).await.status, 200);
+    check!(accept(&token(&r)).await, 422, "invitation_invalid");
+
+    // --- Zwei Inhaber stufen einander gleichzeitig herab: einer bleibt.
+    assert_eq!(e.org(&boss, "PATCH", &m_adam, json!({ "role": "owner" })).await.status, 200);
+    let (a, b) = tokio::join!(
+        e.org(&boss, "PATCH", &m_adam, json!({ "role": "member" })),
+        e.org(&adam, "PATCH", &m_boss, json!({ "role": "member" }))
+    );
+    let mut st = [a.status, b.status];
+    st.sort_unstable();
+    assert_eq!(st, [200, 403]);
+    e.audit_ok().await;
 }
