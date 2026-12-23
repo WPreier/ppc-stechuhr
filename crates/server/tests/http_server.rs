@@ -72,7 +72,7 @@ async fn routes_headers_proxy_and_auth() {
     assert!(r.contains("cache-control: no-store"));
 
     let r = raw(srv.admin, &get("/readyz", "")).await;
-    assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"db_schema\":2"), "{r}");
+    assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"db_schema\":3"), "{r}");
 
     // Plain HTTP (auto) mit gültiger Request-ID von SeDat.
     let r = raw(srv.public, &get("/api/v1/version", "x-request-id: abc-123\r\n")).await;

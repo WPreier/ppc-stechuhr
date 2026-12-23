@@ -11,6 +11,23 @@ die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [doc
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-23
+
+### Added
+
+- Zeiteinträge nachtragen (`POST /time-entries`), ändern (`PATCH /time-entries/{id}`) und stornieren (`POST /time-entries/{id}/void`). Stornieren und Änderungen an Einträgen anderer Personen brauchen eine Begründung; Überschneidungen und Zeiten in der Zukunft werden abgewiesen. `include_voided=true` zeigt stornierte Einträge.
+- Neue Berechtigung `CorrectTeam` (Inhaber, Admin, Manager) für Korrekturen an Einträgen anderer.
+- Kunden, Tätigkeiten und Tags anlegen, ändern und archivieren; Projekte ändern, archivieren und Kunden zuordnen; Tags an Timern und Zeiteinträgen.
+- Mitglieder: Rolle und Status ändern, einladen, Einladung widerrufen und annehmen, mit neuem oder bestehendem Konto. Die einladende Person gibt das Token bis zum E-Mail-Versand über M-Con selbst weiter ([docs/SECURITY.md](docs/SECURITY.md)).
+- Audit-Kette enthält bei Änderungen den alten und neuen Wert je Feld.
+- Schema 0003: `invitation`, Kontext-Variable `stechuhr.invite_token`. Beim Update ist `stechuhr-ctl migrate` nötig (`stechuhr-install` erledigt das).
+- Zwölf neue Fehlertexte in allen 22 Sprachen (20 davon als Entwurf).
+
+### Changed
+
+- `client_time` beim Stempeln verlangt vollständiges RFC 3339 mit Sekunden und Zeitzone; Werte wie `now` oder `infinity` werden abgewiesen.
+- Zeiteinträge in Antworten enthalten zusätzlich `tag_ids`, `voided_at` und `void_reason`, Projekte `client_id` und `archived`.
+
 ## [0.2.2] - 2026-12-23
 
 ### Added
