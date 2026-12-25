@@ -29,8 +29,10 @@ export async function membersView(app) {
   function memberRow(m) {
     const self = m.user_id === app.me.id;
     const disabled = m.status !== "active";
+    // Disabled by operations for all organisations (ppc-time-ctl user disable).
+    const state = m.account_disabled ? t("error.account_disabled") : disabled && t("ui.members.disabled");
     return h(
-      disabled ? "li.row.muted" : "li.row",
+      state ? "li.row.muted" : "li.row",
       {},
       h(
         "div.row-main",
@@ -39,7 +41,7 @@ export async function membersView(app) {
         h(
           "span.row-meta",
           {},
-          [m.email, t(`ui.role.${m.role}`), disabled && t("ui.members.disabled")].filter(Boolean).join(" · "),
+          [m.email, t(`ui.role.${m.role}`), state].filter(Boolean).join(" · "),
         ),
       ),
       manage &&

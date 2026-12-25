@@ -9,6 +9,7 @@
  *   i18n.apply(document);              // fills all elements with data-i18n="key"
  *
  * Language selection: <ppc-time-language></ppc-time-language> and then `element.i18n = i18n`.
+ * With the attribute `compact` it takes little room (for headers). Event `chosen` after a choice.
  */
 
 const STORAGE_KEY = "ppc-time.language";
@@ -142,8 +143,16 @@ if (globalThis.customElements && !customElements.get("ppc-time-language")) {
     set i18n(value) {
       this.#i18n?.removeEventListener("change", this.#update);
       this.#i18n = value;
-      value.addEventListener("change", this.#update);
+      if (this.isConnected) value.addEventListener("change", this.#update);
       this.#build();
+    }
+
+    connectedCallback() {
+      this.#i18n?.addEventListener("change", this.#update);
+    }
+
+    disconnectedCallback() {
+      this.#i18n?.removeEventListener("change", this.#update);
     }
 
     #build() {
@@ -160,16 +169,34 @@ if (globalThis.customElements && !customElements.get("ppc-time-language")) {
           await this.#i18n.choose(select.value);
         } catch {
           select.value = this.#i18n.language; // loading failed: the previous language stays
+          return;
         }
+        this.dispatchEvent(new Event("chosen"));
       });
       label.append(text, " ", select);
+      if (this.hasAttribute("compact")) {
+        // The list lies invisibly above the current language, which is only as wide as its name.
+        text.className = "visually-hidden";
+        label.append(this.#current("name"), this.#current("code"));
+      }
       this.replaceChildren(label);
       this.#render();
     }
 
+    #current(className) {
+      const el = document.createElement("span");
+      el.className = className;
+      el.setAttribute("aria-hidden", "true");
+      return el;
+    }
+
     #render() {
+      const { language, registry } = this.#i18n;
       this.querySelector("span").textContent = this.#i18n.t("ui.language");
-      this.querySelector("select").value = this.#i18n.language;
+      this.querySelector("select").value = language;
+      if (!this.hasAttribute("compact")) return;
+      this.querySelector(".name").textContent = registry.languages.find((l) => l.code === language)?.name ?? language;
+      this.querySelector(".code").textContent = language.toUpperCase();
     }
   }
   customElements.define("ppc-time-language", LanguageSelect);

@@ -54,8 +54,8 @@ export function gate(app, title, ...children) {
   return h(
     "main.gate",
     {},
+    h("div.gate-language", {}, app.languageSelect({ compact: true })),
     h("section.card", {}, h("p.brand", {}, "PPC-Time"), h("h1", {}, title), ...children),
-    h("div.gate-language", {}, app.languageSelect()),
   );
 }
 

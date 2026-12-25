@@ -166,24 +166,24 @@ class App {
   }
 
   /** Language selection list; when signed in, the choice is stored in the account. */
-  languageSelect() {
-    const el = document.createElement("ppc-time-language");
+  languageSelect({ compact = false } = {}) {
+    const el = h("ppc-time-language", { compact });
     el.i18n = this.i18n;
-    el.addEventListener("change", () => {
-      const saved = async () => {
-        if (!this.me) {
-          this.#languageChosen = true;
-          return;
-        }
-        try {
-          this.me = await this.api.patch("/me", { locale: this.#locale() });
-          toast(this.t("ui.common.saved"));
-        } catch (e) {
-          toast(e.message, { error: true });
-        }
-      };
-      this.i18n.addEventListener("change", saved, { once: true });
+    el.addEventListener("chosen", async () => {
+      // The page was drawn again: keyboard users continue at the same place.
+      if (compact) document.querySelector("ppc-time-language[compact] select")?.focus();
+      if (!this.me) {
+        this.#languageChosen = true;
+        return;
+      }
+      try {
+        this.me = await this.api.patch("/me", { locale: this.#locale() });
+        toast(this.t("ui.common.saved"));
+      } catch (e) {
+        toast(e.message, { error: true });
+      }
     });
+    if (compact) el.prepend(icon("globe"));
     return el;
   }
 
@@ -269,6 +269,7 @@ class App {
             })
           : h("span.org", {}, this.org?.name ?? ""),
         h("span.who", {}, this.me.name),
+        this.languageSelect({ compact: true }),
         h("button.quiet", { type: "button", onclick: () => this.signOut() }, this.t("ui.logout")),
       ),
       this.#links(allowed.filter((r) => !r.parent), route, "nav", this.t("ui.nav.main")),

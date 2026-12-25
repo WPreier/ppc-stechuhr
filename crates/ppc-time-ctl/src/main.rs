@@ -79,14 +79,17 @@ enum OrgCommand {
         #[arg(long, default_value = "Europe/Vienna")]
         time_zone: String,
     },
+    /// List all organisations with their IDs
+    List,
 }
 
 #[derive(Debug, Subcommand)]
 enum UserCommand {
     /// Create a person (or use an existing one) and assign them to the organisation with a role
     Add {
+        /// ID of the organisation (see `org list`); not needed if there is only one
         #[arg(long)]
-        org: Uuid,
+        org: Option<Uuid>,
         #[arg(long)]
         email: String,
         #[arg(long)]
@@ -97,6 +100,22 @@ enum UserCommand {
         /// Do not set a password (for example because the person already exists)
         #[arg(long)]
         no_password: bool,
+    },
+    /// List accounts with organisation, role and state
+    List {
+        /// Only this organisation (ID, see `org list`)
+        #[arg(long)]
+        org: Option<Uuid>,
+    },
+    /// Disable an account: no sign-in, all sessions end; recorded times are kept
+    Disable {
+        #[arg(long)]
+        email: String,
+    },
+    /// Enable a disabled account again
+    Enable {
+        #[arg(long)]
+        email: String,
     },
     /// Set a new password, remove the lock, end all sessions
     SetPassword {
@@ -150,6 +169,32 @@ fn read_password() -> Result<String, String> {
     Ok(pw)
 }
 
+/// Aligned columns with a heading. Control characters in stored texts must not reach the terminal.
+fn table(head: &[&str], rows: &[Vec<String>]) -> String {
+    let clean = |s: &str| s.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect::<String>();
+    let mut lines = vec![head.iter().map(|k| op(k, &[])).collect::<Vec<_>>()];
+    lines.extend(rows.iter().map(|r| r.iter().map(|s| clean(s)).collect()));
+    let width = |i: usize| lines.iter().filter_map(|l| l.get(i)).map(|s| s.chars().count()).max().unwrap_or(0);
+    let widths: Vec<usize> = (0..head.len()).map(width).collect();
+    let line = |l: &Vec<String>| {
+        let cells: Vec<String> = l.iter().zip(&widths).map(|(s, w)| format!("{s:<w$}")).collect();
+        cells.join("  ").trim_end().to_owned()
+    };
+    lines.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+fn account_row(a: admin::AccountInfo) -> Vec<String> {
+    let member_state = a.membership.as_ref().map_or("active", |m| m.status.as_str());
+    let state = match (a.disabled, member_state) {
+        (true, _) => "cli.state.disabled",
+        (false, "disabled") => "cli.state.member_disabled",
+        (false, "invited") => "cli.state.invited",
+        (false, _) => "cli.state.active",
+    };
+    let (org, role) = a.membership.map_or(("-".into(), "-".into()), |m| (m.org, m.role));
+    vec![a.email, a.name, org, role, op(state, &[])]
+}
+
 fn main() -> ExitCode {
     let args = parse_args(&["PPC_TIME_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]);
     let cfg = match Config::load(&args.config) {
@@ -199,16 +244,49 @@ fn main() -> ExitCode {
                 let id = admin::create_org(&mut client, &name, &time_zone).await.map_err(|e| e.to_string())?;
                 println!("{id}");
             }
+            Command::Org(OrgCommand::List) => {
+                db::ensure_current(&client).await.map_err(|e| e.to_string())?;
+                let orgs = admin::list_orgs(&mut client).await.map_err(|e| e.to_string())?;
+                let state = |s: &str| if s == "active" { "cli.state.active" } else { "cli.state.suspended" };
+                let rows: Vec<_> = orgs
+                    .into_iter()
+                    .map(|o| vec![o.id.to_string(), o.name, o.members.to_string(), op(state(&o.status), &[])])
+                    .collect();
+                println!("{}", table(&["cli.col.id", "cli.col.name", "cli.col.members", "cli.col.state"], &rows));
+            }
             Command::User(cmd) => {
                 db::ensure_current(&client).await.map_err(|e| e.to_string())?;
                 match cmd {
                     UserCommand::Add { org, email, name, role, no_password } => {
                         let role: Role = role.parse()?;
+                        let org = match org {
+                            Some(id) => id,
+                            None => admin::only_org(&mut client).await.map_err(|e| e.to_string())?,
+                        };
                         let pw = if no_password { None } else { Some(read_password()?) };
                         let (id, created) = admin::add_user(&mut client, org, &email, &name, role, pw.as_deref())
                             .await
                             .map_err(|e| e.to_string())?;
                         println!("{id} ({})", op(if created { "cli.person_new" } else { "cli.person_existing" }, &[]));
+                    }
+                    UserCommand::List { org } => {
+                        let users = admin::list_users(&mut client, org).await.map_err(|e| e.to_string())?;
+                        let rows: Vec<_> = users.into_iter().map(account_row).collect();
+                        let head = ["cli.col.email", "cli.col.name", "cli.col.org", "cli.col.role", "cli.col.state"];
+                        println!("{}", table(&head, &rows));
+                    }
+                    UserCommand::Disable { email } => {
+                        let r = admin::set_disabled(&mut client, &email, true).await.map_err(|e| e.to_string())?;
+                        let key = if r.changed { "cli.account_disabled" } else { "cli.account_already_disabled" };
+                        println!("{}", op(key, &[("id", &r.user)]));
+                        for org in &r.ownerless {
+                            eprintln!("{}", op("cli.no_owner_left", &[("org", &format_args!("{org:?}"))]));
+                        }
+                    }
+                    UserCommand::Enable { email } => {
+                        let r = admin::set_disabled(&mut client, &email, false).await.map_err(|e| e.to_string())?;
+                        let key = if r.changed { "cli.account_enabled" } else { "cli.account_already_enabled" };
+                        println!("{}", op(key, &[("id", &r.user)]));
                     }
                     UserCommand::SetPassword { email } => {
                         let pw = read_password()?;
@@ -244,6 +322,36 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accounts_as_table() {
+        let row = |name: &str, disabled, membership: Option<(&str, &str)>| {
+            account_row(admin::AccountInfo {
+                email: "a@b.at".into(),
+                name: name.into(),
+                disabled,
+                membership: membership.map(|(role, status)| admin::MembershipInfo {
+                    org: "PPC".into(),
+                    role: role.into(),
+                    status: status.into(),
+                }),
+            })
+        };
+        let rows = [
+            row("Jürgen", false, Some(("owner", "active"))),
+            row("Eve\u{1b}[2J", true, Some(("member", "active"))),
+            row("Bo", false, Some(("member", "disabled"))),
+            row("Cy", false, None),
+        ];
+        let text = table(&["cli.col.email", "cli.col.name", "cli.col.org", "cli.col.role", "cli.col.state"], &rows);
+        assert!(!text.contains('\u{1b}'), "{text:?}");
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 5);
+        assert!(lines[2].ends_with(&op("cli.state.disabled", &[])), "{text}");
+        assert!(lines[3].ends_with(&op("cli.state.member_disabled", &[])), "{text}");
+        let column = |l: &str, s: &str| l.split(s).next().unwrap().chars().count();
+        assert_eq!(column(lines[1], "PPC"), column(lines[2], "PPC"), "{text}");
+    }
 
     /// Every command and every argument with an English help text also has a German one.
     #[test]

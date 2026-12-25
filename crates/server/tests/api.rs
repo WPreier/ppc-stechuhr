@@ -732,3 +732,56 @@ async fn members_and_invitations() {
     assert_eq!(st, [200, 403]);
     e.audit_ok().await;
 }
+
+/// `ppc-time-ctl`: overview across tenants, disable and enable accounts.
+#[tokio::test]
+async fn accounts_from_the_console() {
+    let mut e = Team::start(&[("lead", Role::Owner), ("anna", Role::Member)]).await;
+    assert_eq!(admin::only_org(&mut e.o).await.unwrap(), e.org);
+    let other = admin::create_org(&mut e.o, "Other", "Europe/Vienna").await.unwrap();
+    assert!(admin::only_org(&mut e.o).await.is_err(), "with two tenants the choice is up to the caller");
+    admin::add_user(&mut e.o, other, "anna@ppc.at", "Anna", Role::Accountant, None).await.unwrap();
+
+    let orgs = admin::list_orgs(&mut e.o).await.unwrap();
+    let orgs: Vec<_> = orgs.iter().map(|o| (o.id, o.name.as_str(), o.members)).collect();
+    assert_eq!(orgs, [(other, "Other", 1), (e.org, "PPC", 2)]);
+    let brief = |list: Vec<admin::AccountInfo>| -> Vec<String> {
+        let line = |a: admin::AccountInfo| {
+            let m = a.membership.unwrap();
+            format!("{} {} {} {} {}", a.email, m.org, m.role, m.status, a.disabled)
+        };
+        list.into_iter().map(line).collect()
+    };
+    assert_eq!(
+        brief(admin::list_users(&mut e.o, None).await.unwrap()),
+        [
+            "anna@ppc.at Other accountant active false",
+            "anna@ppc.at PPC member active false",
+            "lead@ppc.at PPC owner active false"
+        ]
+    );
+    assert_eq!(admin::list_users(&mut e.o, Some(other)).await.unwrap().len(), 1);
+    assert!(admin::list_users(&mut e.o, Some(Uuid::now_v7())).await.is_err());
+
+    // Disable: sessions end, no sign-in, visible to the tenant.
+    let (lead, anna) = (e.login("lead").await, e.login("anna").await);
+    let r = admin::set_disabled(&mut e.o, "Anna@PPC.at", true).await.unwrap();
+    assert!(r.changed && r.ownerless.is_empty(), "{r:?}");
+    assert!(!admin::set_disabled(&mut e.o, "anna@ppc.at", true).await.unwrap().changed);
+    assert_eq!(call(e.addr, "GET", "/api/v1/me", &anna, None).await.status, 401);
+    assert_eq!(login(e.addr, "anna@ppc.at", PW, "app", None).await.code(), "invalid_credentials");
+    let r = e.org(&lead, "GET", "members", Value::Null).await;
+    let state = |i: usize| (r.body["members"][i]["email"].clone(), r.body["members"][i]["account_disabled"].clone());
+    assert_eq!([state(0), state(1)], [(json!("anna@ppc.at"), json!(true)), (json!("lead@ppc.at"), json!(false))]);
+
+    // Enable: signing in works again, the old session stays ended.
+    assert!(admin::set_disabled(&mut e.o, "anna@ppc.at", false).await.unwrap().changed);
+    assert_eq!(call(e.addr, "GET", "/api/v1/me", &anna, None).await.status, 401);
+    e.login("anna").await;
+
+    // The last owner may be disabled in an emergency, but this is reported.
+    let r = admin::set_disabled(&mut e.o, "lead@ppc.at", true).await.unwrap();
+    assert_eq!(r.ownerless, ["PPC"]);
+    assert!(admin::set_disabled(&mut e.o, "nobody@ppc.at", true).await.is_err());
+    assert!(matches!(admin::verify_audit(&mut e.o, None).await.unwrap(), Verdict::Ok { .. }));
+}
