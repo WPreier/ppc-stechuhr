@@ -112,9 +112,9 @@ Implementation state: [STATUS.md](STATUS.md).
 ### Phase 5 — integrations and expansion (0.5.x) · 4 weeks
 - Webhooks (signed, pattern M-Con webhook v2), API tokens with scopes
 - MCP server (tools: query times, start/stop timer, reports) with user rights
-- Import from Clockify (CSV/API export), export for payroll (BMD, CSV)
-- OIDC sign-in (optional), tenant self-registration with ALTCHA (optional)
-- Invoices/expenses (optional, as needed)
+- Export for payroll (BMD, CSV)
+- Calendar sync: show appointments from Outlook and Google next to the times
+- Tenant self-registration with ALTCHA (optional)
 
 ### Phase 6 — hardening and 1.0 (0.9.x → 1.0.0) · 3–4 weeks
 - External penetration test, fixes, remediation document (pattern: SECURITY_REMEDIATION_x.y.z.md)
@@ -140,7 +140,29 @@ still open in phases 2 to 5, in this order (6 to 10 build on each other):
 | 9 | Working-time record per person | F-BE-06 | 3 |
 | 10 | Submit, approve, lock | F-TM-03, F-TM-04 | 3 |
 
-The kiosk terminal was declined and is not planned. The remaining functions of the comparison are undecided.
+After that, also approved, in the phase given:
+
+| Function | Requirement | Phase |
+|----------|-------------|-------|
+| Hourly rates, billable entries | F-PR-03 | 2 |
+| Budget per project with warnings | F-PR-04 | 2 |
+| Overview for managers (who is present, hours of the week) | F-BE-05 | 2 |
+| Calendar view | F-ZE-04 | 2 |
+| Favourites, copy the previous week, project templates, split and bulk-edit entries | F-ZE-09, F-ZE-14, F-PR-05 | 2 |
+| Share reports by link, send them by e-mail | F-BE-03, F-BE-04 | 2 |
+| Projects only for certain people | F-PR-02 | 3 |
+| Custom fields | F-PR-06 | 3 |
+| Apps for Android and iOS | F-ZE-12, [MOBILE.md](MOBILE.md) | 4 |
+| Export for payroll | F-BE-07 | 5 |
+| MCP server | F-IF-04 | 5 |
+| API tokens, webhooks | F-IF-02, F-IF-03 | 5 |
+| Calendar sync with Outlook and Google | F-IF-07 | 5 |
+
+Declined and not planned: kiosk terminal, invoices, expenses, scheduling, import from Clockify,
+single sign-on (OIDC), desktop program or browser extension with idle detection and Pomodoro,
+activity monitoring, GPS tracking, photo when stamping, automatic recording of programs used,
+ready-made connections to third-party services such as Jira, QuickBooks, Xero or Zapier.
+The location stamp when clocking in/out stays.
 
 ## 5. Way of working
 

@@ -27,7 +27,6 @@ vulnerabilities: [SECURITY.md](../SECURITY.md).
 | Recovery codes | loss of MFA | 10 one-time codes, stored hashed |
 | **Device keys** | mobile apps | ECDSA P-256 in the Android Keystore (StrongBox) / iOS Secure Enclave, registration only after sign-in + confirmation |
 | **API tokens** | integrations, MCP | random 256 bits, only the hash (SHA-256) stored, scopes, expiry, prefix `ppt_` for secret scanning |
-| OIDC (optional) | company SSO | authorization code + PKCE, configured issuers only |
 
 **Mandatory MFA** for the roles owner, admin, manager, accounting.
 
