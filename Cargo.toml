@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/server", "crates/ppc-timed", "crates/ppc-time-ctl"]
 
 [workspace.package]
-version = "0.2.12"
+version = "0.2.13"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"

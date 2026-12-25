@@ -50,6 +50,21 @@ async fn lock_entries(tx: &Transaction<'_>, org: Uuid, user: Uuid) -> Result<(),
     Ok(())
 }
 
+/// Trims and checks the reason for a change. It is always recorded in the audit chain.
+fn check_reason(reason: Option<String>, required: bool) -> Result<Option<String>, ApiError> {
+    let reason = reason.map(|r| r.trim().to_owned());
+    let ok = match &reason {
+        Some(r) => REASON_LEN.contains(&r.chars().count()),
+        None => !required,
+    };
+    if !ok {
+        return Err(ApiError::unprocessable("reason_required", "error.reason_required")
+            .arg("min", REASON_LEN.start())
+            .arg("max", REASON_LEN.end()));
+    }
+    Ok(reason)
+}
+
 fn check_description(d: &str) -> Result<(), ApiError> {
     if d.chars().count() > MAX_DESCRIPTION {
         return Err(ApiError::unprocessable("invalid_value", "error.description_too_long").arg("max", MAX_DESCRIPTION));
@@ -287,6 +302,11 @@ pub(super) async fn list(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EntryReq {
+    /// Whose time it is; the person asking if not named.
+    #[serde(default)]
+    user_id: Option<Uuid>,
+    #[serde(default)]
+    reason: Option<String>,
     start_at: String,
     end_at: String,
     #[serde(default)]
@@ -301,15 +321,28 @@ struct EntryReq {
     tag_ids: Vec<Uuid>,
 }
 
-/// Adds the person's own time later.
+/// Adds time later. For another member this needs `CorrectTeam` and a reason; disabled members are
+/// allowed so that the last hours of someone who has left can still be entered.
 pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
-    let EntryReq { start_at, end_at, project_id, task_id, description, billable, tag_ids } = ctx.json()?;
+    let EntryReq { user_id, reason, start_at, end_at, project_id, task_id, description, billable, tag_ids } =
+        ctx.json()?;
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
+    let owner = user_id.unwrap_or(s.user_id);
+    let foreign = owner != s.user_id;
+    if foreign && !m.role.allows(Permission::CorrectTeam) {
+        return Err(ApiError::forbidden());
+    }
+    let reason = check_reason(reason, foreign)?;
+    if foreign {
+        tx.query_opt("SELECT 1 FROM membership WHERE organization_id = $1 AND user_id = $2", &[&m.org, &owner])
+            .await?
+            .ok_or_else(|| ApiError::unprocessable("invalid_reference", "error.invalid_reference"))?;
+    }
     let req = TimerStartReq { project_id, task_id, description, billable, tag_ids };
     let billable = req.check(tx, m.org).await?;
     let id = Uuid::now_v7();
-    lock_entries(tx, m.org, s.user_id).await?;
-    check_times(tx, m.org, s.user_id, id, &start_at, Some(&end_at)).await?;
+    lock_entries(tx, m.org, owner).await?;
+    check_times(tx, m.org, owner, id, &start_at, Some(&end_at)).await?;
     tx.execute(
         "INSERT INTO time_entry (organization_id, id, user_id, project_id, task_id, description, start_at, end_at,
                                  time_zone, billable, source)
@@ -318,7 +351,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
         &[
             &m.org,
             &id,
-            &s.user_id,
+            &owner,
             &req.project_id,
             &req.task_id,
             &req.description,
@@ -340,6 +373,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
         id,
         json!({
             "start_at": entry["start_at"], "end_at": entry["end_at"], "project_id": entry["project_id"],
+            "user_id": owner, "reason": reason,
         }),
     )
     .await?;
@@ -377,16 +411,7 @@ async fn editable(
     if foreign && !member.role.allows(Permission::CorrectTeam) {
         return Err(ApiError::forbidden());
     }
-    let reason = reason.map(|r| r.trim().to_owned());
-    let reason_ok = match &reason {
-        Some(r) => REASON_LEN.contains(&r.chars().count()),
-        None => !foreign && !reason_required,
-    };
-    if !reason_ok {
-        return Err(ApiError::unprocessable("reason_required", "error.reason_required")
-            .arg("min", REASON_LEN.start())
-            .arg("max", REASON_LEN.end()));
-    }
+    let reason = check_reason(reason, foreign || reason_required)?;
     lock_entries(tx, org, owner).await?;
     let row = tx
         .query_one(
