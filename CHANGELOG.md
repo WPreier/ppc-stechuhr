@@ -12,6 +12,13 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-25
+
+### Changed
+
+- The GitHub repository is now called `ppc-time`; links, clone address and `deploy/rename-from-stechuhr` follow.
+- On kmbhelp the web interface uses port 8006 instead of 8004. The documentation states that SeDat also needs the route `/api/` to 8720.
+
 ## [0.2.5] - 2026-12-25
 
 ### Changed

@@ -7,7 +7,7 @@
  * stored. scripts/bump-version.sh sets VERSION, web/web.test.mjs checks FILES.
  */
 
-const VERSION = "0.2.5";
+const VERSION = "0.2.6";
 const SHELL = `ppc-time-shell-${VERSION}`;
 const TEXTS = "ppc-time-texts";
 const FILES = [

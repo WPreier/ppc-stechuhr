@@ -5,12 +5,12 @@ resolver = "3"
 members = ["crates/server", "crates/ppc-timed", "crates/ppc-time-ctl"]
 
 [workspace.package]
-version = "0.2.5"
+version = "0.2.6"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
 authors = ["Ing. Wolfgang Preier <preier@ppc.at>"]
-repository = "https://github.com/WPreier/ppc-stechuhr"
+repository = "https://github.com/WPreier/ppc-time"
 
 [workspace.dependencies]
 ppc-time-server = { path = "crates/server" }

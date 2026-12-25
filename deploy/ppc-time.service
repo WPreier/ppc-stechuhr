@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [Unit]
 Description=PPC-Time
-Documentation=https://github.com/WPreier/ppc-stechuhr
+Documentation=https://github.com/WPreier/ppc-time
 After=network-online.target postgresql.service
 Wants=network-online.target
 Requires=postgresql.service

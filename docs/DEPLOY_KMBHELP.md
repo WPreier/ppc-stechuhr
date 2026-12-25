@@ -25,7 +25,7 @@ host configuration in Git.
 | API (behind SeDat) | `127.0.0.1:8720` |
 | Admin/metrics | `127.0.0.1:8721` |
 | Public name | `time.ppc.at` (A record to `185.44.54.99`) |
-| Web interface | new Seda site `127.0.0.1:8004` (8003 is already a Seda site) |
+| Web interface | new Seda site `127.0.0.1:8006` (SeDat already forwards `time.ppc.at` there, set up on 2026-12-25) |
 | Database | PostgreSQL local, Unix socket `/run/postgresql` only, DB `ppc_time` |
 | System user | `ppc-time` (no shell, no login) |
 
@@ -37,12 +37,12 @@ nothing about SeDat or the existing Seda sites.
 ### A1. Check ports and existing software
 
 ```bash
-ss -lntp | grep -E ':(8004|8720|8721)\b' || echo "ports free"
+ss -lntp | grep -E ':(8006|8720|8721)\b' || echo "ports free"
 systemctl is-active postgresql 2>/dev/null || echo "PostgreSQL not installed"
 df -h / /var
 ```
 
-If 8004, 8720 or 8721 is in use, please report it; other ports will then be chosen.
+If 8006, 8720 or 8721 is in use, please report it; other ports will then be chosen.
 
 ### A2. Install PostgreSQL
 
@@ -73,7 +73,7 @@ useradd --system --home-dir /var/lib/ppc-time --no-create-home \
 install -d -m 0750 -o root     -g ppc-time /etc/ppc-time
 install -d -m 0700 -o ppc-time -g ppc-time /var/lib/ppc-time
 install -d -m 0700 -o ppc-time -g ppc-time /var/backups/ppc-time
-git clone https://github.com/WPreier/ppc-stechuhr /opt/ppc-time
+git clone https://github.com/WPreier/ppc-time /opt/ppc-time
 ```
 
 ### A4. Database, roles and peer mapping
@@ -144,7 +144,7 @@ to `185.44.54.99`. SeDat obtains the certificate as for the other domains.
 installed and is used by other services over TCP; `listen_addresses` stays unchanged
 (`10-nur-socket.conf` removed), the application roles are rejected for TCP by `pg_hba.conf`. Peer tests from A4
 passed (owner only for root, app only for `ppc-time`, swapped roles rejected).
-Port 8003 is used by Seda, the web interface gets 8004. Host name then `zeit.ppc.at`,
+Port 8003 is used by Seda, the web interface was to get 8004 (since 2026-12-25: 8006). Host name then `zeit.ppc.at`,
 since 2026-12-25 `time.ppc.at`.
 Deployment access: way B1 (Remote Control with Wolfgang's SSH access).
 
@@ -265,7 +265,8 @@ and reload): see [INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge).
 
 - Enable WAL archiving for point-in-time recovery (affects the whole cluster, separate maintenance step).
 - Define the backup timer (`ppc-time-backup.timer`) and the off-site target.
-- Create the Seda site `8004` for the web interface (check `ss -lntp | grep 8004` first).
+- Create the Seda site `8006` for the web interface (check `ss -lntp | grep 8006` first).
+- Add the SeDat route `/api/` → `127.0.0.1:8720` for `time.ppc.at` if only 8006 is set up ([INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge)).
 
 ## Part E — one-time conversion from PPC-Stechuhr (up to 0.2.4)
 

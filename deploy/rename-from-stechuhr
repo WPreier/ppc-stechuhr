@@ -83,6 +83,11 @@ psql -X -d ppc_time -U ppc_time_owner -Atc 'select current_user'
 runuser -u ppc-time -- psql -X -d ppc_time -U ppc_time_app -Atc 'select current_user'
 
 say "New installation script and deployment access"
+# The GitHub repository was renamed as well.
+case "$(git -C /opt/ppc-time remote get-url origin)" in
+  https://github.com/WPreier/ppc-stechuhr | https://github.com/WPreier/ppc-stechuhr.git)
+    git -C /opt/ppc-time remote set-url origin https://github.com/WPreier/ppc-time ;;
+esac
 git -C /opt/ppc-time fetch --quiet origin main
 git -C /opt/ppc-time show origin/main:deploy/ppc-time-install > "$SAVE/ppc-time-install"
 install -m 0755 "$SAVE/ppc-time-install" /usr/local/sbin/ppc-time-install
