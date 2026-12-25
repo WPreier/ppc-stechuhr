@@ -18,6 +18,7 @@ BACKUPS=/var/backups/ppc-time-install   # owned by root only
 CONFIG=$ETC/ppc-time.toml
 SECRETS=$ETC/secrets.toml
 ADMIN=http://127.0.0.1:8721
+WEB=/var/www/ppc-time   # served by Seda, created by deploy/setup-web
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -103,4 +104,11 @@ if ! systemctl restart ppc-time \
 fi
 echo
 curl -fsS -m 5 "$ADMIN/version"
+
+if [ -d "$WEB" ]; then
+  say "Web interface"
+  rsync -rp --delete --chmod=D755,F644 --exclude='*.test.mjs' web/ "$WEB/"
+  systemctl reload seda || die "PPC-Time $VERSION is running, but Seda did not load the new web interface"
+  echo "$WEB updated"
+fi
 printf '\nOK: PPC-Time %s is running\n' "$VERSION"

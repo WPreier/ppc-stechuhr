@@ -287,8 +287,6 @@ and reload): see [INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge).
 
 - Enable WAL archiving for point-in-time recovery (affects the whole cluster, separate maintenance step).
 - Define the backup timer (`ppc-time-backup.timer`) and the off-site target.
-- Create the Seda site `8006` for the web interface (check `ss -lntp | grep 8006` first).
-- Add the SeDat route `/api/` → `127.0.0.1:8720` for `time.ppc.at` if only 8006 is set up ([INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge)).
 
 ## Part E — one-time conversion from PPC-Stechuhr (up to 0.2.4)
 
@@ -315,3 +313,19 @@ bash /root/rename-from-stechuhr
   (root only). The copy includes `secrets.toml`; delete it once everything works.
 - Do not run the old `stechuhr-install` any more; it does not know the new names.
 - Browser sessions have to sign in again. Authenticator apps keep working and still show the old name.
+
+## Part F — web interface (once)
+
+SeDat forwards `time.ppc.at` to `127.0.0.1:8006` and `/api/` to `127.0.0.1:8720` (set up on 2026-12-25).
+[`setup-web`](../deploy/setup-web) adds the Seda site on 8006, as root after part C or E:
+
+```bash
+python3 /opt/ppc-time/deploy/setup-web           # only checks
+python3 /opt/ppc-time/deploy/setup-web --apply
+```
+
+- It copies `web/` to `/var/www/ppc-time`, checks the extended configuration with `seda --validate`, saves the
+  previous `/etc/seda/seda.toml` under `/root/seda-ppc-time-*` and restarts Seda. All Seda sites are away for
+  a few seconds. If a site does not come back, it restores the previous configuration.
+- From then on `ppc-time-install` updates the files and reloads Seda. An older copy of the script does not
+  do that yet: replace it with the block in part B.
