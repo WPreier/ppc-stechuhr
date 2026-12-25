@@ -6,6 +6,7 @@
 import { addDays, dayKey, dayStart, duration, fromInput, weekStart } from "../time.js";
 import { parseHours, plan, total } from "../timesheet.js";
 import { dialog, field, formDialog, h, iconButton, toast } from "../ui.js";
+import { lockNote, lockedMonths } from "./approval.js";
 import { dot } from "./catalog.js";
 import { entryDialog, reasonDialog, voidDialog } from "./entry-dialogs.js";
 import { Catalog, entryFields } from "./entry-fields.js";
@@ -24,6 +25,7 @@ export async function timesheetView(app, signal) {
   const added = new Map(); // rows chosen by the person; they stay while the page is open
   let week = weekStart(today());
   let entries = []; // of the week and the day before and after it, without voided ones
+  let locked = new Set(); // months that are submitted or approved
   let taskNames = new Map();
   let shownDay; // the day on which the table was drawn
   let refresh = () => {}; // shows the current entries in the existing table
@@ -47,11 +49,12 @@ export async function timesheetView(app, signal) {
   async function load() {
     const shown = week;
     await queue;
-    const list = await read();
+    const [list, months] = await Promise.all([read(), lockedMonths(app, week, addDays(week, 6), app.me.id)]);
     const projects = new Set([...list, ...added.values()].filter((x) => x.task_id).map((x) => x.project_id));
     const tasks = await Promise.all([...projects].map((p) => catalog.tasks(p)));
     if (signal.aborted || shown !== week) return;
     entries = list;
+    locked = months;
     taskNames = new Map(tasks.flat().map((x) => [x.id, x]));
     draw();
   }
@@ -156,6 +159,7 @@ export async function timesheetView(app, signal) {
         iconButton("right", t("ui.week.next"), () => move(7)),
         week !== weekStart(shownDay) && h("button.quiet", { type: "button", onclick: () => move(0) }, t("ui.week.current")),
       ),
+      locked.size ? lockNote(app, locked) : "",
       h(
         "div.card.timesheet",
         {},
@@ -192,9 +196,10 @@ export async function timesheetView(app, signal) {
       const typing = input.value !== shown;
       shown = list.length ? duration(total(list, now)) : "";
       if (!typing) reset();
-      details.hidden = list.length === 0;
+      const closed = locked.has(day.slice(0, 7));
+      details.hidden = list.length === 0 || closed;
       // The server accepts no times in the future; a running timer is ended on the time tracking page.
-      input.disabled = day > shownDay || list.some((e) => !e.end_at) || (archived && !list.length);
+      input.disabled = closed || day > shownDay || list.some((e) => !e.end_at) || (archived && !list.length);
     }
 
     function change() {

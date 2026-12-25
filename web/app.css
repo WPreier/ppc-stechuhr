@@ -1007,6 +1007,16 @@ dialog .tag-list {
   list-style: none;
 }
 
+.status-approved {
+  color: var(--work);
+}
+
+.status-submitted,
+.status-rejected,
+.status-reopened {
+  color: var(--pause);
+}
+
 .warning-day {
   font-weight: 600;
 }

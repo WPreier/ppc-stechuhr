@@ -14,7 +14,7 @@ organization 1─* tag *─* time_entry
 project 1─* project_member *─1 user
 user 1─* time_entry *─1 project/task
 user 1─* clock_event                 (in/out/break, raw data)
-user 1─* timesheet 1─* approval
+user 1─* timesheet
 user 1─* absence
 user 1─* leave_entitlement
 user 1─* leave_booking
@@ -37,9 +37,9 @@ global: session, webauthn_credential, totp_secret, audit_log, mail_outbox, passw
 | `membership` | user_id, organization_id, role, cost_rate, hourly_rate, pin_hash, nfc_tag_hash | role per organisation |
 | `invitation` | email, role, token_sha256, invited_by, expires_at, accepted_at, accepted_user_id, revoked_at | only the hash of the token; at most one open invitation per e-mail and tenant (since 0.2.3) |
 | `project` | client_id, name, color, billable, visibility, budget_hours, budget_amount, archived_at | |
-| `time_entry` | user_id, project_id, task_id, description, start_at, end_at, tz, billable, rate_snapshot, source (`web`/`app`/`kiosk`/`api`/`mcp`/`import`), voided_at, void_reason, locked | end `NULL` = running timer (max. 1 per user) |
+| `time_entry` | user_id, project_id, task_id, description, start_at, end_at, tz, billable, rate_snapshot, source (`web`/`app`/`kiosk`/`api`/`mcp`/`import`), voided_at, void_reason | end `NULL` = running timer (max. 1 per user) |
 | `clock_event` | user_id, type, server_time, client_time, device_id, location (optional: lat, lon, accuracy_m; only if the tenant allows it), sig | immutable; working time is calculated from it |
-| `timesheet` | user_id, period_start, period_end, status (`open`/`submitted`/`approved`/`rejected`) | approved → entries locked |
+| `timesheet` | user_id, month, status (`submitted`/`approved`/`rejected`/`withdrawn`/`reopened`), submitted_by, submitted_at, decided_by, decided_at, decision_reason | since schema 0010; one row per submission, at most one per month is `submitted` or `approved` and locks it; a month without a row is open |
 | `absence` | user_id, kind (`vacation`/`sick`/`time_in_lieu`/`special`), status (`requested`/`approved`/`rejected`/`cancelled`), from_day, to_day, half_day, note, created_by, decided_by, decided_at, decision_reason | since schema 0008; never deleted; a constraint keeps notes off sick leave |
 | `leave_entitlement` | user_id, valid_from, half_days, removed_at | since schema 0008; leave per year, repeated on every anniversary until the next one; replaced ones are kept |
 | `leave_booking` | user_id, day, half_days, reason, created_by | since schema 0008; immutable, corrected by a counter-booking |

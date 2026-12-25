@@ -5,6 +5,7 @@
 
 import { addDays, dayKey, dayStart, duration, fromInput, presence, sum, weekStart } from "../time.js";
 import { busy, check, h, iconButton, select, toast } from "../ui.js";
+import { lockNote, lockedMonths } from "./approval.js";
 import { dot } from "./catalog.js";
 import { entryDialog, voidDialog } from "./entry-dialogs.js";
 import { Catalog, entryFields } from "./entry-fields.js";
@@ -286,20 +287,26 @@ export async function timeView(app, signal) {
       to: new Date(dayStart(addDays(week, 7), zone)).toISOString(),
       user_id: person === app.me.id ? undefined : person,
     };
-    const [{ entries }, { events }, { warnings }] = await Promise.all([
+    const [{ entries }, { events }, { warnings }, locked] = await Promise.all([
       api.get(app.path("/time-entries"), { ...query, include_voided: includeVoided || undefined }),
       api.get(app.path("/clock/events"), query),
       api.get(app.path("/warnings"), { from: week, to: addDays(week, 6), user_id: person }),
+      lockedMonths(app, week, addDays(week, 6), person),
     ]);
     const projects = new Set(entries.filter((e) => e.task_id).map((e) => e.project_id));
     const lists = await Promise.all([...projects].map((p) => catalog.tasks(p)));
     if (signal.aborted || shown !== `${week}/${person}/${includeVoided}`) return;
-    drawWeek(entries, events, warnings, new Map(lists.flat().map((x) => [x.id, x.name])));
+    drawWeek(entries, events, warnings, locked, new Map(lists.flat().map((x) => [x.id, x.name])));
   }
 
-  function drawWeek(entries, events, warnings, tasks) {
+  function drawWeek(entries, events, warnings, locked, tasks) {
     const own = person === app.me.id;
     const editable = own || app.can("correctTeam");
+    /** Entries past midnight at the end of a month belong to both months. */
+    const changeable = (e) => {
+      const end = e.end_at ? Date.parse(e.end_at) - 1 : api.now();
+      return editable && !e.voided_at && ![e.start_at, end].some((at) => locked.has(dayKey(at, zone).slice(0, 7)));
+    };
     const from = dayStart(week, zone);
     const to = dayStart(addDays(week, 7), zone);
     const at = api.now();
@@ -365,8 +372,8 @@ export async function timeView(app, signal) {
             e.end_at &&
             !e.voided_at &&
             iconButton("play", `${t("ui.entries.resume")}: ${label}`, (ev) => busy(ev.currentTarget, () => resume(e)).catch(fail)),
-          editable && !e.voided_at && iconButton("edit", `${t("ui.common.edit")}: ${label}`, () => editEntry(e, entries)),
-          editable && !e.voided_at && iconButton("void", `${t("ui.entries.void")}: ${label}`, () => voidEntry(e)),
+          changeable(e) && iconButton("edit", `${t("ui.common.edit")}: ${label}`, () => editEntry(e, entries)),
+          changeable(e) && iconButton("void", `${t("ui.entries.void")}: ${label}`, () => voidEntry(e)),
         ),
       );
     }
@@ -406,6 +413,7 @@ export async function timeView(app, signal) {
           live(h("strong"), (now) => total(entries, now), open(entries)),
         ),
       ),
+      locked.size ? lockNote(app, locked) : "",
       warnings.length ? warningNote(app, warnings) : "",
       ...days,
       days.every((d) => d === "") ? h("p.empty.card", {}, t("ui.entries.empty")) : "",

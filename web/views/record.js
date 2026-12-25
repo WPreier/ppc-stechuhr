@@ -15,8 +15,8 @@ export async function recordView(app, signal) {
   const fail = (e) => signal.aborted || toast(e.message, { error: true });
   const hours = (seconds) => duration(seconds * 1000, true);
 
-  let person = app.me.id;
-  let month = today;
+  let { person, month } = app.recordOf ?? { person: app.me.id, month: today };
+  app.recordOf = null;
   const box = h("div.stack", { "aria-live": "polite" });
   let latest = 0; // only the last request is drawn
 
@@ -79,7 +79,7 @@ export async function recordView(app, signal) {
     return line;
   }
 
-  function draw({ from, days, seconds, running, source, today: now }) {
+  function draw({ from, days, seconds, running, source, approval, today: now }) {
     const [first, last] = period("month", from);
     const move = (day) => {
       month = day;
@@ -99,6 +99,7 @@ export async function recordView(app, signal) {
           h("strong", {}, title),
           last < now && iconButton("right", t("ui.account.next_month"), () => move(addDays(last, 1))),
         ),
+        approval && h("p.hint", {}, `${t("ui.approval.status.approved")}: ${approval.by}, ${app.day(approval.day, { dateStyle: "medium" })}`),
         running && h("p.hint", {}, t("ui.record.running")),
         lines.length === 0
           ? h("p.empty", {}, t("ui.entries.empty"))

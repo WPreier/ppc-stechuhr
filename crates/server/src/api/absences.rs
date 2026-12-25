@@ -139,8 +139,8 @@ async fn one(tx: &Transaction<'_>, org: Uuid, user: Uuid, id: Uuid) -> Result<Va
     absence_json(&row, &load(tx, org, Some(user)).await?, &holidays)
 }
 
-/// May this member decide on absences of `user`?
-fn decides(m: &Member, s: &Session, user: Uuid) -> bool {
+/// May this member decide on absences and submitted months of `user`?
+pub(super) fn decides(m: &Member, s: &Session, user: Uuid) -> bool {
     m.role.allows(if user == s.user_id { Permission::ManageMembers } else { Permission::CorrectTeam })
 }
 
@@ -195,6 +195,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
     let new = Absence { kind, from, to, half: req.half_day, approved };
 
     lock(tx, m.org, user).await?;
+    timesheets::check_days(tx, m.org, user, from, to).await?;
     let existing = load(tx, m.org, Some(user)).await?.remove(&user).unwrap_or_default().absences;
     let same_day = existing.iter().filter(|a| a.half && a.covers(from)).count();
     if !existing.iter().all(|a| new.fits(a)) || (new.half && same_day > 1) {
@@ -256,7 +257,13 @@ pub(super) async fn decide(
 ) -> ApiResult {
     let req: DecisionReq = ctx.json()?;
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
-    let find = "SELECT user_id, status FROM absence WHERE organization_id = $1 AND id = $2 FOR UPDATE";
+    let find = concat!(
+        "SELECT user_id, status, ",
+        day_no!("from_day"),
+        ", ",
+        day_no!("to_day"),
+        " FROM absence WHERE organization_id = $1 AND id = $2 FOR UPDATE"
+    );
     let row = tx.query_opt(find, &[&m.org, &id]).await?.ok_or_else(ApiError::not_found)?;
     let (user, before): (Uuid, String) = (row.get(0), row.get(1));
     let own = user == s.user_id;
@@ -271,6 +278,7 @@ pub(super) async fn decide(
     if !open {
         return Err(ApiError::conflict("absence_closed", "error.absence_closed"));
     }
+    timesheets::check_days(tx, m.org, user, row.get(2), row.get(3)).await?;
     let reason = check_reason(req.reason, !own && decision != Decision::Approve)?;
     let (status, action) = match decision {
         Decision::Approve => ("approved", "absence.approve"),

@@ -46,7 +46,7 @@ How the record is made:
 - Every gap between two pieces of work is a break, unless it reaches the daily rest period set for the organisation or, past midnight, 3 hours. Gaps of less than a minute are not listed but do not count as work either.
 - The weekend rest is taken to begin on Saturday at 13:00 (§ 3 (2) ARG). Work after that, on Sundays and on statutory public holidays is listed even if an exception allows it. Work during a different weekly rest period or during substitute rest is not recognised.
 - The period ends today at the latest. Public holidays and approved absences are named, sick leave as well.
-- None of the sources above demands a signature; the lines are there because a signed record is easier to rely on. A record is calculated anew each time: after a later change it has to be printed and signed again. Locking periods follows with F-TM-04.
+- None of the sources above demands a signature; the lines are there because a signed record is easier to rely on. A record is calculated anew each time: after a later change it has to be printed and signed again. Once a month is approved (since 0.2.20), its time entries, absences and stamps can no longer change unless it is opened again with a reason; the record names who approved it and when. Changed holidays or another basis of the time accounts still have an effect.
 - Records have to be kept for at least one year, with averaging counted from the end of the averaging period (USP).
 
 ### Rule checks (since 0.2.18)

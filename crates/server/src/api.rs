@@ -63,6 +63,7 @@ mod records;
 mod reports;
 mod reset;
 mod settings;
+mod timesheets;
 mod warnings;
 
 use catalog::Kind as Catalog;
@@ -244,6 +245,8 @@ enum Route {
     Warnings(Uuid),
     WarningsPerson(Uuid, Uuid),
     Record(Uuid, Uuid),
+    Timesheets(Uuid),
+    TimesheetDecide(Uuid, Uuid, timesheets::Decision),
 }
 
 impl Route {
@@ -307,6 +310,11 @@ impl Route {
                     ["warnings"] => Self::Warnings(org),
                     ["warnings", u] => Self::WarningsPerson(org, id(u)?),
                     ["work-records", u] => Self::Record(org, id(u)?),
+                    ["timesheets"] => Self::Timesheets(org),
+                    ["timesheets", i, "approve"] => Self::TimesheetDecide(org, id(i)?, timesheets::Decision::Approve),
+                    ["timesheets", i, "reject"] => Self::TimesheetDecide(org, id(i)?, timesheets::Decision::Reject),
+                    ["timesheets", i, "withdraw"] => Self::TimesheetDecide(org, id(i)?, timesheets::Decision::Withdraw),
+                    ["timesheets", i, "reopen"] => Self::TimesheetDecide(org, id(i)?, timesheets::Decision::Reopen),
                     _ => return None,
                 }
             }
@@ -340,7 +348,8 @@ impl Route {
             | Self::Tags(_)
             | Self::Invitations(_)
             | Self::Holidays(_)
-            | Self::Absences(_) => BOTH,
+            | Self::Absences(_)
+            | Self::Timesheets(_) => BOTH,
             Self::TimeEntry(..)
             | Self::Project(..)
             | Self::Task(..)
@@ -608,6 +617,9 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::Warnings(org) => warnings::list(ctx, &tx, &session, org).await,
         Route::WarningsPerson(org, user) => warnings::person(ctx, &tx, &session, org, user).await,
         Route::Record(org, user) => records::get(ctx, &tx, &session, org, user).await,
+        Route::Timesheets(org) if get => timesheets::list(ctx, &tx, &session, org).await,
+        Route::Timesheets(org) => timesheets::submit(ctx, &tx, &session, org).await,
+        Route::TimesheetDecide(org, id, decision) => timesheets::decide(ctx, &tx, &session, org, id, decision).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;
