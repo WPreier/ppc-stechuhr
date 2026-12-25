@@ -164,3 +164,10 @@ export function formDialog(t, { title, label, danger }, submit, ...children) {
     ),
   );
 }
+
+/** Offers a file for saving. */
+export function save(blob, name) {
+  const url = URL.createObjectURL(blob);
+  h("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

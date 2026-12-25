@@ -50,6 +50,28 @@ const ENTRIES_SQL: &str = pieces!(
       WHERE e.organization_id = $1 AND ($2::uuid IS NULL OR e.user_id = $2) AND e.voided_at IS NULL)"
 );
 
+/// Recorded work per person from the day `since` on, without empty pieces, in ascending order.
+pub(super) async fn work(
+    tx: &Transaction<'_>,
+    org: Uuid,
+    source: &str,
+    user: Option<Uuid>,
+    since: Day,
+) -> Result<HashMap<Uuid, Vec<Work>>, ApiError> {
+    let mut out: HashMap<Uuid, Vec<Work>> = HashMap::new();
+    let rows = tx.query(if source == "clock" { CLOCK_SQL } else { ENTRIES_SQL }, &[&org, &user, &since]).await?;
+    for r in &rows {
+        let from: i64 = r.get(3);
+        let open: bool = r.get(5);
+        let to = (!open).then(|| r.get(4));
+        // What ends at midnight leaves an empty piece on the next day.
+        if to != Some(from) {
+            out.entry(r.get(0)).or_default().push(Work { day: r.get(1), midnight: r.get(2), from, to });
+        }
+    }
+    Ok(out)
+}
+
 struct Checked {
     id: Uuid,
     name: String,
@@ -79,17 +101,7 @@ async fn load(
             &[&org, &user, &LIST_LIMIT],
         )
         .await?;
-    let mut work: HashMap<Uuid, Vec<Work>> = HashMap::new();
-    let rows = tx.query(if source == "clock" { CLOCK_SQL } else { ENTRIES_SQL }, &[&org, &user, &since]).await?;
-    for r in &rows {
-        let from: i64 = r.get(3);
-        let open: bool = r.get(5);
-        let to = (!open).then(|| r.get(4));
-        // What ends at midnight leaves an empty piece on the next day.
-        if to != Some(from) {
-            work.entry(r.get(0)).or_default().push(Work { day: r.get(1), midnight: r.get(2), from, to });
-        }
-    }
+    let mut work = work(tx, org, source, user, since).await?;
     let mut people = absences::load(tx, org, user).await?;
     let nothing = Holidays::new();
     Ok(members

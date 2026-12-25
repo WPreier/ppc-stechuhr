@@ -9,7 +9,7 @@
 use super::*;
 use crate::http;
 use crate::i18n::Lang;
-use crate::report::{self, Column, Row, Sheet, hms, hours};
+use crate::report::{self, Column, Row, Sheet, Table, hms, hours};
 
 /// Maximum number of lines in a report. Beyond it the request is refused, never cut off silently.
 const MAX_LINES: i64 = 20_000;
@@ -43,10 +43,57 @@ impl View {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Format {
+pub(super) enum Format {
     Json,
     Csv,
     Pdf,
+}
+
+impl Format {
+    /// From the query, by default JSON.
+    pub(super) fn read(ctx: &Ctx<'_>) -> Result<Self, ApiError> {
+        match ctx.query("format").as_deref() {
+            None | Some("json") => Ok(Self::Json),
+            Some("csv") => Ok(Self::Csv),
+            Some("pdf") => Ok(Self::Pdf),
+            Some(_) => Err(invalid()),
+        }
+    }
+
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Json => "json",
+            Self::Csv => "csv",
+            Self::Pdf => "pdf",
+        }
+    }
+
+    /// Answer with a file to save; `name` without the ending.
+    pub(super) fn file(self, name: &str, bytes: Vec<u8>, lang: Lang) -> Resp {
+        let mime = match self {
+            Self::Json => "application/json",
+            Self::Csv => "text/csv; charset=utf-8",
+            Self::Pdf => "application/pdf",
+        };
+        let mut r = http::build(StatusCode::OK, mime, Bytes::from(bytes));
+        if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}.{}\"", self.as_str())) {
+            r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+        }
+        r.headers_mut().insert(header::CONTENT_LANGUAGE, HeaderValue::from_static(lang.code()));
+        r.headers_mut().insert(header::VARY, HeaderValue::from_static("accept-language"));
+        r
+    }
+}
+
+/// Language of a file, from the request.
+pub(super) fn language(ctx: &Ctx<'_>) -> Lang {
+    Lang::negotiate(ctx.headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()))
+}
+
+pub(super) async fn print(sheet: Sheet, lang: Lang) -> Result<Vec<u8>, ApiError> {
+    tokio::task::spawn_blocking(move || report::pdf(&sheet, lang))
+        .await
+        .map_err(|e| ApiError::internal("log.what.report", &e))
 }
 
 /// What a report can be grouped by.
@@ -219,12 +266,7 @@ fn dim(ctx: &Ctx<'_>, key: &str) -> Result<Option<Dim>, ApiError> {
 
 pub(super) async fn get(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid, view: View) -> ApiResult {
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
-    let format = match ctx.query("format").as_deref() {
-        None | Some("json") => Format::Json,
-        Some("csv") => Format::Csv,
-        Some("pdf") => Format::Pdf,
-        Some(_) => return Err(invalid()),
-    };
+    let format = Format::read(ctx)?;
     let group = dim(ctx, "group")?.unwrap_or(Dim::Project);
     let then = dim(ctx, "then")?.filter(|d| *d != group);
     let user = if m.role.allows(Permission::ViewTeam) { id(ctx, "user_id")? } else { Some(target_user(ctx, s, &m)?) };
@@ -247,7 +289,7 @@ pub(super) async fn get(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: U
     let running: i64 =
         tx.query_one(&format!("SELECT count(*) {SELECTION} AND e.end_at IS NULL"), &f.params()).await?.get(0);
 
-    let lang = Lang::negotiate(ctx.headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()));
+    let lang = language(ctx);
     let body = match view {
         View::Summary => Body::Summary { group, then, groups: groups(tx, &f, group, then).await? },
         View::Detailed => {
@@ -269,28 +311,17 @@ pub(super) async fn get(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: U
         Format::Csv => report::csv(&body.table(lang), lang),
         Format::Pdf => {
             let sheet = sheet(tx, &f, &body, view, total, running > 0, lang).await?;
-            tokio::task::spawn_blocking(move || report::pdf(&sheet, lang))
-                .await
-                .map_err(|e| ApiError::internal("log.what.report", &e))?
+            print(sheet, lang).await?
         }
     };
-    let (kind, mime) =
-        if format == Format::Csv { ("csv", "text/csv; charset=utf-8") } else { ("pdf", "application/pdf") };
     // Files with personal data leave the system: who took which ones is on record (T08).
     let filter = json!({
-        "view": view.as_str(), "format": kind, "from": f.from, "to": f.to, "entries": total.entries,
+        "view": view.as_str(), "format": format.as_str(), "from": f.from, "to": f.to, "entries": total.entries,
         "user_id": f.user, "client_id": f.client, "project_id": f.project,
     });
     org_audit(tx, &m, s, "report.export", "organization", org, filter).await?;
 
-    let mut r = http::build(StatusCode::OK, mime, Bytes::from(bytes));
-    let name = format!("attachment; filename=\"ppc-time-{}_{}_{}.{kind}\"", view.as_str(), f.from, f.to);
-    if let Ok(v) = HeaderValue::from_str(&name) {
-        r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
-    }
-    r.headers_mut().insert(header::CONTENT_LANGUAGE, HeaderValue::from_static(lang.code()));
-    r.headers_mut().insert(header::VARY, HeaderValue::from_static("accept-language"));
-    Ok(r)
+    Ok(format.file(&format!("ppc-time-{}_{}_{}", view.as_str(), f.from, f.to), bytes, lang))
 }
 
 // ---------------------------------------------------------------- Queries
@@ -454,7 +485,7 @@ async fn entries(tx: &Transaction<'_>, f: &Filter, limit: i64) -> Result<Vec<Ent
 
 // ---------------------------------------------------------------- Output
 
-fn texts(lang: Lang) -> impl Fn(&str) -> String {
+pub(super) fn texts(lang: Lang) -> impl Fn(&str) -> String {
     move |key| i18n::message::<u8>(lang, key, &[])
 }
 
@@ -677,11 +708,11 @@ async fn sheet(
         organization: names.get(0),
         title: format!("{}: {}", t("ui.reports.title"), t(view.title())),
         notes,
-        columns,
-        rows,
-        total: total_row,
+        tables: vec![Table { title: None, columns, rows, total: total_row }],
+        signatures: Vec::new(),
         footer: format!("PPC-Time · {created} · {}: {}", t("ui.reports.time_zone"), f.zone),
         landscape: view == View::Detailed,
+        compact: false,
     })
 }
 

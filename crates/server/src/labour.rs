@@ -20,7 +20,7 @@ const BREAK_AFTER: i64 = 6 * 60;
 /// Shorter interruptions are not part of the break (§ 11 (1) AZG).
 const SHORTEST_BREAK: i64 = 600;
 /// A break in a split shift can be this long (§ 12 (2a) AZG); overnight it is a rest period that is too short.
-const LONG_BREAK: i64 = 3 * HOUR;
+pub(crate) const LONG_BREAK: i64 = 3 * HOUR;
 /// Limit for the average of the reference period (§ 9 (4) AZG), in minutes.
 const AVERAGE: i64 = 48 * 60;
 /// The rest on a public holiday may begin this long after midnight (§ 7 (1) ARG).
@@ -129,7 +129,7 @@ fn hours(h: i16) -> i64 {
     i64::from(h) * 60
 }
 
-fn monday(day: Day) -> Day {
+pub(crate) fn monday(day: Day) -> Day {
     day - Day::try_from(weekday(day)).unwrap_or(0)
 }
 

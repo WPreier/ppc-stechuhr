@@ -964,6 +964,18 @@ dialog .tag-list {
   padding-inline-start: 1.25rem;
 }
 
+.record th[scope="row"] {
+  white-space: nowrap;
+}
+
+.report .spans {
+  white-space: normal;
+}
+
+.report .spans span {
+  white-space: nowrap;
+}
+
 .report .muted > * {
   color: var(--soft);
 }

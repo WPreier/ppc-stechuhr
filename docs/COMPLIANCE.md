@@ -18,8 +18,36 @@ ECJ C‑55/18 (CCOO, 2019): objective, reliable and accessible system.
 | Record start, end, breaks | `clock_event` (immutable) + calculated working time |
 | Objective and reliable | server time, hash chain, voiding instead of deleting, correction with a reason |
 | Accessible to employees | self-service access and export at any time; working-time record as PDF/CSV |
-| Presentation to the labour inspectorate | export per period/person, checksum and audit verification |
+| Presentation to the labour inspectorate | working-time record per person and period; checksum of every file in the audit chain |
 | Flexitime / balance records | working-time models, time accounts |
+
+### Working-time record (since 0.2.19)
+
+Checked on 2026-12-25 against [§ 26 AZG](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10008238&Paragraf=26),
+§ 25 [ARG](https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10008541), the
+[labour inspectorate](https://www.arbeitsinspektion.gv.at/arbeitsschutz/arbeitszeit/arbeitszeit_arbeitsruhe/aushang_aufzeichnung_arbeitszeit.html) and the
+[USP](https://www.usp.gv.at/themen/mitarbeiter-und-gesundheit/urlaub-und-arbeitszeit/weitere-informationen-zu-urlaub-und-arbeitszeit/arbeitszeitaufzeichnungen.html).
+The arithmetic is in `crates/server/src/record.rs`.
+
+| Demanded | Source | In the record |
+|----------|--------|---------------|
+| Hours worked, with start and end | § 26 (1) AZG | per calendar day |
+| Start and end of breaks | §§ 11, 26 (5) AZG | per calendar day |
+| Daily and weekly working time, rest periods | USP | total per day and per whole week from Monday to Sunday; rest periods follow from the times |
+| Place, duration and type of work during weekend, weekly, substitute and public holiday rest | § 25 (1) ARG | table of its own with times, duration, and project, task and description of the time entries; the place is filled in by hand |
+| Substitute rest granted | § 25 (1) ARG | column to be filled in by hand |
+| Beginning and length of an averaging period | § 26 (1) AZG | **not included**; the averaging period agreed has to be recorded elsewhere |
+| Copy for employees once a month on request, free of charge | § 26 (8) AZG | everyone can save their own record at any time |
+
+How the record is made:
+
+- The basis is the one of the time accounts: time entries or stamps, in the time zone of the person. What is still running does not count and is pointed out.
+- Work past midnight is divided between both days, as in the warnings. A time account based on time entries counts it on the day on which it starts, so both can differ for night work.
+- Every gap between two pieces of work is a break, unless it reaches the daily rest period set for the organisation or, past midnight, 3 hours. Gaps of less than a minute are not listed but do not count as work either.
+- The weekend rest is taken to begin on Saturday at 13:00 (§ 3 (2) ARG). Work after that, on Sundays and on statutory public holidays is listed even if an exception allows it. Work during a different weekly rest period or during substitute rest is not recognised.
+- The period ends today at the latest. Public holidays and approved absences are named, sick leave as well.
+- None of the sources above demands a signature; the lines are there because a signed record is easier to rely on. A record is calculated anew each time: after a later change it has to be printed and signed again. Locking periods follows with F-TM-04.
+- Records have to be kept for at least one year, with averaging counted from the end of the averaging period (USP).
 
 ### Rule checks (since 0.2.18)
 

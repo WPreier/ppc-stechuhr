@@ -59,6 +59,7 @@ mod catalog;
 mod entries;
 mod holidays;
 mod members;
+mod records;
 mod reports;
 mod reset;
 mod settings;
@@ -242,6 +243,7 @@ enum Route {
     LeaveBookings(Uuid, Uuid),
     Warnings(Uuid),
     WarningsPerson(Uuid, Uuid),
+    Record(Uuid, Uuid),
 }
 
 impl Route {
@@ -304,6 +306,7 @@ impl Route {
                     ["leave-accounts", u, "bookings"] => Self::LeaveBookings(org, id(u)?),
                     ["warnings"] => Self::Warnings(org),
                     ["warnings", u] => Self::WarningsPerson(org, id(u)?),
+                    ["work-records", u] => Self::Record(org, id(u)?),
                     _ => return None,
                 }
             }
@@ -327,7 +330,8 @@ impl Route {
             | Self::Account(..)
             | Self::LeaveAccounts(_)
             | Self::LeaveAccount(..)
-            | Self::Warnings(_) => GET,
+            | Self::Warnings(_)
+            | Self::Record(..) => GET,
             Self::Clock(_)
             | Self::TimeEntries(_)
             | Self::Projects(_)
@@ -603,6 +607,7 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::LeaveBookings(org, user) => absences::book(ctx, &tx, &session, org, user).await,
         Route::Warnings(org) => warnings::list(ctx, &tx, &session, org).await,
         Route::WarningsPerson(org, user) => warnings::person(ctx, &tx, &session, org, user).await,
+        Route::Record(org, user) => records::get(ctx, &tx, &session, org, user).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;

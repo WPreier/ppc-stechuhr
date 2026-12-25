@@ -19,6 +19,20 @@ pub(super) struct Holiday {
 }
 
 impl Holiday {
+    pub(super) fn statutory(&self) -> bool {
+        self.code.is_some()
+    }
+
+    pub(super) fn half(&self) -> bool {
+        self.half
+    }
+
+    /// Name for print; `t` translates.
+    pub(super) fn name(&self, t: impl Fn(&str) -> String) -> String {
+        let own = self.own.as_ref().map(|o| o.1.clone());
+        own.unwrap_or_else(|| t(&format!("ui.holiday.day.{}", self.code.unwrap_or_default())))
+    }
+
     pub(super) fn json(&self) -> Value {
         json!({
             "day": worktime::iso(self.day),
