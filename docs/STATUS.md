@@ -46,6 +46,7 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 | Hourly rates and amounts | rates for organisation, person, project and task from a day on, cost rates, amounts and surplus in the reports; visible only to those who need them; schema 0011 | unit + E2E + Node; browser flows, the PDF and the upgrade from 0.2.20 checked with a script outside CI |
 | Rules per organisation | working week, rest days, public holidays, days off every year, absences, lapse of leave, time account, limits, lock, record, rights of managers and accounting; everyone sees who is away; schema 0012 | unit + E2E + Node; browser flows and the upgrade from 0.2.21 checked with a script outside CI |
 | Budgets | hours, amount or both per project, once or per month or year; thresholds, emails, rules per organisation; schema 0013 | unit + E2E (emails against a replica of M-Con) + Node; browser flows checked with a script outside CI |
+| Overview | who is present, hours of the week per person and project, what waits for someone; source and visibility per organisation; schema 0014 | unit + E2E + Node; browser flows checked with a script outside CI |
 | Organisation settings | mandatory fields for time entries, location stamps; page for owner and admin; schema 0005 | E2E; browser flows checked with a script outside CI |
 
 ## Open in phase 1

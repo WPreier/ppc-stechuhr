@@ -32,6 +32,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 11, name: "rates", sql: include_str!("../migrations/0011_rates.sql") },
     Migration { version: 12, name: "rules", sql: include_str!("../migrations/0012_rules.sql") },
     Migration { version: 13, name: "budgets", sql: include_str!("../migrations/0013_budgets.sql") },
+    Migration { version: 14, name: "overview", sql: include_str!("../migrations/0014_overview.sql") },
 ];
 
 /// Checksums of migrations 1 to 3 as delivered up to 0.2.4, when the product was called

@@ -67,7 +67,7 @@ pub(super) async fn schedules(
 }
 
 /// Loads the accounts of all members or of one. Days off are known up to today or `until`.
-async fn load(
+pub(super) async fn load(
     tx: &Transaction<'_>,
     org: Uuid,
     settings: &Settings,

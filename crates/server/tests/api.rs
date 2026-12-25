@@ -5,6 +5,7 @@
 //! roles, tenant separation, clocking, timer and audit chain.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![recursion_limit = "256"]
 
 mod common;
 
@@ -1063,7 +1064,7 @@ async fn settings() {
                       "lock_on_submit": true, "record_signatures": true, "record_absence_kinds": true,
                       "manager_rights": ["correct_team", "decide_team", "manage_projects"],
                       "accountant_rights": ["view_amounts"],
-                      "budget_warn_percent": 80, "budget_billable_only": false, "budgets_public": false,
+                      "budget_warn_percent": 80, "budget_billable_only": false, "budgets_public": false, "presence_source": "both", "presence_public": false,
                       "budget_mail": true,
                       "labour_rules": "AT", "max_daily_hours": 12, "max_weekly_hours": 60, "average_weeks": 17,
                       "max_average_hours": 48, "break_after_hours": 6, "min_break_part_minutes": 10,
@@ -2311,7 +2312,15 @@ async fn configurable_rules() {
     let me = call(e.addr, "GET", "/api/v1/me", &lead, None).await;
     assert_eq!(
         me.body["organizations"][0]["rights"],
-        json!(["track_own", "view_team", "view_budgets", "manage_hours", "view_amounts", "manage_rates"])
+        json!([
+            "track_own",
+            "view_team",
+            "view_budgets",
+            "view_presence",
+            "manage_hours",
+            "view_amounts",
+            "manage_rates"
+        ])
     );
     e.create(&lead, &schedules(&anna_id), schedule.clone()).await;
     check!(e.org(&lead, "POST", &schedules(&lead_id), schedule.clone()).await, 403, "forbidden");
@@ -2514,5 +2523,155 @@ async fn budgets() {
 
     let last = e.audit("budget.update").await;
     assert_eq!(last["changes"]["minutes"], json!({ "from": 480, "to": null }));
+    e.audit_ok().await;
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn overview() {
+    let people = [
+        ("boss", Role::Owner),
+        ("lead", Role::Manager),
+        ("anna", Role::Member),
+        ("bert", Role::Member),
+        ("cara", Role::Member),
+        ("rita", Role::Accountant),
+        ("wall", Role::Kiosk),
+    ];
+    let mut e = Team::start(&people).await;
+    let mut auth = Vec::new();
+    for (name, _) in people {
+        auth.push(e.login(name).await);
+    }
+    let [boss, lead, anna, bert, cara, rita, wall] = auth.try_into().ok().unwrap();
+    let r = e.org(&boss, "GET", "members", Value::Null).await;
+    let id = |name: &str| {
+        let list = r.body["members"].as_array().unwrap();
+        list.iter().find(|m| m["name"] == name).unwrap()["user_id"].as_str().unwrap().to_owned()
+    };
+    let (bert_id, cara_id) = (id("bert"), id("cara"));
+    let get = async |who: &Auth, query: &str| {
+        let r = e.org(who, "GET", &format!("overview{query}"), Value::Null).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        r.body
+    };
+    let person = |body: &Value, name: &str| {
+        let list = body["people"].as_array().unwrap();
+        list.iter().find(|p| p["name"] == name).unwrap_or(&Value::Null).clone()
+    };
+    let set = async |value: Value| assert_eq!(e.org(&boss, "PATCH", "settings", value).await.status, 200);
+    let stamp = async |who: &Auth, kind: &str| {
+        assert_eq!(e.org(who, "POST", "clock", json!({ "kind": kind })).await.status, 201, "{kind}");
+    };
+    // Every day is a working day, so that the test does not depend on the date.
+    set(json!({ "work_week": [480, 480, 480, 480, 480, 480, 480], "holidays": [] })).await;
+
+    // --- Who may see it
+    for who in [&anna, &wall] {
+        check!(e.org(who, "GET", "overview", Value::Null).await, 403, "forbidden");
+    }
+    check!(e.org(&lead, "GET", "overview?week=2026-02-30", Value::Null).await, 400, "invalid_input");
+    check!(e.org(&lead, "GET", "overview?week=1999-12-31", Value::Null).await, 422, "invalid_range");
+    let body = get(&rita, "").await;
+    let today = body["today"].as_str().unwrap().to_owned();
+    assert_eq!(body["people"].as_array().unwrap().len(), 6, "without kiosk");
+    let p = person(&body, "anna");
+    assert_eq!((&p["state"], &p["since"], &p["day_off"]), (&json!("out"), &Value::Null, &json!(false)));
+    assert_eq!((&p["target_seconds"], &p["actual_seconds"]), (&Value::Null, &json!(0)));
+
+    // --- Stamps, timer, break, absence
+    let web = e.create(&lead, "projects", json!({ "name": "Web" })).await;
+    stamp(&anna, "in").await;
+    let timer = json!({ "project_id": web, "description": "Layout" });
+    assert_eq!(e.org(&bert, "POST", "timer/start", timer).await.status, 201);
+    let off = json!({ "kind": "sick", "from": today, "to": today });
+    e.create(&cara, "absences", off).await;
+    let body = get(&lead, "").await;
+    let state = |body: &Value| ["anna", "bert", "cara", "lead"].map(|n| person(body, n)["state"].clone());
+    assert_eq!(state(&body), ["working", "working", "away", "out"]);
+    let p = person(&body, "bert");
+    assert_eq!((&p["timer"]["project"], &p["timer"]["description"]), (&json!("Web"), &json!("Layout")));
+    assert_eq!(p["since"], p["timer"]["start_at"]);
+    assert_eq!(person(&body, "cara")["absence"], json!({ "kind": "sick", "half_day": false, "to": today }));
+    stamp(&anna, "break_start").await;
+    stamp(&bert, "in").await;
+    stamp(&bert, "break_start").await;
+    assert_eq!(state(&get(&lead, "").await), ["break", "break", "away", "out"], "a stamped break hides the timer");
+    stamp(&bert, "out").await;
+    assert_eq!(person(&get(&lead, "").await, "bert")["state"], "working", "the timer goes on");
+
+    // --- What counts as present
+    check!(e.org(&boss, "PATCH", "settings", json!({ "presence_source": "gps" })).await, 422, "invalid_value");
+    set(json!({ "presence_source": "clock" })).await;
+    let body = get(&lead, "").await;
+    assert_eq!(state(&body), ["break", "out", "away", "out"]);
+    assert!(person(&body, "bert")["since"].is_string(), "left today");
+    set(json!({ "presence_source": "timer" })).await;
+    assert_eq!(state(&get(&lead, "").await), ["out", "working", "away", "out"]);
+
+    // --- Colleagues learn the state if the tenant says so, but no times and not why someone is away
+    set(json!({ "presence_source": "both", "presence_public": true })).await;
+    let me = call(e.addr, "GET", "/api/v1/me", &anna, None).await;
+    assert_eq!(me.body["organizations"][0]["rights"], json!(["track_own", "view_presence"]));
+    let body = get(&anna, "").await;
+    assert_eq!(state(&body), ["break", "working", "away", "out"]);
+    let absence = json!({ "kind": null, "half_day": false, "to": today });
+    let seen = json!({ "user_id": cara_id, "name": "cara", "state": "away", "absence": absence });
+    assert_eq!(person(&body, "cara"), seen);
+    let keys: Vec<_> = body.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["holiday", "people", "today"]);
+    assert!(!body.to_string().contains("Layout"));
+    check!(e.org(&wall, "GET", "overview", Value::Null).await, 403, "forbidden");
+
+    // --- Hours of a week, with a day of leave
+    let account = format!("time-accounts/{bert_id}/schedules");
+    let schedule = json!({ "valid_from": "2026-03-01", "minutes": [480, 480, 480, 480, 360, 0, 0] });
+    e.create(&boss, &account, schedule).await;
+    for (day, hours) in [("2026-03-02", 9), ("2026-03-08", 2), ("2026-03-09", 4)] {
+        let entry =
+            json!({ "start_at": format!("{day}T06:00:00Z"), "end_at": format!("{day}T{:02}:00:00Z", 6 + hours) });
+        e.create(&bert, "time-entries", entry).await;
+    }
+    let off = json!({ "kind": "vacation", "from": "2026-03-06", "to": "2026-03-06", "user_id": bert_id });
+    e.create(&boss, "absences", off).await;
+    let body = get(&lead, "?week=2026-03-05").await;
+    assert_eq!((&body["from"], &body["to"]), (&json!("2026-03-02"), &json!("2026-03-08")));
+    let hours = |p: &Value| ["target_seconds", "actual_seconds", "running_seconds"].map(|k| p[k].clone());
+    assert_eq!(hours(&person(&body, "bert")), [32 * 3600, 11 * 3600, 0].map(|s| json!(s)));
+
+    // --- What is still running counts on top, by the basis of the time accounts
+    let ago = "UPDATE time_entry SET start_at = greatest(start_at - interval '2 hours',
+                   date_trunc('week', now() AT TIME ZONE 'Europe/Vienna') AT TIME ZONE 'Europe/Vienna')
+               WHERE end_at IS NULL RETURNING floor(extract(epoch FROM now() - start_at))::bigint";
+    let tx = e.o.transaction().await.unwrap();
+    db::set_tenant(&tx, e.org).await.unwrap();
+    let least: i64 = tx.query_one(ago, &[]).await.unwrap().get(0);
+    tx.commit().await.unwrap();
+    let get = async |query: &str| e.org(&lead, "GET", &format!("overview{query}"), Value::Null).await.body;
+    let running = person(&get("").await, "bert")["running_seconds"].as_i64().unwrap();
+    assert!((least..least + 60).contains(&running), "{running} {least}");
+    let r = e.org(&boss, "PATCH", "settings", json!({ "time_account_source": "clock" })).await;
+    assert_eq!(r.status, 200);
+    let p = person(&get("").await, "bert");
+    assert_eq!(p["running_seconds"], json!(0), "stamped out");
+    assert!(p["actual_seconds"].as_i64().unwrap() < 60);
+
+    // --- Former members only in weeks with hours of theirs
+    let r = e.org(&boss, "PATCH", "settings", json!({ "time_account_source": "entries" })).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(e.org(&bert, "POST", "timer/stop", Value::Null).await.status, 200);
+    let r = e.org(&boss, "PATCH", &format!("members/{bert_id}"), json!({ "status": "disabled" })).await;
+    assert_eq!(r.status, 200);
+    let p = person(&get("?week=2026-03-02").await, "bert");
+    assert_eq!((&p["state"], &p["actual_seconds"]), (&Value::Null, &json!(11 * 3600)));
+    assert_eq!(person(&get("?week=2026-03-16").await, "bert"), Value::Null);
+    let r = e.org(&anna, "GET", "overview", Value::Null).await;
+    assert_eq!(person(&r.body, "bert"), Value::Null);
+
+    // --- Other tenants get nothing
+    let other = admin::create_org(&mut e.o, "Fremd GmbH", "Europe/Vienna").await.unwrap();
+    admin::add_user(&mut e.o, other, "stranger@ppc.at", "Other", Role::Owner, Some(PW)).await.unwrap();
+    let stranger = e.login("stranger").await;
+    check!(e.org(&stranger, "GET", "overview", Value::Null).await, 404, "not_found");
     e.audit_ok().await;
 }

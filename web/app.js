@@ -15,6 +15,7 @@ import { inviteView } from "./views/invite.js";
 import { loginView } from "./views/login.js";
 import { membersView } from "./views/members.js";
 import { organizationView } from "./views/organization.js";
+import { overviewView } from "./views/overview.js";
 import { ratesView } from "./views/rates.js";
 import { recordView } from "./views/record.js";
 import { reportsView } from "./views/reports.js";
@@ -39,6 +40,7 @@ const CAN = {
   manageMembers: "manage_members",
   manageOrg: "manage_org",
   viewBudgets: "view_budgets",
+  viewPresence: "view_presence",
   viewAmounts: "view_amounts",
   manageRates: "manage_rates",
 };
@@ -50,6 +52,7 @@ const ROUTES = [
   { hash: "#/absences", parent: "#/", label: "ui.absence.title", view: absencesView, can: "track" },
   { hash: "#/warnings", parent: "#/", label: "ui.warnings.title", view: warningsView, can: "track" },
   { hash: "#/approval", parent: "#/", label: "ui.approval.title", view: approvalView, can: "track" },
+  { hash: "#/overview", icon: "board", label: "ui.overview.title", view: overviewView, can: "viewPresence" },
   { hash: "#/reports", icon: "chart", label: "ui.reports.title", view: reportsView, can: "track" },
   { hash: "#/record", parent: "#/reports", label: "ui.record.title", view: recordView, can: "track" },
   { hash: "#/budgets", parent: "#/reports", label: "ui.budget.title", view: budgetsView, can: "viewBudgets" },

@@ -1,7 +1,7 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-/** Rules of the organisation: working week, days off, absences, time account, limits, approval, record, budgets, rights. */
+/** Rules of the organisation: working week, days off, absences, time account, limits, approval, record, budgets, overview, rights. */
 
 import { MONDAY, addDays, clockTime, duration } from "../time.js";
 import { parseHours } from "../timesheet.js";
@@ -233,6 +233,16 @@ export async function rulesView(app, signal) {
         box("budgets_public", t("ui.rules.budgets_public")),
         // Without M-Con it would promise something that does not happen.
         saved.mail_enabled && box("budget_mail", t("ui.rules.budget_mail")),
+      ),
+      card(
+        "presence",
+        t("ui.overview.title"),
+        choice("presence_source", t("ui.rules.presence_source"), [
+          ["both", `${t("ui.clock.title")} + ${t("ui.timer.title")}`],
+          ["clock", t("ui.clock.title")],
+          ["timer", t("ui.timer.title")],
+        ]),
+        box("presence_public", t("ui.rules.presence_public")),
       ),
       card("rights", t("ui.rules.rights"), h("p", {}, t("ui.rules.rights_hint")), rights),
     ),
