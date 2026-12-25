@@ -3,15 +3,16 @@
 
 //! Months that people submit and managers approve (F-TM-03), and the lock that follows (F-TM-04).
 //!
-//! From submission on, nothing that the working-time record is made of may change: time entries,
-//! absences and stamps. Whoever changes them calls `check_entry` or `check_days` first. Months are those
-//! of the person's time zone and can only be submitted once they are over, so a new stamp never falls
-//! into a locked one.
+//! From submission on, or if the tenant wants so only from approval on, nothing that the working-time record
+//! is made of may change: time entries, absences and stamps. Whoever changes them calls `check_entry` or
+//! `check_days` first. Months are those of the person's time zone and can only be submitted once they are
+//! over, so a new stamp never falls into a locked one.
 
 use std::collections::{BTreeMap, HashMap};
 
 use super::absences::decides;
 use super::entries::check_reason;
+use super::settings::Settings;
 use super::*;
 use crate::worktime::{Day, civil, day_of, iso};
 
@@ -73,7 +74,9 @@ pub(super) async fn check_entry(
     let row = tx
         .query_one(
             "SELECT to_char(min(t.month), 'MM/YYYY') FROM timesheet t JOIN app_user u ON u.id = t.user_id
-             WHERE t.organization_id = $1 AND t.user_id = $2 AND t.status IN ('submitted', 'approved')
+             JOIN organization o ON o.id = t.organization_id
+             WHERE t.organization_id = $1 AND t.user_id = $2
+               AND (t.status = 'approved' OR t.status = 'submitted' AND o.lock_on_submit)
                AND t.month::timestamp AT TIME ZONE u.time_zone < coalesce($4::text::timestamptz, 'infinity')
                AND (t.month + interval '1 month') AT TIME ZONE u.time_zone > $3::text::timestamptz",
             &[&org, &user, &start, &end],
@@ -94,8 +97,9 @@ pub(super) async fn check_days(
     let row = tx
         .query_one(
             concat!(
-                "SELECT to_char(min(month), 'MM/YYYY') FROM timesheet
-                 WHERE organization_id = $1 AND user_id = $2 AND status IN ('submitted', 'approved') AND ",
+                "SELECT to_char(min(month), 'MM/YYYY') FROM timesheet t JOIN organization o ON o.id = t.organization_id
+                 WHERE organization_id = $1 AND user_id = $2
+                   AND (t.status = 'approved' OR t.status = 'submitted' AND o.lock_on_submit) AND ",
                 day_no!("month"),
                 " <= $4 AND ",
                 day_no!("(month + interval '1 month')::date"),
@@ -194,9 +198,9 @@ async fn read(tx: &Transaction<'_>, org: Uuid, user: Option<Uuid>, wanted: Wante
         }
     }
     let Some(first) = list.iter().map(|(_, m)| *m).min() else { return Ok(Vec::new()) };
-    let source = accounts::source(tx, org).await?;
+    let settings = Settings::load(tx, org).await?;
     let mut seconds: HashMap<(Uuid, Month), i64> = HashMap::new();
-    for (id, work) in warnings::work(tx, org, &source, user, first).await? {
+    for (id, work) in warnings::work(tx, org, &settings.time_account_source, user, first).await? {
         for w in work {
             *seconds.entry((id, month_of(w.day))).or_default() += w.to.map_or(0, |to| to - w.from);
         }
@@ -208,7 +212,7 @@ async fn read(tx: &Transaction<'_>, org: Uuid, user: Option<Uuid>, wanted: Wante
             let id: Uuid = p.get(0);
             let end = next(month);
             let worked = seconds.get(&(id, month)).copied();
-            let away = absent.get(&id).is_some_and(|a| a.absences.iter().any(|a| a.from < end && a.to >= month));
+            let away = absent.get(id).absences.iter().any(|a| a.from < end && a.to >= month);
             let s = submissions.remove(&(id, month));
             let status = s.as_ref().map(|s| s.status.as_str()).filter(|s| *s != "withdrawn").unwrap_or("open");
             json!({
@@ -219,6 +223,7 @@ async fn read(tx: &Transaction<'_>, org: Uuid, user: Option<Uuid>, wanted: Wante
                 "month": key(month),
                 "over": end <= p.get(3),
                 "status": status,
+                "locked": status == "approved" || (status == "submitted" && settings.lock_on_submit),
                 "seconds": worked.unwrap_or(0),
                 "empty": worked.is_none() && !away,
                 "submitted_by": s.as_ref().map(|s| &s.submitted_by),
@@ -267,7 +272,7 @@ pub(super) async fn list(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: 
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
     let user = match ctx.query("user_id") {
         Some(_) => Some(target_user(ctx, s, &m)?),
-        None if m.role.allows(Permission::ViewTeam) => None,
+        None if m.allows(Permission::ViewTeam) => None,
         None => Some(s.user_id),
     };
     let wanted = match ctx.query("status").as_deref() {
@@ -396,7 +401,7 @@ pub(super) async fn decide(
         .ok_or_else(ApiError::not_found)?
         .get(0);
     let own = user == s.user_id;
-    if !own && !m.role.allows(Permission::ViewTeam) {
+    if !own && !m.allows(Permission::ViewTeam) {
         return Err(ApiError::not_found());
     }
     let allowed = if decision == Decision::Withdraw { own } else { decides(&m, s, user) };

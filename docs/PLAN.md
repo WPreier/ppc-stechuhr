@@ -145,6 +145,7 @@ After that, also approved, in the phase given:
 | Function | Requirement | Phase |
 |----------|-------------|-------|
 | Hourly rates, billable entries (done in 0.2.21) | F-PR-03 | 2 |
+| Rules, working week and holidays per organisation (done in 0.2.22) | F-TM-05, F-TM-06 | 3 |
 | Budget per project with warnings | F-PR-04 | 2 |
 | Overview for managers (who is present, hours of the week) | F-BE-05 | 2 |
 | Calendar view | F-ZE-04 | 2 |

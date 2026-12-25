@@ -364,7 +364,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
     let owner = user_id.unwrap_or(s.user_id);
     let foreign = owner != s.user_id;
-    if foreign && !m.role.allows(Permission::CorrectTeam) {
+    if foreign && !m.allows(Permission::CorrectTeam) {
         return Err(ApiError::forbidden());
     }
     let reason = check_reason(reason, foreign)?;
@@ -442,10 +442,10 @@ async fn editable(
         .ok_or_else(ApiError::not_found)?
         .get(0);
     let foreign = owner != s.user_id;
-    if foreign && !member.role.allows(Permission::ViewTeam) {
+    if foreign && !member.allows(Permission::ViewTeam) {
         return Err(ApiError::not_found());
     }
-    if foreign && !member.role.allows(Permission::CorrectTeam) {
+    if foreign && !member.allows(Permission::CorrectTeam) {
         return Err(ApiError::forbidden());
     }
     let reason = check_reason(reason, foreign || reason_required)?;

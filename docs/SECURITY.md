@@ -59,25 +59,36 @@ for all browser requests other than `GET`. An additional `Origin` check is plann
 | Kiosk | reserved, no function (terminal not planned) |
 | API token / MCP | intersection of the token's scopes and the owner's rights |
 
-Implemented matrix (0.2.3, `crates/server/src/rbac.rs`, fixed by tests):
+Implemented matrix (`crates/server/src/rbac.rs`, fixed by tests). A tenant can give or take the rights marked with ◦ for
+managers and accounting (since 0.2.22, `manager_rights` and `accountant_rights` in the settings); ✔ and – show the defaults:
 
 | Permission | owner | admin | manager | member | accountant | kiosk |
 |------------|:-----:|:-----:|:-------:|:------:|:----------:|:-----:|
 | `ClockOwn` own stamps | ✔ | ✔ | ✔ | ✔ | ✔ | – |
 | `TrackOwn` own times, timer, read projects | ✔ | ✔ | ✔ | ✔ | ✔ | – |
 | `ViewTeam` members, other people's times | ✔ | ✔ | ✔ | – | ✔ | – |
-| `CorrectTeam` add, change or void other people's times with a reason | ✔ | ✔ | ✔ | – | – | – |
-| `ManageProjects` clients, projects, tasks, tags | ✔ | ✔ | ✔ | – | – | – |
+| `CorrectTeam` add, change or void other people's times with a reason | ✔ | ✔ | ✔ ◦ | – | – ◦ | – |
+| `DecideTeam` decide on other people's absences and months | ✔ | ✔ | ✔ ◦ | – | – ◦ | – |
+| `DecideOwn` decide on one's own absences and months | ✔ | ✔ | – ◦ | – | – ◦ | – |
+| `ManageProjects` clients, projects, tasks, tags | ✔ | ✔ | ✔ ◦ | – | – ◦ | – |
+| `ManageHours` target hours, leave entitlement, bookings; one's own only with `DecideOwn` | ✔ | ✔ | – ◦ | – | – ◦ | – |
 | `ManageMembers` | ✔ | ✔ | – | – | – | – |
 | `ManageOrg` | ✔ | ✔ | – | – | – | – |
-| `ViewAmounts` hourly rates and amounts | ✔ | ✔ | – | – | ✔ | – |
-| `ManageRates` set hourly rates, see and set cost rates | ✔ | ✔ | – | – | – | – |
+| `ViewAmounts` hourly rates and amounts | ✔ | ✔ | – ◦ | – | ✔ ◦ | – |
+| `ManageRates` set hourly rates, see and set cost rates; includes `ViewAmounts` | ✔ | ✔ | – ◦ | – | – ◦ | – |
 | `KioskClock` | ✔ | – | – | – | – | ✔ |
 
 Assigning roles: `owner` all, `admin` all except `owner`, nobody else. Nobody can change their own
 membership, so every tenant always keeps an owner.
 
-**Rates and amounts (since 0.2.21):** cost rates come close to wages, so only owner and admin see them. Managers and members see neither
+**Fixed for every tenant:** members see only their own times, accounts and warnings, only owners and administrators manage members
+and settings, and data of other tenants is out of reach. Reasons for corrections, the audit chain and voiding instead of deleting
+cannot be switched off either.
+
+**Absences (since 0.2.22):** all members see who is away and when, but not the kind, unless the tenant switches that on. Notes,
+open requests and leave accounts stay with the person and whoever has `ViewTeam`.
+
+**Rates and amounts (since 0.2.21):** cost rates come close to wages, so by default only owner and admin see them. Managers (by default) and members see neither
 rates nor amounts, not even for their own entries, and no other answer hints at them. Reports and files contain amounts only if they
 are asked for (`money`), costs only with a value of their own, so that a file for a customer does not contain them by accident.
 Every change of a rate and every export is in the audit chain.

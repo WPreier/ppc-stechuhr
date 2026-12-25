@@ -12,7 +12,8 @@ use super::reports::{Format, language, print, texts};
 use super::settings::Settings;
 use super::*;
 use crate::labour::monday;
-use crate::record::{self, DayRecord, Span};
+use crate::leave::Kind;
+use crate::record::{self, DayRecord, Rest, Span};
 use crate::report::{self, Column, Row, Sheet, Table, hms, hours};
 use crate::worktime::{Day, iso, weekday};
 
@@ -44,6 +45,10 @@ struct Sheets<'a> {
     lines: Vec<Line>,
     holidays: Vec<holidays::Holiday>,
     person: crate::leave::Person,
+    /// Name the kinds of absences.
+    kinds: bool,
+    /// Lines to sign on.
+    signatures: bool,
     /// Who approved the month and when.
     approval: Option<(String, String)>,
 }
@@ -85,9 +90,10 @@ pub(super) async fn get(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: U
     let source = settings.time_account_source.as_str();
     let work = warnings::work(tx, m.org, source, Some(user), monday(from)).await?.remove(&user).unwrap_or_default();
     let holidays = holidays::load(tx, m.org).await?;
-    let statutory: BTreeSet<Day> = holidays.iter().filter(|h| h.statutory()).map(|h| h.day).collect();
-    let rest = i64::from(settings.min_daily_rest_hours) * 3600;
-    let days = record::days(&work, from, to, &statutory, rest);
+    let statutory: BTreeSet<Day> = holidays.iter().filter(|h| h.statutory().is_some()).map(|h| h.day).collect();
+    let rest = Rest { days: settings.rest_week(), start_hour: settings.rest_start_hour };
+    let overnight = i64::from(settings.min_daily_rest_hours) * 3600;
+    let days = record::days(&work, from, to, &statutory, &rest, overnight);
     let sheets = Sheets {
         organization: who.get(2),
         name: who.get(0),
@@ -99,7 +105,9 @@ pub(super) async fn get(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: U
         to,
         running: work.iter().any(|w| w.to.is_none() && w.day <= to),
         holidays,
-        person: absences::load(tx, m.org, Some(user)).await?.remove(&user).unwrap_or_default(),
+        person: absences::load(tx, m.org, Some(user)).await?.take(user),
+        kinds: settings.record_absence_kinds,
+        signatures: settings.record_signatures,
         approval: timesheets::approval(tx, m.org, user, from, to).await?,
     };
 
@@ -220,7 +228,7 @@ impl Sheets<'_> {
                     "seconds": l.record.seconds,
                     "week_seconds": l.record.week,
                     "holiday": self.holiday(day).map(holidays::Holiday::json),
-                    "absences": absent.map(|a| json!({ "kind": a.kind.as_str(), "half_day": a.half })).collect::<Vec<_>>(),
+                    "absences": absent.map(|a| json!({ "kind": self.kinds.then_some(a.kind.as_str()), "half_day": a.half })).collect::<Vec<_>>(),
                     "rest_work": rest_work,
                 })
             })
@@ -235,7 +243,9 @@ impl Sheets<'_> {
     /// Holidays and absences of a day.
     fn remarks(&self, day: Day, t: &dyn Fn(&str) -> String) -> String {
         let holiday = self.holiday(day).map(|h| (h.name(t), h.half()));
-        let absent = self.person.absent(day).map(|a| (t(&format!("ui.absence.kind.{}", a.kind.as_str())), a.half));
+        let kind =
+            |k: Kind| if self.kinds { t(&format!("ui.absence.kind.{}", k.as_str())) } else { t("ui.absence.away") };
+        let absent = self.person.absent(day).map(|a| (kind(a.kind), a.half));
         let half = |(name, half)| if half { format!("{name} ({})", t("ui.absence.half")) } else { name };
         holiday.into_iter().chain(absent).map(half).collect::<Vec<_>>().join(", ")
     }
@@ -374,7 +384,11 @@ impl Sheets<'_> {
             title: t("ui.record.title"),
             notes,
             tables,
-            signatures: vec![t("ui.record.sign_employee"), t("ui.record.sign_employer")],
+            signatures: if self.signatures {
+                vec![t("ui.record.sign_employee"), t("ui.record.sign_employer")]
+            } else {
+                Vec::new()
+            },
             // Every page says whose it is, as they are signed and filed on paper.
             footer: format!("{}, {period} · PPC-Time · {created} · {}", self.name, self.zone),
             landscape: false,

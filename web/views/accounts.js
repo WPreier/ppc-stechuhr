@@ -3,22 +3,20 @@
 
 /** Time account: target and actual hours, balance, manual bookings; for managers the balances of everyone. */
 
-import { addDays, dayKey, duration, period, signed } from "../time.js";
+import { MONDAY, addDays, dayKey, duration, period, signed } from "../time.js";
 import { parseHours } from "../timesheet.js";
 import { busy, field, formDialog, h, iconButton, select, toast } from "../ui.js";
 import { holidayName } from "./holidays.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-/** Suggestion for the first target hours: 40 hours from Monday to Friday. */
-const FULL_TIME = [480, 480, 480, 480, 480, 0, 0];
-/** Any Monday, for the names of the weekdays. */
-const MONDAY = "2026-01-05";
 
 export async function accountsView(app, signal) {
   const { t, api } = app;
   const team = app.can("viewTeam");
-  const manage = app.can("manageMembers");
+  /** Whether target hours and bookings of this person can be changed. */
+  const manages = (id) => app.can("manageHours") && (id !== app.me.id || app.can("decideOwn"));
+  const settings = await api.get(app.path("/settings"));
   const today = () => dayKey(api.now(), app.zone);
   const fail = (e) => signal.aborted || toast(e.message, { error: true });
   const balance = (seconds) => signed(seconds * 1000);
@@ -64,8 +62,8 @@ export async function accountsView(app, signal) {
             onchange: (e) => show(e.target.value || null),
           })
         : "",
-      manage && account ? h("button", { type: "button", onclick: () => scheduleDialog(account) }, t("ui.account.schedule")) : "",
-      manage && account?.schedules.length
+      account && manages(account.user_id) ? h("button", { type: "button", onclick: () => scheduleDialog(account) }, t("ui.account.schedule")) : "",
+      account?.schedules.length && manages(account.user_id)
         ? h("button", { type: "button", onclick: () => bookDialog(account) }, t("ui.account.book"))
         : "",
     );
@@ -130,7 +128,7 @@ export async function accountsView(app, signal) {
           current && h("span", {}, `${t("ui.account.schedule")}: ${perWeek(sum(current.minutes))}`),
           h("span", {}, `${t("ui.account.actual")}: ${t(source === "clock" ? "ui.clock.title" : "ui.entries.title")}`),
         ),
-        h("p.hint", {}, t("ui.account.today_hint")),
+        !account.counts_today && h("p.hint", {}, t("ui.account.today_hint")),
       ),
       ledger(account),
     ];
@@ -223,7 +221,7 @@ export async function accountsView(app, signal) {
 
   function scheduleDialog(account) {
     const { schedules } = account;
-    const before = schedules[0]?.minutes ?? FULL_TIME;
+    const before = schedules[0]?.minutes ?? settings.work_week;
     const from = dayInput(period("month", account.today)[0]);
     const total = h("output");
     const update = () => {

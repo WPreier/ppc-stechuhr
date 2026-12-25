@@ -11,6 +11,7 @@ export async function recordView(app, signal) {
   const { t, api } = app;
   const team = app.can("viewTeam");
   const members = team ? (await api.get(app.path("/members"))).members.filter((m) => m.role !== "kiosk") : [];
+  const { record_signatures } = await api.get(app.path("/settings"));
   const today = dayKey(api.now(), app.zone);
   const fail = (e) => signal.aborted || toast(e.message, { error: true });
   const hours = (seconds) => duration(seconds * 1000, true);
@@ -55,7 +56,7 @@ export async function recordView(app, signal) {
   const remarks = (d) =>
     [
       ...(d.holiday ? [[holidayName(app, d.holiday), d.holiday.half_day]] : []),
-      ...d.absences.map((a) => [t(`ui.absence.kind.${a.kind}`), a.half_day]),
+      ...d.absences.map((a) => [t(a.kind ? `ui.absence.kind.${a.kind}` : "ui.absence.away"), a.half_day]),
     ]
       .map(([name, half]) => (half ? `${name} (${t("ui.absence.half")})` : name))
       .join(", ");
@@ -153,7 +154,7 @@ export async function recordView(app, signal) {
         {},
         h("p", {}, `${t("ui.record.source")}: ${t(source === "clock" ? "ui.clock.title" : "ui.entries.title")}`),
         lines.length > 0 && days.some((d) => d.week_seconds) && h("p.hint", {}, t("ui.record.week_hint")),
-        h("p.hint", {}, t("ui.record.hint")),
+        record_signatures && h("p.hint", {}, t("ui.record.hint")),
       ),
     ].filter(Boolean);
   }

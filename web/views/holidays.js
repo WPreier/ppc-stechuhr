@@ -22,13 +22,14 @@ export function holidayRow(app, holiday, action) {
         {},
         h("span", {}, app.day(holiday.day, { weekday: "long", day: "numeric", month: "long" })),
         holiday.half_day && h("span.tag", {}, app.t("ui.absence.half")),
+        holiday.id && holiday.yearly && h("span.tag", {}, app.t("ui.holiday.yearly")),
       ),
     ),
     action,
   );
 }
 
-/** Card for the organisation settings: the days off of a year, add and remove. */
+/** Card for the rules of the organisation: the days off of a year, add and remove. */
 export function companyHolidays(app, signal) {
   const { t, api } = app;
   const today = dayKey(api.now(), app.zone);
@@ -54,7 +55,7 @@ export function companyHolidays(app, signal) {
         "aria-label": `${t("ui.account.remove")}: ${holiday.name}`,
         onclick: (e) =>
           busy(e.currentTarget, async () => {
-            await api.post(app.path(`/holidays/${holiday.id}/remove`));
+            await api.post(app.path(`/holidays/${holiday.id}/remove`), holiday.yearly ? { from_year: year } : {});
             await load();
           }).catch(fail),
       },
@@ -66,18 +67,25 @@ export function companyHolidays(app, signal) {
     const day = h("input", { type: "date", required: true, min: "2000-01-01", max: "2099-12-31", value: `${year}-12-24` });
     const name = h("input", { type: "text", required: true, maxlength: "100" });
     const half = check(t("ui.absence.half"), false);
+    const yearly = check(t("ui.holiday.yearly"), true);
     formDialog(
       t,
       { title: t("ui.holiday.add") },
       async () => {
-        await api.post(app.path("/holidays"), { day: day.value, name: name.value, half_day: half.input.checked });
+        await api.post(app.path("/holidays"), {
+          day: day.value,
+          name: name.value,
+          half_day: half.input.checked,
+          yearly: yearly.input.checked,
+        });
         year = Number(day.value.slice(0, 4));
         await load();
         toast(t("ui.common.saved"));
       },
       field(t("ui.projects.name"), name),
       field(t("ui.reports.day"), day),
-      half.el,
+      h("div", {}, half.el),
+      h("div", {}, yearly.el),
     );
   }
 
@@ -98,6 +106,7 @@ export function companyHolidays(app, signal) {
       iconButton("right", t("ui.holiday.next_year"), () => move(1)),
     ),
     list,
+    h("p.hint", {}, t("ui.holiday.yearly_hint")),
     h("div", {}, h("button", { type: "button", onclick: add }, t("ui.holiday.add"))),
   );
   return { el, load };

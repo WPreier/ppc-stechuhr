@@ -119,6 +119,12 @@ export function presence(events, from, to, initial = "out") {
   return segments;
 }
 
+/** Any Monday, for the names of the weekdays. */
+export const MONDAY = "2026-01-05";
+
+/** Minutes after midnight as `HH:MM`. */
+export const clockTime = (minutes) => [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, "0")).join(":");
+
 /** Sum of the segments of one state between `from` and `to`. */
 export function sum(segments, state, from = -Infinity, to = Infinity) {
   return segments

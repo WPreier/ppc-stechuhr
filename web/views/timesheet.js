@@ -3,16 +3,13 @@
 
 /** Weekly timesheet: hours per project and day in a table. Every cell is saved as soon as it is left. */
 
-import { addDays, dayKey, dayStart, duration, fromInput, weekStart } from "../time.js";
+import { addDays, clockTime, dayKey, dayStart, duration, fromInput, weekStart } from "../time.js";
 import { parseHours, plan, total } from "../timesheet.js";
 import { dialog, field, formDialog, h, iconButton, toast } from "../ui.js";
 import { lockNote, lockedMonths } from "./approval.js";
 import { dot } from "./catalog.js";
 import { entryDialog, reasonDialog, voidDialog } from "./entry-dialogs.js";
 import { Catalog, entryFields } from "./entry-fields.js";
-
-/** New times start here unless something else is already entered. */
-const MORNING = "08:00";
 
 const rowKey = (x) => `${x.project_id ?? ""}/${x.task_id ?? ""}`;
 
@@ -22,6 +19,8 @@ export async function timesheetView(app, signal) {
   const fail = (e) => signal.aborted || toast(e.message, { error: true });
 
   const catalog = await Catalog.load(app);
+  /** New times start here unless something else is already entered. */
+  const morning = clockTime(catalog.settings.day_start);
   const added = new Map(); // rows chosen by the person; they stay while the page is open
   let week = weekStart(today());
   let entries = []; // of the week and the day before and after it, without voided ones
@@ -166,7 +165,7 @@ export async function timesheetView(app, signal) {
         sorted.length ? table : h("p.empty", {}, t("ui.entries.empty")),
         h("button", { type: "button", onclick: addRow }, t("ui.timesheet.add_row")),
       ),
-      h("p.hint", {}, t("ui.timesheet.hint", { time: app.time(fromInput(`${week}T${MORNING}`, zone)) })),
+      h("p.hint", {}, t("ui.timesheet.hint", { time: app.time(fromInput(`${week}T${morning}`, zone)) })),
     );
   }
 
@@ -232,7 +231,7 @@ export async function timesheetView(app, signal) {
 
   async function save(row, day, cell, target, label) {
     const at = (time) => Date.parse(fromInput(`${day}T${time}`, zone));
-    const bounds = { from: at("00:00"), morning: at(MORNING), to: dayStart(addDays(day, 1), zone) };
+    const bounds = { from: at("00:00"), morning: at(morning), to: dayStart(addDays(day, 1), zone) };
     const steps = plan(cell, entries, target, bounds, api.now());
     if (!steps) throw new Error(t("ui.timesheet.no_room"));
     const like = cell.at(-1); // more of the same work: keep its details

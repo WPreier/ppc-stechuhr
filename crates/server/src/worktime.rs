@@ -30,8 +30,9 @@ pub struct Account {
     pub off: BTreeMap<Day, i32>,
     /// Seconds booked by hand per day, positive or negative.
     pub booked: BTreeMap<Day, i64>,
-    /// The current day: it is still under way and does not count yet.
+    /// The current day: it is still under way and only counts with `counts_today`.
     pub today: Day,
+    pub counts_today: bool,
 }
 
 /// One day of the account, in seconds.
@@ -69,13 +70,18 @@ impl Account {
         schedule_on(&self.schedules, day)
     }
 
+    /// The last day whose hours are part of the balance.
+    fn last(&self) -> Day {
+        if self.counts_today { self.today } else { self.today - 1 }
+    }
+
     #[must_use]
     pub fn line(&self, day: Day) -> DayLine {
         let agreed = self.schedule(day).map(|s| i64::from(s.minutes[weekday(day)]) * 60);
         let off = self.off.get(&day).copied().unwrap_or(0);
         let target = agreed.map(|a| a * i64::from(2 - off) / 2);
         let actual = self.actual.get(&day).copied().unwrap_or(0);
-        DayLine { day, agreed, target, actual, counted: target.is_some() && day < self.today }
+        DayLine { day, agreed, target, actual, counted: target.is_some() && day <= self.last() }
     }
 
     /// Sums from `from` to `to`, both included. Only days that count, but all bookings.
@@ -86,7 +92,7 @@ impl Account {
             sum.booked = self.booked.range(from..=to).map(|(_, s)| s).sum();
         }
         let Some(start) = self.schedules.first() else { return sum };
-        for day in from.max(start.from)..=to.min(self.today - 1) {
+        for day in from.max(start.from)..=to.min(self.last()) {
             let line = self.line(day);
             sum.target += line.target.unwrap_or(0);
             sum.actual += line.actual;
@@ -200,6 +206,7 @@ mod tests {
             off: BTreeMap::new(),
             booked: [(MONDAY - 30, 10 * HOUR), (MONDAY + 7, -HOUR)].into(),
             today: MONDAY + 8,
+            counts_today: false,
         }
     }
 
@@ -241,6 +248,10 @@ mod tests {
             let (before, after) = (a.totals(0, MONDAY + split), a.totals(MONDAY + split + 1, MONDAY + 30));
             assert_eq!(before.balance() + after.balance(), end);
         }
+        let mut early = Account { counts_today: true, ..account() };
+        assert_eq!(early.balance(MONDAY + 300), Some(end - 4 * HOUR), "today counts from its first minute");
+        early.today = MONDAY + 7;
+        assert_eq!(early.balance(MONDAY + 7), Some(end));
         let none = Account { schedules: Vec::new(), ..account() };
         assert_eq!(none.balance(MONDAY + 7), None);
     }

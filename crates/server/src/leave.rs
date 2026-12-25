@@ -13,8 +13,8 @@ use crate::worktime::{Day, Schedule, civil, day_of, schedule_on, weekday};
 /// A whole day in halves.
 pub const WHOLE: i32 = 2;
 
-/// Sickness during leave only gives the leave back if it lasts longer than this many calendar days (§ 5 UrlG).
-const SICK_DAYS_WITHIN_LEAVE: Day = 3;
+/// The one holiday to choose from that is not statutory.
+pub const GOOD_FRIDAY: &str = "good_friday";
 
 /// Easter Sunday in the Gregorian calendar (anonymous algorithm, "Meeus/Jones/Butcher").
 #[must_use]
@@ -30,14 +30,16 @@ pub fn easter(year: i32) -> Day {
     day_of(year, n / 31, n % 31 + 1)
 }
 
-/// The 13 statutory public holidays of a year in Austria with stable codes. Good Friday is
-/// none since 2019, the days of the patron saints of the federal states never were.
+/// The holidays of a year that an organisation can choose from, with stable codes: the 13 statutory ones in
+/// Austria and Good Friday, which is none since 2019. The days of the patron saints of the federal
+/// states never were; they are added as days off of the organisation.
 #[must_use]
-pub fn austrian_holidays(year: i32) -> [(Day, &'static str); 13] {
+pub fn public_holidays(year: i32) -> [(Day, &'static str); 14] {
     let easter = easter(year);
     [
         (day_of(year, 1, 1), "new_year"),
         (day_of(year, 1, 6), "epiphany"),
+        (easter - 2, GOOD_FRIDAY),
         (easter + 1, "easter_monday"),
         (day_of(year, 5, 1), "labour_day"),
         (easter + 39, "ascension"),
@@ -119,16 +121,28 @@ impl Absence {
 }
 
 /// What decides which days of a person are working days and which are off.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Person {
-    /// In ascending order of `from`. Without one, Monday to Friday are working days.
+    /// In ascending order of `from`. Without one, `week` says which days are working days.
     pub schedules: Vec<Schedule>,
     pub absences: Vec<Absence>,
+    /// Usual minutes of the organisation, Monday to Sunday.
+    pub week: [i16; 7],
+    /// Sickness during leave only gives the leave back if it lasts longer than this many calendar days (§ 5 UrlG).
+    pub sick_days: Day,
+}
+
+impl Default for Person {
+    fn default() -> Self {
+        Self { schedules: Vec::new(), absences: Vec::new(), week: [480, 480, 480, 480, 480, 0, 0], sick_days: 3 }
+    }
 }
 
 impl Person {
-    fn works(&self, day: Day) -> bool {
-        schedule_on(&self.schedules, day).map_or(weekday(day) < 5, |s| s.minutes[weekday(day)] > 0)
+    /// Agreed minutes of a day.
+    #[must_use]
+    pub fn minutes(&self, day: Day) -> i16 {
+        schedule_on(&self.schedules, day).map_or(self.week, |s| s.minutes)[weekday(day)]
     }
 
     /// Approved absences on a day; a whole day of sickness hides the leave it interrupts.
@@ -165,8 +179,8 @@ impl Person {
     #[must_use]
     pub fn length(&self, holidays: &Holidays, a: &Absence, from: Day, to: Day) -> i32 {
         (a.from.max(from)..=a.to.min(to))
-            .filter(|d| self.works(*d))
-            .filter(|d| a.kind != Kind::Vacation || !self.sick(*d) || self.sickness(*d) <= SICK_DAYS_WITHIN_LEAVE)
+            .filter(|d| self.minutes(*d) > 0)
+            .filter(|d| a.kind != Kind::Vacation || !self.sick(*d) || self.sickness(*d) <= self.sick_days)
             .map(|d| a.halves().min(WHOLE - holidays.get(&d).copied().unwrap_or(0)))
             .sum()
     }
@@ -187,6 +201,8 @@ pub struct LeaveAccount {
     /// Leave per year from a day on, in ascending order. The account begins with the first one.
     pub entitlements: Vec<(Day, i32)>,
     pub bookings: Vec<(Day, i32)>,
+    /// Leave lapses this many years after the end of its leave year; `None`: never.
+    pub carry_years: Option<i16>,
 }
 
 /// A leave year, in halves.
@@ -196,6 +212,8 @@ pub struct LeaveYear {
     pub to: Day,
     /// Left over from the years before.
     pub carried: i32,
+    /// The part of it that lapsed when this year began.
+    pub lapsed: i32,
     pub granted: i32,
     pub booked: i32,
     /// Approved leave up to today and after it.
@@ -208,7 +226,7 @@ pub struct LeaveYear {
 impl LeaveYear {
     #[must_use]
     pub fn left(&self) -> i32 {
-        self.carried + self.granted + self.booked - self.taken - self.planned
+        self.carried - self.lapsed + self.granted + self.booked - self.taken - self.planned
     }
 }
 
@@ -226,6 +244,33 @@ impl LeaveAccount {
         out
     }
 
+    /// What is left at the end of the last of these leave years, and how much of it lapses then. The oldest
+    /// leave is used up first; what was taken in advance is deducted from the years that follow.
+    fn carried(&self, person: &Person, holidays: &Holidays, grants: &[(Day, i32)], end: Day) -> (i32, i32) {
+        let mut left: Vec<i32> = Vec::new();
+        let (mut debt, mut lapsed) = (0, 0);
+        for (i, &(from, granted)) in grants.iter().enumerate() {
+            let to = grants.get(i + 1).map_or(end, |g| g.0 - 1);
+            // Bookings from before the account began belong to its first year.
+            let booked = self.bookings.iter().filter(|b| b.0 <= to && (i == 0 || b.0 >= from)).map(|b| b.1);
+            let (more, less): (Vec<i32>, Vec<i32>) = booked.partition(|b| *b > 0);
+            left.push(granted + more.iter().sum::<i32>());
+            debt += person.vacation(holidays, true, from, to) - less.iter().sum::<i32>();
+            for year in &mut left {
+                let used = debt.min(*year);
+                *year -= used;
+                debt -= used;
+            }
+            lapsed = 0;
+            if let Some(years) = self.carry_years.and_then(|y| usize::try_from(y).ok())
+                && let Some(last) = i.checked_sub(years)
+            {
+                lapsed = left[..=last].iter_mut().map(std::mem::take).sum();
+            }
+        }
+        (left.iter().sum::<i32>() + lapsed - debt, lapsed)
+    }
+
     /// The leave year that contains `today`, or the first one if it is still to come.
     #[must_use]
     pub fn year(&self, person: &Person, holidays: &Holidays, today: Day) -> Option<LeaveYear> {
@@ -234,13 +279,22 @@ impl LeaveAccount {
         let grants = self.grants(reference + 366);
         let &(from, granted) = grants.iter().rfind(|g| g.0 <= reference)?;
         let to = grants.iter().find(|g| g.0 > from).map_or(from + 365, |g| g.0 - 1);
-        let before = |list: &[(Day, i32)]| list.iter().filter(|x| x.0 < from).map(|x| x.1).sum::<i32>();
+        let past: Vec<_> = grants.iter().copied().filter(|g| g.0 < from).collect();
+        let bookings = |days: std::ops::RangeInclusive<Day>| -> i32 {
+            self.bookings.iter().filter(|b| days.contains(&b.0)).map(|b| b.1).sum()
+        };
+        let (carried, lapsed) = if past.is_empty() {
+            (bookings(Day::MIN..=from - 1), 0)
+        } else {
+            self.carried(person, holidays, &past, from - 1)
+        };
         Some(LeaveYear {
             from,
             to,
-            carried: before(&grants) + before(&self.bookings) - person.vacation(holidays, true, first, from - 1),
+            carried,
+            lapsed,
             granted,
-            booked: self.bookings.iter().filter(|b| b.0 >= from && b.0 <= to).map(|b| b.1).sum(),
+            booked: bookings(from..=to),
             taken: person.vacation(holidays, true, from, to.min(today)),
             planned: person.vacation(holidays, true, from.max(today + 1), to),
             requested: person.vacation(holidays, false, from, to),
@@ -262,7 +316,7 @@ mod tests {
     }
 
     fn austria(years: std::ops::RangeInclusive<i32>) -> Holidays {
-        years.flat_map(austrian_holidays).map(|(d, _)| (d, WHOLE)).collect()
+        years.flat_map(public_holidays).filter(|h| h.1 != GOOD_FRIDAY).map(|(d, _)| (d, WHOLE)).collect()
     }
 
     #[test]
@@ -280,12 +334,12 @@ mod tests {
         ] {
             assert_eq!(iso(easter(text[..4].parse().unwrap())), text);
         }
-        let list: Vec<_> = austrian_holidays(2026).iter().map(|(d, _)| iso(*d)[5..].to_owned()).collect();
+        let list: Vec<_> = public_holidays(2026).iter().map(|(d, _)| iso(*d)[5..].to_owned()).collect();
         assert_eq!(
             list,
             [
-                "01-01", "01-06", "04-06", "05-01", "05-14", "05-25", "06-04", "08-15", "10-26", "11-01", "12-08",
-                "12-25", "12-26"
+                "01-01", "01-06", "04-03", "04-06", "05-01", "05-14", "05-25", "06-04", "08-15", "10-26", "11-01",
+                "12-08", "12-25", "12-26"
             ]
         );
         for year in 2000..=2099 {
@@ -315,7 +369,7 @@ mod tests {
     fn kinds_and_half_days() {
         let none = Holidays::new();
         let half = |kind| Absence { half: true, ..absence(kind, "2026-03-02", "2026-03-02") };
-        let person = |absences| Person { schedules: Vec::new(), absences };
+        let person = |absences| Person { absences, ..Person::default() };
         let off = |absences| person(absences).off(&none, day("2026-03-02"));
         assert_eq!(off(vec![half(Kind::Vacation)]), 1);
         assert_eq!(off(vec![half(Kind::Vacation), half(Kind::Sick)]), 2);
@@ -339,7 +393,7 @@ mod tests {
         let cost = |sick: &[(&str, &str)]| {
             let mut absences = vec![leave];
             absences.extend(sick.iter().map(|(a, b)| absence(Kind::Sick, a, b)));
-            Person { schedules: Vec::new(), absences }.length(&none, &leave, 0, Day::MAX) / WHOLE
+            Person { absences, ..Person::default() }.length(&none, &leave, 0, Day::MAX) / WHOLE
         };
         assert_eq!(cost(&[]), 10);
         assert_eq!(cost(&[("2026-03-03", "2026-03-05")]), 10, "three calendar days do not count");
@@ -353,7 +407,6 @@ mod tests {
     fn leave_years() {
         let holidays = austria(2024..=2027);
         let mut p = Person {
-            schedules: Vec::new(),
             absences: vec![
                 absence(Kind::Vacation, "2024-08-26", "2024-09-06"), // before and after the account begins
                 absence(Kind::Vacation, "2025-08-25", "2025-09-05"), // across two leave years
@@ -362,10 +415,12 @@ mod tests {
                 Absence { approved: false, ..absence(Kind::Vacation, "2026-05-04", "2026-05-04") },
                 absence(Kind::Sick, "2026-02-02", "2026-02-20"),
             ],
+            ..Person::default()
         };
         let mut a = LeaveAccount {
             entitlements: vec![(day("2024-09-01"), 50)],
             bookings: vec![(day("2024-08-31"), 6), (day("2025-12-01"), -1)],
+            carry_years: None,
         };
         let year = a.year(&p, &holidays, day("2026-03-01")).unwrap();
         // 3 brought along, 25 granted, 5 taken in September 2024 and 5 in August 2025
@@ -373,6 +428,7 @@ mod tests {
             from: day("2025-09-01"),
             to: day("2026-08-31"),
             carried: 36,
+            lapsed: 0,
             granted: 50,
             booked: -1,
             taken: 18,
@@ -390,10 +446,53 @@ mod tests {
         assert_eq!((next.carried, next.granted, next.to), (55, 60, day("2027-08-31")));
 
         p.absences.clear();
-        a = LeaveAccount { entitlements: vec![(day("2028-02-29"), 50)], bookings: Vec::new() };
+        a = LeaveAccount { entitlements: vec![(day("2028-02-29"), 50)], ..LeaveAccount::default() };
         let y = |today: &str| a.year(&p, &holidays, day(today)).map(|y| (iso(y.from), iso(y.to), y.carried)).unwrap();
         assert_eq!(y("2026-01-01"), ("2028-02-29".into(), "2029-02-28".into(), 0), "still to come");
         assert_eq!(y("2032-02-29"), ("2032-02-29".into(), "2033-02-28".into(), 200));
         assert_eq!(LeaveAccount::default().year(&p, &holidays, 0), None);
+    }
+
+    #[test]
+    fn leave_lapses() {
+        let none = Holidays::new();
+        // 5 days in 2024, 10 in 2025, 30 in 2027 and 5 in 2028
+        let list = [("2024-07-01", "2024-07-05"), ("2025-07-07", "2025-07-18"), ("2027-06-07", "2027-07-16")];
+        let mut p =
+            Person { absences: list.iter().map(|(a, b)| absence(Kind::Vacation, a, b)).collect(), ..Person::default() };
+        let account = |carry_years| LeaveAccount {
+            entitlements: vec![(day("2024-01-01"), 50)],
+            bookings: vec![(day("2023-12-31"), 4), (day("2025-03-01"), -2)],
+            carry_years,
+        };
+        let at = |p: &Person, carry, today: &str| {
+            let y = account(carry).year(p, &none, day(today)).unwrap();
+            (y.carried, y.lapsed, y.left())
+        };
+        assert_eq!(at(&p, None, "2026-01-01"), (72, 0, 122));
+        // Of 2024, 44 half days were left, of which 22 were used up in 2025.
+        assert_eq!(at(&p, Some(2), "2026-01-01"), (72, 0, 122));
+        assert_eq!(at(&p, Some(2), "2027-01-01"), (122, 22, 90));
+        assert_eq!(at(&p, Some(1), "2026-01-01"), (72, 22, 100));
+        assert_eq!(at(&p, Some(0), "2025-01-01"), (44, 44, 28));
+        assert_eq!(at(&p, Some(0), "2024-06-01"), (4, 0, 44), "brought along, not lapsed yet");
+        // Taken in advance: nothing lapses, the next year pays.
+        assert_eq!(at(&p, Some(0), "2028-01-01"), (-10, 0, 40));
+        p.sick_days = 5;
+        p.absences.push(absence(Kind::Sick, "2027-06-07", "2027-06-11"));
+        assert_eq!(at(&p, Some(0), "2028-01-01"), (-10, 0, 40), "five days of sickness are not enough");
+        p.sick_days = 4;
+        assert_eq!(at(&p, Some(0), "2028-01-01"), (0, 0, 50));
+    }
+
+    #[test]
+    fn working_days_without_target_hours() {
+        let p = Person {
+            absences: vec![absence(Kind::Vacation, "2026-03-02", "2026-03-08")],
+            week: [0, 300, 300, 300, 300, 300, 0],
+            ..Person::default()
+        };
+        assert_eq!(p.length(&Holidays::new(), &p.absences[0], 0, Day::MAX), 5 * WHOLE);
+        assert_eq!((p.minutes(day("2026-03-02")), p.minutes(day("2026-03-07"))), (0, 300));
     }
 }

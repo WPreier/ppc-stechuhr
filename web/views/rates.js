@@ -17,11 +17,16 @@ export async function ratesView(app, signal) {
   const kinds = manage ? ["hourly", "cost"] : ["hourly"];
   const today = () => dayKey(api.now(), app.zone);
   const fail = (e) => signal.aborted || toast(e.message, { error: true });
-  const [{ members }, { projects }, { clients }] = await Promise.all([
+  const [{ members }, { projects }, { clients }, settings] = await Promise.all([
     api.get(app.path("/members")),
     api.get(app.path("/projects")),
     api.get(app.path("/clients"), { include_archived: true }),
+    api.get(app.path("/settings")),
   ]);
+  /** The text about who sees the rates only fits the rights that are preset. */
+  const presetRights =
+    settings.accountant_rights.join() === "view_amounts" &&
+    !settings.manager_rights.some((r) => ["view_amounts", "manage_rates"].includes(r));
   const people = members.filter((m) => m.role !== "kiosk");
   const tasks = new Map(); // project → its tasks, only for those that are expanded
   const box = h("div.stack");
@@ -132,7 +137,7 @@ export async function ratesView(app, signal) {
         "section.card",
         {},
         h("p", {}, t("ui.rates.hint")),
-        h("p.hint", {}, t("ui.rates.visible")),
+        presetRights && h("p.hint", {}, t("ui.rates.visible")),
         manage && field(t("ui.rates.currency"), chosen, t("ui.rates.currency_hint")),
       ),
       h(

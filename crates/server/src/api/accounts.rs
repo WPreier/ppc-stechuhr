@@ -9,8 +9,9 @@
 use std::collections::HashMap;
 
 use super::entries::check_reason;
+use super::settings::Settings;
 use super::*;
-use crate::leave::{Holidays, Person};
+use crate::leave::Holidays;
 use crate::worktime::{self, Account, Day, Schedule};
 
 /// Longest period in one answer, in days.
@@ -69,8 +70,8 @@ pub(super) async fn schedules(
 async fn load(
     tx: &Transaction<'_>,
     org: Uuid,
-    source: &str,
-    people: HashMap<Uuid, Person>,
+    settings: &Settings,
+    people: absences::People,
     holidays: &Holidays,
     user: Option<Uuid>,
     until: Day,
@@ -88,16 +89,20 @@ async fn load(
         )
         .await?;
     for r in &members {
-        out.insert(r.get(0), Account { today: r.get(1), ..Account::default() });
+        out.insert(
+            r.get(0),
+            Account { today: r.get(1), counts_today: settings.account_counts_today, ..Account::default() },
+        );
     }
-    for (id, person) in people {
+    for (id, person) in people.known {
         if let (Some(a), Some(first)) = (out.get_mut(&id), person.schedules.first()) {
             let days = first.from..=until.max(a.today);
             a.off = days.map(|d| (d, person.off(holidays, d))).filter(|(_, off)| *off > 0).collect();
             a.schedules = person.schedules;
         }
     }
-    let actual = tx.query(if source == "clock" { CLOCK_SQL } else { ENTRIES_SQL }, &[&org, &user]).await?;
+    let actual =
+        tx.query(if settings.time_account_source == "clock" { CLOCK_SQL } else { ENTRIES_SQL }, &[&org, &user]).await?;
     for r in &actual {
         if let Some(a) = out.get_mut(&r.get(0)) {
             a.actual.insert(r.get(1), r.get(2));
@@ -122,7 +127,7 @@ async fn load(
     Ok(out)
 }
 
-fn week(minutes: Vec<i16>) -> Result<[i16; 7], ApiError> {
+pub(super) fn week(minutes: Vec<i16>) -> Result<[i16; 7], ApiError> {
     minutes.try_into().map_err(|_| ApiError::unprocessable("invalid_value", "error.invalid_value"))
 }
 
@@ -130,17 +135,13 @@ fn week_minutes(s: &Schedule) -> i64 {
     s.minutes.iter().map(|m| i64::from(*m)).sum()
 }
 
-pub(super) async fn source(tx: &Transaction<'_>, org: Uuid) -> Result<String, ApiError> {
-    Ok(tx.query_one("SELECT time_account_source FROM organization WHERE id = $1", &[&org]).await?.get(0))
-}
-
 /// Balances of everyone who records time.
 pub(super) async fn list(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
     let m = enter_org(tx, s, org, Permission::ViewTeam).await?;
-    let source = source(tx, m.org).await?;
+    let settings = Settings::load(tx, m.org).await?;
     let holidays = holidays::halves(&holidays::load(tx, m.org).await?);
     let people = absences::load(tx, m.org, None).await?;
-    let accounts = load(tx, m.org, &source, people, &holidays, None, 0).await?;
+    let accounts = load(tx, m.org, &settings, people, &holidays, None, 0).await?;
     let rows = tx
         .query(
             "SELECT u.id, u.name, m.status FROM membership m JOIN app_user u ON u.id = m.user_id
@@ -163,7 +164,7 @@ pub(super) async fn list(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiRes
             }))
         })
         .collect();
-    Ok(json_resp(StatusCode::OK, &json!({ "source": source, "accounts": list })))
+    Ok(json_resp(StatusCode::OK, &json!({ "source": settings.time_account_source, "accounts": list })))
 }
 
 /// Day by day for a period, with schedules and bookings.
@@ -178,13 +179,15 @@ pub(super) async fn get(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: U
     if to - from >= MAX_DAYS {
         return Err(ApiError::unprocessable("report_too_large", "error.report_too_large"));
     }
-    let source = source(tx, m.org).await?;
+    let settings = Settings::load(tx, m.org).await?;
     let holidays = holidays::load(tx, m.org).await?;
     let off = holidays::halves(&holidays);
     let people = absences::load(tx, m.org, Some(user)).await?;
-    let person = people.get(&user).cloned().unwrap_or_default();
-    let account =
-        load(tx, m.org, &source, people, &off, Some(user), to).await?.remove(&user).ok_or_else(ApiError::not_found)?;
+    let person = people.get(user).clone();
+    let account = load(tx, m.org, &settings, people, &off, Some(user), to)
+        .await?
+        .remove(&user)
+        .ok_or_else(ApiError::not_found)?;
     let who = tx.query_one("SELECT name, time_zone FROM app_user WHERE id = $1", &[&user]).await?;
 
     let schedules: Vec<Value> = tx
@@ -225,7 +228,8 @@ pub(super) async fn get(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: U
             "user_id": user,
             "name": who.get::<_, String>(0),
             "time_zone": who.get::<_, String>(1),
-            "source": source,
+            "source": settings.time_account_source,
+            "counts_today": settings.account_counts_today,
             "today": worktime::iso(account.today),
             "balance_seconds": account.balance(account.today),
             "from": from_text,
@@ -265,14 +269,18 @@ fn booking_json(r: &tokio_postgres::Row) -> Value {
     })
 }
 
-/// Permission to change accounts, for an existing member. Changes to one account run one after the other.
+/// Permission to change accounts, for an existing member; one's own only for those who also decide on their own
+/// absences. Changes to one account run one after the other.
 pub(super) async fn enter_account(
     tx: &Transaction<'_>,
     s: &Session,
     org: Uuid,
     user: Uuid,
 ) -> Result<Member, ApiError> {
-    let m = enter_org(tx, s, org, Permission::ManageMembers).await?;
+    let m = enter_org(tx, s, org, Permission::ManageHours).await?;
+    if user == s.user_id && !m.allows(Permission::DecideOwn) {
+        return Err(ApiError::forbidden());
+    }
     tx.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&format!("account:{org}:{user}")]).await?;
     tx.query_opt("SELECT 1 FROM membership WHERE organization_id = $1 AND user_id = $2", &[&m.org, &user])
         .await?

@@ -1,7 +1,7 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-/** Time off: requests, sick leave, what is left of the leave, public holidays; for managers those of everyone. */
+/** Time off: requests, sick leave, what is left of the leave, public holidays; of everyone, for members only who is away. */
 
 import { dayKey, period } from "../time.js";
 import { busy, check, field, formDialog, h, iconButton, select, toast } from "../ui.js";
@@ -14,16 +14,20 @@ const WEEKS_OF_LEAVE = 5;
 export async function absencesView(app, signal) {
   const { t, api } = app;
   const team = app.can("viewTeam");
-  const correct = app.can("correctTeam");
-  const manage = app.can("manageMembers");
+  const settings = await api.get(app.path("/settings"));
   const today = () => dayKey(api.now(), app.zone);
   const fail = (e) => signal.aborted || toast(e.message, { error: true });
   const number = (n) => app.i18n.number(n || 0); // never "-0"
-  const decides = (id) => (id === app.me.id ? manage : correct);
+  const decides = (id) => app.can(id === app.me.id ? "decideOwn" : "decideTeam");
+  /** Whether entitlement and bookings of this person can be changed. */
+  const manages = (id) => app.can("manageHours") && (id !== app.me.id || app.can("decideOwn"));
+  const needsApproval = (kind) => (kind === "sick" ? settings.sick_approval : settings.absence_approval);
+  /** Colleagues only learn the kind if the organisation wants so. */
+  const kindName = (a) => t(a.kind ? `ui.absence.kind.${a.kind}` : "ui.absence.away");
 
   let person = team ? null : app.me.id; // null: everyone
   let year = Number(today().slice(0, 4));
-  let people = []; // for the selection lists
+  let people = team ? [] : [{ user_id: app.me.id, name: app.me.name }]; // for the selection lists
   const head = h("div.head");
   const box = h("div.stack", { "aria-live": "polite" });
   let latest = 0; // only the last request is drawn
@@ -34,7 +38,10 @@ export async function absencesView(app, signal) {
     const accounts = team ? get("/leave-accounts") : { accounts: [] };
     let account;
     let content;
-    if (person === null) {
+    if (person === null && !team) {
+      const { absences } = await get("/absences", { status: "approved", from: today() });
+      content = () => [section(t("ui.absence.upcoming"), absences)];
+    } else if (person === null) {
       const [list, requested, coming] = await Promise.all([
         accounts,
         get("/absences", { status: "requested" }),
@@ -53,7 +60,7 @@ export async function absencesView(app, signal) {
         get("/absences", { user_id: person, from: `${year}-01-01`, to: `${year}-12-31` }),
         get("/holidays", { year }),
       ]);
-      people = list.accounts;
+      if (team) people = list.accounts;
       account = leaveAccount;
       content = () => [leave(account), section(t("ui.absence.title"), absences, years()), publicHolidays(holidays)];
     }
@@ -70,17 +77,15 @@ export async function absencesView(app, signal) {
   function drawHead(account) {
     head.replaceChildren(
       h("h1", {}, t("ui.absence.title")),
-      team
-        ? select([[null, t("ui.reports.all")], ...people.map((a) => [a.user_id, a.name])], person, {
-            "aria-label": t("ui.entries.person"),
-            onchange: (e) => show(e.target.value || null),
-          })
-        : "",
-      manage && account ? h("button", { type: "button", onclick: () => entitlementDialog(account) }, t("ui.leave.entitlement")) : "",
-      manage && account?.entitlements.length
+      select([[null, t("ui.reports.all")], ...people.map((a) => [a.user_id, a.name])], person, {
+        "aria-label": t("ui.entries.person"),
+        onchange: (e) => show(e.target.value || null),
+      }),
+      account && manages(account.user_id) ? h("button", { type: "button", onclick: () => entitlementDialog(account) }, t("ui.leave.entitlement")) : "",
+      account?.entitlements.length && manages(account.user_id)
         ? h("button", { type: "button", onclick: () => bookDialog(account) }, t("ui.leave.book"))
         : "",
-      person === null || person === app.me.id || correct
+      person === null || person === app.me.id || app.can("decideTeam")
         ? h("button.primary", { type: "button", onclick: addDialog }, t("ui.absence.add"))
         : "",
     );
@@ -113,11 +118,14 @@ export async function absencesView(app, signal) {
     );
   }
 
+  /** What needed no approval can be taken back in the same way; sick leave is for others to correct. */
+  const free = (a) => a.status === "approved" && a.kind !== "sick" && !settings.absence_approval;
+
   function row(a) {
     const closed = a.status === "rejected" || a.status === "cancelled";
     const short = { day: "numeric", month: "short", year: "numeric" };
     const dates = a.from === a.to ? [a.from] : [a.from, a.to];
-    const kind = t(`ui.absence.kind.${a.kind}`);
+    const kind = kindName(a);
     const mine = a.user_id === app.me.id;
     const decide = (what, label, props = {}) =>
       h("button", { type: "button", "aria-label": `${label}: ${kind}, ${a.name}`, onclick: () => what(a), ...props }, label);
@@ -132,7 +140,7 @@ export async function absencesView(app, signal) {
           "span.row-meta",
           {},
           h("span.row-times", {}, dates.map((d) => app.day(d, { weekday: "short", ...short })).join(" – ")),
-          h("span", {}, a.half_day ? t("ui.absence.half") : `${t("ui.absence.days")}: ${number(a.days)}`),
+          a.half_day ? h("span", {}, t("ui.absence.half")) : a.days !== undefined && h("span", {}, `${t("ui.absence.days")}: ${number(a.days)}`),
           (a.status === "requested" || closed) && h("span.tag", {}, t(`ui.absence.status.${a.status}`)),
         ),
         a.note && h("span.hint", {}, a.note),
@@ -143,7 +151,7 @@ export async function absencesView(app, signal) {
           "div.row-actions",
           {},
           a.status === "requested" && decides(a.user_id) && [decide(approve, t("ui.absence.approve")), decide(reject, t("ui.absence.reject"))],
-          a.status === "requested" && mine && !manage && decide(withdraw, t("ui.absence.withdraw")),
+          mine && !decides(a.user_id) && (a.status === "requested" || free(a)) && decide(withdraw, t("ui.absence.withdraw")),
           a.status === "approved" && decides(a.user_id) && decide(cancel, t("ui.absence.cancel")),
         ),
     );
@@ -164,7 +172,7 @@ export async function absencesView(app, signal) {
     const reason = h("input", { type: "text", required, minlength: "3", maxlength: "500" });
     formDialog(
       t,
-      { title: `${label}: ${t(`ui.absence.kind.${a.kind}`)}, ${a.name}`, label, danger: true },
+      { title: `${label}: ${kindName(a)}, ${a.name}`, label, danger: true },
       () => change(a, what, reason.value.trim() ? { reason: reason.value } : {}),
       field(t("ui.entries.reason"), reason),
     );
@@ -173,7 +181,7 @@ export async function absencesView(app, signal) {
   const dayInput = (value, props) => h("input", { type: "date", required: true, min: "2000-01-01", max: "2099-12-31", value, ...props });
 
   function addDialog() {
-    const choices = correct ? people.map((a) => [a.user_id, a.name]) : [];
+    const choices = app.can("decideTeam") ? people.map((a) => [a.user_id, a.name]) : [];
     const who = select(choices, person ?? app.me.id, { onchange: () => update() });
     const kind = select(KINDS.map((k) => [k, t(`ui.absence.kind.${k}`)]), "vacation", { onchange: () => update() });
     const from = dayInput(today(), {
@@ -190,12 +198,12 @@ export async function absencesView(app, signal) {
     const update = () => {
       const user = choices.length ? who.value : app.me.id;
       const sick = kind.value === "sick";
-      half.el.hidden = from.value !== to.value;
+      half.el.hidden = !settings.absence_half_days || from.value !== to.value;
       noteField.hidden = sick; // no place for a diagnosis
       hint.textContent = [
-        sick && t("ui.absence.sick_hint"),
+        sick && !needsApproval("sick") && t("ui.absence.sick_hint"),
         kind.value === "time_in_lieu" && t("ui.absence.lieu_hint"),
-        !sick && !decides(user) && t("ui.absence.request_hint"),
+        needsApproval(kind.value) && !decides(user) && t("ui.absence.request_hint"),
       ]
         .filter(Boolean)
         .join(" ");
@@ -211,7 +219,7 @@ export async function absencesView(app, signal) {
           kind: kind.value,
           from: from.value,
           to: to.value,
-          half_day: half.input.checked && from.value === to.value,
+          half_day: !half.el.hidden && half.input.checked,
           ...(kind.value !== "sick" && note.value.trim() && { note: note.value }),
           ...(user !== app.me.id && { user_id: user }),
         });
@@ -302,6 +310,7 @@ export async function absencesView(app, signal) {
             ),
           ),
           line("ui.leave.taken", -y.taken_days, true),
+          line("ui.leave.lapsed", -y.lapsed_days),
           line("ui.leave.planned", -y.planned_days, true),
           h("tr.group", {}, h("th", { scope: "row" }, t("ui.leave.left")), h("td", {}, number(y.left_days))),
         ),
@@ -314,7 +323,7 @@ export async function absencesView(app, signal) {
 
   async function entitlementDialog(account) {
     // Suggestion: five weeks, counted in the working days of this person.
-    let workdays = 5;
+    let workdays = settings.work_week.filter(Boolean).length;
     try {
       const day = account.today;
       const { schedules } = await api.get(app.path(`/time-accounts/${account.user_id}`), { from: day, to: day });
@@ -361,7 +370,7 @@ export async function absencesView(app, signal) {
         await load();
         toast(t("ui.common.saved"));
       },
-      h("p.hint", {}, t("ui.leave.entitlement_hint")),
+      settings.leave_carry_years === null && h("p.hint", {}, t("ui.leave.entitlement_hint")),
       existing.length > 0 && h("ul.rows", {}, existing),
       h("div.pair", {}, field(t("ui.leave.start"), from), field(t("ui.leave.per_year"), amount)),
     );

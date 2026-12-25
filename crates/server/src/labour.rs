@@ -15,14 +15,8 @@ use crate::worktime::{Day, weekday};
 
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
-/// Working time from which a break is due (§ 11 (1) AZG), in minutes.
-const BREAK_AFTER: i64 = 6 * 60;
-/// Shorter interruptions are not part of the break (§ 11 (1) AZG).
-const SHORTEST_BREAK: i64 = 600;
 /// A break in a split shift can be this long (§ 12 (2a) AZG); overnight it is a rest period that is too short.
 pub(crate) const LONG_BREAK: i64 = 3 * HOUR;
-/// Limit for the average of the reference period (§ 9 (4) AZG), in minutes.
-const AVERAGE: i64 = 48 * 60;
 /// The rest on a public holiday may begin this long after midnight (§ 7 (1) ARG).
 const HOLIDAY_START: i64 = 6 * HOUR;
 
@@ -47,13 +41,21 @@ impl Work {
 pub struct Limits {
     pub daily_hours: i16,
     pub weekly_hours: i16,
+    /// Average of the reference period (§ 9 (4) AZG) and its length.
+    pub average_hours: i16,
     pub average_weeks: i16,
+    /// Working time from which a break is due (§ 11 (1) AZG).
+    pub break_after_hours: i16,
+    /// Shorter interruptions are not part of the break (§ 11 (1) AZG).
+    pub break_part_minutes: i16,
     /// `None`: breaks are not checked.
     pub break_minutes: Option<i16>,
     pub daily_rest_hours: i16,
     pub weekly_rest_hours: i16,
-    /// Warn about work on Sundays and public holidays.
+    /// Warn about work on rest days and public holidays.
     pub days_off: bool,
+    /// Weekly rest days, Monday to Sunday.
+    pub rest_days: [bool; 7],
 }
 
 /// Time off that counts as worked in the average (`credit`), up to the agreed hours of the day, in seconds.
@@ -80,6 +82,8 @@ pub enum Rule {
     Break,
     DailyRest,
     Sunday,
+    /// A weekly rest day other than Sunday.
+    RestDay,
     Holiday,
     WeeklyMax,
     WeeklyRest,
@@ -94,6 +98,7 @@ impl Rule {
             Self::Break => "break",
             Self::DailyRest => "daily_rest",
             Self::Sunday => "sunday",
+            Self::RestDay => "rest_day",
             Self::Holiday => "holiday",
             Self::WeeklyMax => "weekly_max",
             Self::WeeklyRest => "weekly_rest",
@@ -139,7 +144,7 @@ pub fn check(r: &Record, limits: &Limits, holidays: &BTreeSet<Day>) -> Vec<Warni
     let mut out = Vec::new();
     shifts(r, limits, &mut out);
     if limits.days_off {
-        days_off(r, holidays, &mut out);
+        days_off(r, limits, holidays, &mut out);
     }
     weeks(r, limits, &mut out);
     out.sort_unstable();
@@ -160,7 +165,7 @@ fn shifts(r: &Record, limits: &Limits, out: &mut Vec<Warning>) {
         }
         if let Some(due) = limits.break_minutes.map(i64::from)
             && over
-            && worked > BREAK_AFTER
+            && worked > hours(limits.break_after_hours)
             && pause < due
         {
             warn(Rule::Break, pause, due);
@@ -187,7 +192,7 @@ fn shifts(r: &Record, limits: &Limits, out: &mut Vec<Warning>) {
         }
         let s = current.get_or_insert(Shift { day: w.day, end: w.from, worked: 0, pause: 0 });
         let gap = w.from - s.end;
-        if gap >= SHORTEST_BREAK {
+        if gap >= i64::from(limits.break_part_minutes) * 60 {
             s.pause += gap;
         }
         s.worked += w.end() - w.from;
@@ -201,14 +206,17 @@ fn shifts(r: &Record, limits: &Limits, out: &mut Vec<Warning>) {
     out.append(&mut short);
 }
 
-fn days_off(r: &Record, holidays: &BTreeSet<Day>, out: &mut Vec<Warning>) {
+fn days_off(r: &Record, limits: &Limits, holidays: &BTreeSet<Day>, out: &mut Vec<Warning>) {
     let mut worked: BTreeMap<(Day, Rule), i64> = BTreeMap::new();
     for w in &r.work {
         // A public holiday on a Sunday follows the rules for Sundays (§ 7 (7) ARG).
-        let (rule, from) = if weekday(w.day) == 6 {
+        let day = weekday(w.day);
+        let (rule, from) = if limits.rest_days[day] && day == 6 {
             (Rule::Sunday, w.from)
         } else if holidays.contains(&w.day) {
             (Rule::Holiday, w.from.max(w.midnight + HOLIDAY_START))
+        } else if limits.rest_days[day] {
+            (Rule::RestDay, w.from)
         } else {
             continue;
         };
@@ -268,12 +276,13 @@ fn weeks(r: &Record, limits: &Limits, out: &mut Vec<Warning>) {
     }
     // Every period of consecutive weeks counts (ECJ C-254/18), as soon as its last week is over.
     let span = Day::from(limits.average_weeks);
+    let most = hours(limits.average_hours);
     let mut end = monday(first.day) + 7;
     while end <= r.today {
         let sum: i64 = counted.range(end - 7 * span..end).map(|(_, s)| s).sum();
         let average = sum / 60 / i64::from(span);
-        if average > AVERAGE {
-            out.push(Warning { day: end - 1, rule: Rule::WeeklyAverage, minutes: Some(average), limit: Some(AVERAGE) });
+        if average > most {
+            out.push(Warning { day: end - 1, rule: Rule::WeeklyAverage, minutes: Some(average), limit: Some(most) });
         }
         end += 7;
     }
@@ -286,11 +295,15 @@ mod tests {
     const LIMITS: Limits = Limits {
         daily_hours: 12,
         weekly_hours: 60,
+        average_hours: 48,
         average_weeks: 17,
+        break_after_hours: 6,
+        break_part_minutes: 10,
         break_minutes: Some(30),
         daily_rest_hours: 11,
         weekly_rest_hours: 36,
         days_off: true,
+        rest_days: [false, false, false, false, false, false, true],
     };
 
     /// Monday 21 December 2026.
@@ -349,6 +362,10 @@ mod tests {
         let nine = 9.0 / 60.0;
         let coffee = [(0, 8.0, 10.0), (0, 10.0 + nine, 12.0), (0, 12.25, 15.0), (0, 15.0 + nine, 17.0)];
         assert_eq!(found(&coffee), [(0, "break", Some(15))], "parts below ten minutes do not count");
+        let other = Limits { break_part_minutes: 9, ..LIMITS };
+        assert_eq!(lines(&record(&coffee), &other), []);
+        let other = Limits { break_after_hours: 9, ..LIMITS };
+        assert_eq!(lines(&record(&coffee), &other), []);
         let off = Limits { break_minutes: None, ..LIMITS };
         assert_eq!(lines(&record(&[(0, 8.0, 17.0)]), &off), []);
 
@@ -392,6 +409,11 @@ mod tests {
         assert_eq!(found(&[(3, 23.5, 31.0)]), [(3, "break", Some(0)), (4, "holiday", Some(60))]);
         let off = Limits { days_off: false, ..LIMITS };
         assert_eq!(lines(&record(&[(4, 10.0, 12.0), (6, 10.0, 12.0)]), &off), []);
+        // Closed on Mondays and Fridays instead of Sundays
+        let other = Limits { rest_days: [true, false, false, false, true, false, false], ..LIMITS };
+        let r = record(&[(4, 10.0, 12.0), (6, 10.0, 12.0), (7, 4.0, 6.0), (13, 10.0, 12.0)]);
+        let expected = [(4, "holiday", Some(120)), (7, "rest_day", Some(120)), (13, "holiday", Some(120))];
+        assert_eq!(lines(&r, &other), expected);
     }
 
     fn days(week: Day, range: std::ops::Range<Day>, hours: f64) -> Vec<(Day, f64, f64)> {
@@ -441,6 +463,8 @@ mod tests {
         assert_eq!(found(&weeks(16, 10.0)), [], "too short to exceed the average for certain");
         assert_eq!(found(&weeks(17, 10.0)), [(18 * 7 + 6, "weekly_average", Some(3000))]);
         assert_eq!(found(&weeks(18, 10.0)).len(), 2, "every period of 17 weeks counts");
+        let higher = Limits { average_hours: 50, ..LIMITS };
+        assert_eq!(lines(&record(&weeks(17, 10.0)), &higher), []);
         let longer = Limits { average_weeks: 26, ..LIMITS };
         assert_eq!(lines(&record(&weeks(17, 10.0)), &longer), []);
 

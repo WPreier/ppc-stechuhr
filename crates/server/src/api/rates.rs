@@ -26,7 +26,7 @@ impl Money {
             Some("costs") => (Self::Costs, Permission::ManageRates),
             Some(_) => return Err(ApiError::bad_request("invalid_input", "error.invalid_input")),
         };
-        if m.role.allows(needed) { Ok(money) } else { Err(ApiError::forbidden()) }
+        if m.allows(needed) { Ok(money) } else { Err(ApiError::forbidden()) }
     }
 
     pub(super) fn as_str(self) -> &'static str {
@@ -91,7 +91,7 @@ pub(super) async fn currency(tx: &Transaction<'_>, org: Uuid) -> Result<String, 
 /// All rates that apply or will apply, the latest first; cost rates only for those who manage them.
 pub(super) async fn list(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
     let m = enter_org(tx, s, org, Permission::ViewAmounts).await?;
-    let costs = m.role.allows(Permission::ManageRates);
+    let costs = m.allows(Permission::ManageRates);
     let rows = tx
         .query(
             &format!(
