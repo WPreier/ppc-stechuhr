@@ -35,6 +35,7 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 | Master data (0.2.3) | clients, projects, tasks, tags: create, change, archive; tags on time entries | E2E |
 | Members (0.2.3) | change role and status, invite, revoke, accept (new or existing account); schema 0003 | unit + E2E |
 | Web interface (0.2.4) | PWA without third-party libraries: sign-in with second factor, clocking, timer, time entries, master data, members, invitations, settings; not deployed yet ([WEB.md](WEB.md)) | Node; browser flows checked with a script outside CI |
+| Reports | grouped totals and single entries as JSON, CSV and PDF; own PDF writer with embedded Roboto glyphs; exports in the audit chain | unit + E2E + Node; files checked with `qpdf` and `pdftotext` outside CI |
 
 ## Open in phase 1
 

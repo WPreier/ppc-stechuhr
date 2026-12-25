@@ -61,6 +61,22 @@ export function weekStart(key) {
   return addDays(key, -((new Date(`${key}T00:00:00Z`).getUTCDay() + 6) % 7));
 }
 
+/**
+ * First and last day of `week`, `last_week`, `month`, `last_month` or `year`, seen from the day `today`.
+ */
+export function period(name, today) {
+  const [year, month] = today.split("-").map(Number);
+  const day = (y, m, d) => new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10);
+  const monday = weekStart(today);
+  return {
+    week: [monday, addDays(monday, 6)],
+    last_week: [addDays(monday, -7), addDays(monday, -1)],
+    month: [day(year, month, 1), day(year, month + 1, 0)],
+    last_month: [day(year, month - 1, 1), day(year, month, 0)],
+    year: [day(year, 1, 1), day(year, 12, 31)],
+  }[name];
+}
+
 /** Start of a day as a point in time in milliseconds. */
 export const dayStart = (key, tz) => Date.parse(fromInput(`${key}T00:00`, tz));
 

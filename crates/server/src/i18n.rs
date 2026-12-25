@@ -319,7 +319,7 @@ mod tests {
                         lit.starts_with(p)
                             && lit.bytes().all(|b| b.is_ascii_lowercase() || b"._0123456789".contains(&b))
                     };
-                    if is_key("error.") {
+                    if is_key("error.") || is_key("ui.") {
                         assert!(de.contains_key(lit), "{lit} in {}", path.display());
                         seen += 1;
                     } else if ["log.", "cfg.", "cli.", "err."].into_iter().any(is_key) {

@@ -24,7 +24,7 @@ the principles.
 
 - **Rate limits:** headers `RateLimit-Policy` / `RateLimit` (IETF draft), 429 with `Retry-After`.
 
-## Implemented (0.2.3)
+## Implemented
 
 Base `/api/v1`, reachable only through SeDat. Errors as RFC 9457 with a stable `code`.
 
@@ -58,6 +58,8 @@ Base `/api/v1`, reachable only through SeDat. Errors as RFC 9457 with a stable `
 | `GET` | `/orgs/{org}/clients?include_archived=`, `/tags?include_archived=` | `TrackOwn` | clients, tags |
 | `POST` | `/orgs/{org}/clients`, `/tags` | `ManageProjects` | `{name}`; tag names are unique per tenant (409 `conflict`) |
 | `PATCH` | `/orgs/{org}/clients/{id}`, `/tags/{id}` | `ManageProjects` | `{name?, archived?}` |
+| `GET` | `/orgs/{org}/reports/summary?from=&to=&group=&then=` | `TrackOwn`, other people `ViewTeam` | hours grouped by `person`, `client`, `project` (default), `task`, `week` or `day`, optionally with a second level `then` |
+| `GET` | `/orgs/{org}/reports/detailed?from=&to=` | `TrackOwn`, other people `ViewTeam` | single entries with names |
 | `GET` | `/orgs/{org}/members` | `ViewTeam` | members with role, status and `account_disabled` (disabled by operations for all tenants) |
 | `PATCH` | `/orgs/{org}/members/{user_id}` | `ManageMembers` | `{role?, status?: "active"\|"disabled"}` |
 | `GET` | `/orgs/{org}/invitations` | `ManageMembers` | open invitations |
@@ -78,6 +80,8 @@ Rules:
 - **PATCH:** fields that are not named stay unchanged. `null` is only allowed for `project_id`, `task_id` and `client_id` and removes the reference. If the project changes without a new `task_id`, the task is dropped. `billable` stays unchanged when the project changes.
 - **Time entries:** end after start (422 `invalid_range`), not in the future (422 `in_future`, one minute of tolerance), no overlap with the person's own entries or the running timer (409 `time_entry_overlap`). Setting `end_at` on the running timer stops it.
 - **Reason:** 3 to 500 characters, mandatory when voiding and for other people's entries (422 `reason_required`). Voided entries can no longer be changed (409 `voided`). The old and new value of every changed field are in the audit chain.
+- **Reports:** `from` and `to` are days (`YYYY-MM-DD`), both included and mandatory. An entry belongs to the day on which it starts, in the time zone of the person's profile; weeks start on Monday. Further filters: `user_id`, `client_id`, `project_id`. Without `user_id` a report covers everyone if the role has `ViewTeam`, otherwise only the person asking. Voided entries and running timers do not count; `running` says how many timers were left out. Durations are whole seconds per entry, so that the lines add up to the total.
+- **Report formats:** `format=json` (default), `csv` or `pdf`; the files follow `Accept-Language`. CSV is UTF-8 with a byte order mark and ISO dates; the separator is `;` with a decimal comma, in English `,` with a decimal point. Texts that a spreadsheet would run as a formula start with `'`. JSON shows at most 1,000 single entries (`total.entries` has the full number). More than 20,000 lines are refused with 422 `report_too_large`. CSV and PDF exports are recorded in the audit chain (`report.export`).
 - **Archiving:** `archived: true` hides master data and blocks it for new references (422 `archived` for projects, otherwise `invalid_reference`); existing entries keep it, `false` brings it back. Projects of an archived client stay active. Nothing is deleted.
 - **Members:** nobody can change their own membership (409 `own_membership`); only an owner changes an owner. Role and status take effect with the next request. A running timer keeps running when a member is disabled and has to be ended with `PATCH`.
 - **Invitations:** valid for 7 days and once; a new invitation to the same address replaces the open one. It is only valid while the inviting person may still assign the role (otherwise 422 `invitation_invalid`). If the address already has an account: 409 `account_exists`, then sign in and use `/me/invitations/accept`; the address has to match (403 `invitation_email`). Accepting counts towards the sign-in rate limit.
@@ -91,7 +95,6 @@ Rules:
 | `POST` | `/auth/webauthn/begin` · `/auth/webauthn/finish` | passkey sign-in |
 | `POST` | `/auth/logout` | end the session |
 | `GET` | `/me` | own profile, roles, settings |
-| `GET` | `/orgs/{org}/reports/summary` · `/detailed` · `/weekly` | reports (`format=json|csv|pdf`) |
 | `GET/POST` | `/orgs/{org}/timesheets` · `/{id}/submit` · `/{id}/approve` · `/{id}/reject` | approvals |
 | `GET/POST` | `/orgs/{org}/time-off/requests` | time-off requests |
 | `GET/POST/DELETE` | `/orgs/{org}/api-tokens` | API tokens |

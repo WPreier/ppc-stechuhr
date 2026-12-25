@@ -894,6 +894,73 @@ dialog .tag-list {
   color: var(--ink);
 }
 
+.report-choice {
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+}
+
+.stack > section.report-choice {
+  gap: 0.75rem;
+}
+
+.report-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.25rem;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.report-total strong {
+  color: var(--ink);
+  font-size: 1.75rem;
+  line-height: 1;
+}
+
+.report table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+.report th,
+.report td {
+  padding: 0.5rem 0;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: baseline;
+}
+
+.report td,
+.report th[scope="col"]:not(:first-child) {
+  padding-inline-start: 1rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.report th[scope="col"] {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.report th[scope="row"] {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.report .group > th[scope],
+.report .group > td {
+  font-weight: 700;
+}
+
+.report .group .hint {
+  font-weight: 400;
+}
+
+.report .sub th {
+  padding-inline-start: 1.25rem;
+}
+
 .qr {
   inline-size: 14rem;
   max-inline-size: 100%;
@@ -1012,5 +1079,9 @@ dialog .tag-list {
 
   .week-total {
     flex-basis: 100%;
+  }
+
+  .report-choice {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

@@ -12,6 +12,15 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-25
+
+### Added
+
+- Reports: hours by person, client, project, task, week or day, optionally with a second level, or as single entries; filtered by period, person, client and project. Managers, administrators and accounting see everyone, members see themselves ([docs/WEB.md](docs/WEB.md), [docs/API.md](docs/API.md)).
+- Export of every report as PDF and as CSV that spreadsheets open directly, in the language of the person. Each export is recorded in the audit log.
+- `GET /orgs/{org}/reports/summary` and `/reports/detailed` with `format=json|csv|pdf`.
+- The PDF writer is part of PPC-Time and needs no library. It embeds the font Roboto 2.138 (Apache-2.0), the first third-party file in the program ([docs/DEPENDENCIES.md](docs/DEPENDENCIES.md)).
+
 ### Changed
 
 - Project plan: all functions from the Clockify comparison are decided; ten come next. The kiosk terminal, invoices, expenses, scheduling and OIDC, among others, are no longer planned ([docs/PLAN.md](docs/PLAN.md)).

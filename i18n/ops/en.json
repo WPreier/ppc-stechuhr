@@ -134,6 +134,7 @@
   "log.what.database": "Database",
   "log.what.hash_slots": "Hash slots",
   "log.what.password_hash": "Password hash",
+  "log.what.report": "Report",
   "log.what.role": "Role",
   "log.what.tenant": "Organisation",
   "log.what.totp": "TOTP"

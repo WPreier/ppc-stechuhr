@@ -21,6 +21,7 @@ export function h(selector, props = {}, ...children) {
 const SVG = "http://www.w3.org/2000/svg";
 const ICONS = {
   clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2",
+  chart: "M4 20h16M7 16v-5M12 16V5M17 16V9",
   folder: "M3 6h6l2 2h10v11H3z",
   people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6M18 14.5c2 .8 3.5 2.8 3.5 5.5",
   gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",

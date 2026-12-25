@@ -57,7 +57,7 @@ crates/server/
   rbac                  roles, rights, tenant boundaries
   store                 PostgreSQL (tokio-postgres), migrations, tenant context (RLS)
   audit                 hash chain, export, verification
-  report                aggregation, CSV/JSON/PDF generation
+  report, pdf           CSV and PDF files for reports; own PDF writer, embedded font Roboto
   mcon                  M-Con client (HMAC v2) + webhook receiver (webhook v2)
   altcha                ALTCHA verification (compatible with tannbru)
   acmehook              receiver for the secure-acme-dns webhook (X-Signature-256)

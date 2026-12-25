@@ -46,7 +46,8 @@ struct Auth {
     lang: Option<&'static str>,
 }
 
-async fn call(addr: SocketAddr, method: &str, path: &str, auth: &Auth, body: Option<Value>) -> Resp {
+/// Status, headers and unchanged body of a response.
+async fn raw(addr: SocketAddr, method: &str, path: &str, auth: &Auth, body: Option<Value>) -> (u16, String, Vec<u8>) {
     let mut head = format!("{method} {path} HTTP/1.1\r\nHost: time.ppc.at\r\nConnection: close\r\n");
     if let Some(t) = &auth.bearer {
         head.push_str(&format!("Authorization: Bearer {t}\r\n"));
@@ -69,10 +70,14 @@ async fn call(addr: SocketAddr, method: &str, path: &str, auth: &Auth, body: Opt
     s.write_all(head.as_bytes()).await.unwrap();
     let mut out = Vec::new();
     tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut out)).await.unwrap().unwrap();
-    let text = String::from_utf8(out).unwrap();
-    let (headers, body) = text.split_once("\r\n\r\n").unwrap();
-    let status = headers[9..12].parse().unwrap();
-    let body = if body.is_empty() { Value::Null } else { serde_json::from_str(body).unwrap() };
+    let split = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let headers = String::from_utf8(out[..split].to_vec()).unwrap();
+    (headers[9..12].parse().unwrap(), headers, out.split_off(split + 4))
+}
+
+async fn call(addr: SocketAddr, method: &str, path: &str, auth: &Auth, body: Option<Value>) -> Resp {
+    let (status, headers, body) = raw(addr, method, path, auth, body).await;
+    let body = if body.is_empty() { Value::Null } else { serde_json::from_slice(&body).unwrap() };
     Resp { status, headers: headers.to_lowercase(), body }
 }
 
@@ -784,4 +789,171 @@ async fn accounts_from_the_console() {
     assert_eq!(r.ownerless, ["PPC"]);
     assert!(admin::set_disabled(&mut e.o, "nobody@ppc.at", true).await.is_err());
     assert!(matches!(admin::verify_audit(&mut e.o, None).await.unwrap(), Verdict::Ok { .. }));
+}
+
+#[tokio::test]
+async fn reports() {
+    let t = common::TestDb::start();
+    let mut o = db::connect(&t.cfg, &t.cfg.owner_role).await.unwrap();
+    db::migrate(&mut o).await.unwrap();
+    let org = admin::create_org(&mut o, "PPC", "Europe/Vienna").await.unwrap();
+    let other = admin::create_org(&mut o, "Fremd GmbH", "Europe/Vienna").await.unwrap();
+    admin::add_user(&mut o, org, "lead@ppc.at", "Boss", Role::Owner, Some(PW)).await.unwrap();
+    let (anna, _) = admin::add_user(&mut o, org, "anna@ppc.at", "Anna", Role::Member, Some(PW)).await.unwrap();
+    admin::add_user(&mut o, org, "konto@ppc.at", "Konto", Role::Accountant, Some(PW)).await.unwrap();
+    admin::add_user(&mut o, other, "stranger@example.at", "Other", Role::Owner, Some(PW)).await.unwrap();
+    let (addr, _stop) = serve(&t).await;
+    let boss = app_login(addr, "lead@ppc.at").await;
+    let worker = app_login(addr, "anna@ppc.at").await;
+    let accountant = app_login(addr, "konto@ppc.at").await;
+    let stranger = app_login(addr, "stranger@example.at").await;
+    let base = format!("/api/v1/orgs/{org}");
+    let post = async |auth: &Auth, path: &str, body: Value| {
+        let r = call(addr, "POST", &format!("{base}{path}"), auth, Some(body)).await;
+        assert_eq!(r.status, 201, "{path} {}", r.body);
+        r.body["id"].as_str().unwrap_or_default().to_owned()
+    };
+    let client = post(&boss, "/clients", json!({ "name": "Müller; Söhne" })).await;
+    let web = post(&boss, "/projects", json!({ "name": "Web", "client_id": client, "billable": true })).await;
+    let admin = post(&boss, "/projects", json!({ "name": "admin", "billable": false })).await;
+    let task = post(&boss, &format!("/projects/{web}/tasks"), json!({ "name": "Design" })).await;
+    let tag = post(&boss, "/tags", json!({ "name": "eilig" })).await;
+    let entry = async |auth: &Auth, start: &str, end: &str, mut more: Value| {
+        more["start_at"] = json!(start);
+        more["end_at"] = json!(end);
+        post(auth, "/time-entries", more).await
+    };
+    // 23:30 UTC on 1 March is already Monday, 2 March, in Vienna. The parts of a second do not count.
+    entry(
+        &worker,
+        "2026-03-01T23:30:00Z",
+        "2026-03-02T01:00:00.9Z",
+        json!({ "project_id": web, "task_id": task, "description": "=HYPERLINK(1)", "tag_ids": [tag] }),
+    )
+    .await;
+    entry(&worker, "2026-03-09T08:00:00Z", "2026-03-09T08:00:30.5Z", json!({ "project_id": admin })).await;
+    entry(&boss, "2026-03-09T09:00:00Z", "2026-03-09T10:00:00Z", json!({ "project_id": web })).await;
+    entry(&boss, "2026-03-31T21:59:00Z", "2026-03-31T22:30:00Z", json!({})).await;
+    entry(&boss, "2026-03-31T22:30:00Z", "2026-03-31T23:30:00Z", json!({})).await; // already April
+    let wrong = entry(&worker, "2026-03-10T08:00:00Z", "2026-03-10T09:00:00Z", json!({})).await;
+    let r =
+        call(addr, "POST", &format!("{base}/time-entries/{wrong}/void"), &worker, Some(json!({ "reason": "falsch" })))
+            .await;
+    assert_eq!(r.status, 200);
+
+    let march = format!("{base}/reports/summary?from=2026-03-01&to=2026-03-31");
+    let get = async |auth: &Auth, path: String| call(addr, "GET", &path, auth, None).await;
+    let names = |v: &Value| {
+        let list = v.as_array().unwrap();
+        list.iter()
+            .map(|g| (g["name"].as_str().unwrap_or("-").to_owned(), g["seconds"].as_i64().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let named = |list: &[(&str, i64)]| list.iter().map(|(n, s)| ((*n).to_owned(), *s)).collect::<Vec<_>>();
+
+    // --- Grouped totals
+    let r = get(&boss, format!("{march}&group=project&then=person")).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["total"], json!({ "seconds": 10_890, "billable_seconds": 9_000, "entries": 4 }));
+    assert_eq!(names(&r.body["groups"]), named(&[("admin", 30), ("Web", 9_000), ("-", 1_860)]));
+    assert_eq!(names(&r.body["groups"][1]["groups"]), named(&[("Anna", 5_400), ("Boss", 3_600)]));
+    assert_eq!(r.body["groups"][1]["parent"], "Müller; Söhne");
+    assert_eq!(r.body["time_zone"], "Europe/Vienna");
+    let r = get(&accountant, format!("{march}&group=week")).await;
+    assert_eq!(names(&r.body["groups"]), named(&[("2026-03-02", 5_400), ("2026-03-09", 3_630), ("2026-03-30", 1_860)]));
+    assert_eq!(r.body["groups"][0]["groups"], json!([]));
+    let r = get(&boss, format!("{march}&group=client&client_id={client}")).await;
+    assert_eq!(names(&r.body["groups"]), named(&[("Müller; Söhne", 9_000)]));
+    let r = get(&boss, format!("{march}&group=task&project_id={web}&user_id={anna}")).await;
+    assert_eq!(names(&r.body["groups"]), named(&[("Design", 5_400)]));
+
+    // --- Members only see themselves, other tenants nothing
+    let r = get(&worker, format!("{march}&group=person")).await;
+    assert_eq!(names(&r.body["groups"]), named(&[("Anna", 5_430)]));
+    let someone = Uuid::now_v7();
+    for format in ["json", "csv", "pdf"] {
+        let r = get(&worker, format!("{march}&format={format}&user_id={someone}")).await;
+        assert_eq!((r.status, r.code()), (403, "forbidden"));
+        let r = get(&stranger, format!("{march}&format={format}")).await;
+        assert_eq!((r.status, r.code()), (404, "not_found"));
+    }
+    let r =
+        get(&stranger, format!("/api/v1/orgs/{other}/reports/detailed?from=2026-03-01&to=2026-03-31&project_id={web}"))
+            .await;
+    assert_eq!((r.status, &r.body["entries"]), (200, &json!([])));
+
+    // --- Invalid requests
+    for query in [
+        "",
+        "?from=2026-03-01",
+        "?from=2026-02-30&to=2026-03-31",
+        "?from=now&to=2026-03-31",
+        "?from=2026-03-01&to=2026-03-31&group=salary",
+        "?from=2026-03-01&to=2026-03-31&format=xlsx",
+        "?from=2026-03-01&to=2026-03-31&client_id=x",
+    ] {
+        let r = get(&boss, format!("{base}/reports/summary{query}")).await;
+        assert_eq!((r.status, r.code()), (400, "invalid_input"), "{query}");
+    }
+    let r = get(&boss, format!("{base}/reports/summary?from=2026-03-02&to=2026-03-01")).await;
+    assert_eq!((r.status, r.code()), (422, "invalid_range"));
+    assert_eq!(get(&boss, format!("{base}/reports/other?from=2026-03-01&to=2026-03-31")).await.status, 404);
+    assert_eq!(call(addr, "POST", &march, &boss, None).await.status, 405);
+
+    // --- Single entries; running timers are mentioned but not counted
+    let detailed = format!("{base}/reports/detailed?from=2026-03-01&to=2026-03-31");
+    let r = get(&boss, detailed.clone()).await;
+    let first = &r.body["entries"][0];
+    assert_eq!((&first["day"], &first["seconds"]), (&json!("2026-03-02"), &json!(5_400)));
+    assert_eq!(
+        (&first["person"], &first["task"], &first["tags"]),
+        (&json!("Anna"), &json!("Design"), &json!(["eilig"]))
+    );
+    assert_eq!(r.body["running"], 0);
+    post(&worker, "/timer/start", json!({})).await;
+    let r = get(&boss, format!("{base}/reports/detailed?from=2026-03-01&to=2099-12-31")).await;
+    assert_eq!((&r.body["running"], &r.body["total"]["entries"]), (&json!(1), &json!(5)));
+
+    // --- CSV in the notation of the language
+    let german = Auth { lang: Some("de-AT"), ..boss.clone() };
+    let (status, headers, body) =
+        raw(addr, "GET", &format!("{march}&group=project&then=person&format=csv"), &german, None).await;
+    assert_eq!(status, 200);
+    let headers = headers.to_lowercase();
+    assert!(headers.contains("content-type: text/csv; charset=utf-8"));
+    assert!(
+        headers.contains("content-disposition: attachment; filename=\"ppc-time-summary_2026-03-01_2026-03-31.csv\"")
+    );
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        "\u{feff}Kunde;Projekt;Person;Dauer;Stunden (dezimal);Abrechenbar\r\n\
+         ;admin;Anna;0:00:30;\"0,0083\";\"0,0000\"\r\n\
+         \"Müller; Söhne\";Web;Anna;1:30:00;\"1,5000\";\"1,5000\"\r\n\
+         \"Müller; Söhne\";Web;Boss;1:00:00;\"1,0000\";\"1,0000\"\r\n\
+         ;Kein Projekt;Boss;0:31:00;\"0,5167\";\"0,0000\"\r\n"
+    );
+    let english = Auth { lang: Some("en"), ..worker.clone() };
+    let (_, _, body) = raw(addr, "GET", &format!("{detailed}&format=csv"), &english, None).await;
+    let text = String::from_utf8(body).unwrap();
+    assert_eq!(text.lines().count(), 3, "only the person's own entries");
+    assert_eq!(
+        text.lines().nth(1).unwrap(),
+        "2026-03-02,00:30:00,02:00:00,Anna,\"Müller; Söhne\",Web,Design,\"'=HYPERLINK(1)\",eilig,1:30:00,1.5000,1.5000"
+    );
+
+    // --- PDF
+    for path in [format!("{march}&group=week&then=project&format=pdf"), format!("{detailed}&format=pdf&user_id={anna}")]
+    {
+        let (status, headers, body) = raw(addr, "GET", &path, &german, None).await;
+        assert_eq!(status, 200);
+        assert!(headers.to_lowercase().contains("content-type: application/pdf"));
+        assert!(body.starts_with(b"%PDF-1.7") && body.ends_with(b"%%EOF\n"));
+    }
+
+    // --- Exports are on record, looking at a report is not
+    let app = db::connect(&t.cfg, &t.cfg.owner_role).await.unwrap();
+    app.batch_execute(&format!("SELECT set_config('ppc_time.org_id', '{org}', false)")).await.unwrap();
+    let n: i64 =
+        app.query_one("SELECT count(*) FROM audit_log WHERE action = 'report.export'", &[]).await.unwrap().get(0);
+    assert_eq!(n, 4);
 }

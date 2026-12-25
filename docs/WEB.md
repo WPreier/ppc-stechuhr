@@ -16,6 +16,7 @@ needs no third-party libraries and no build step, and is served by Seda in produ
 | Invitation `#/invite/{token}` | create a new account or join with an existing one | whoever has the link |
 | Time tracking | clock in, break, clock out; day strip; timer; time entries per week: add, change, void, continue | everyone except kiosk |
 | – other people's times | choose the person; correction with a reason | owner, admin, manager; accounting read-only |
+| Reports | hours by person, client, project, task, week or day, or single entries; filter by period, person, client, project; save as PDF or CSV | everyone except kiosk; other people's times only for owner, admin, manager, accounting |
 | Projects, clients, tags | create, change, archive; tasks per project | owner, admin, manager |
 | Members | role and status; create and revoke invitation links | owner, admin; manager and accounting read-only |
 | Header of every page | switch the language (globe); when signed in, the choice is stored in the account | everyone |
@@ -66,5 +67,5 @@ the same security headers as production. New files belong in the `FILES` list in
 
 ## 7. Still open
 
-Weekly grid and calendar, reports and export, adding times for others, switching off the second factor
+Weekly grid and calendar, adding times for others, switching off the second factor
 (until then `ppc-time-ctl user reset-mfa`), tenant settings.
