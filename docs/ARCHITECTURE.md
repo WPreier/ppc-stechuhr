@@ -28,7 +28,7 @@ secure-acme-dns. See [INTEGRATIONS.md](INTEGRATIONS.md).
 │                                                                  │
 │  SeDat ──PROXY v2──► ppc-timed :8720  ──HMAC v2──► M-Con :8687   │
 │    │                    │  └── PostgreSQL (Unix socket, local)   │
-│    └──PROXY v2──► Seda :8004 (PWA + /ppc-time docs)              │
+│    └──PROXY v2──► Seda :8006 (PWA + /ppc-time docs)              │
 │                                                                  │
 │  ppc-timed Admin :8721 (loopback / WireGuard only)               │
 │  Backup timer ─► /var/backups/ppc-time ─► encrypted, off-site    │
