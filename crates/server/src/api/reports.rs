@@ -304,7 +304,7 @@ fn day(ctx: &Ctx<'_>, key: &str) -> Result<String, ApiError> {
     ctx.query(key).filter(|d| is_day(d)).ok_or_else(invalid)
 }
 
-fn id(ctx: &Ctx<'_>, key: &str) -> Result<Option<Uuid>, ApiError> {
+pub(super) fn id(ctx: &Ctx<'_>, key: &str) -> Result<Option<Uuid>, ApiError> {
     ctx.query(key).map(|v| Uuid::try_parse(&v).map_err(|_| invalid())).transpose()
 }
 
@@ -317,7 +317,7 @@ pub(super) async fn get(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: U
     let format = Format::read(ctx)?;
     let group = dim(ctx, "group")?.unwrap_or(Dim::Project);
     let then = dim(ctx, "then")?.filter(|d| *d != group);
-    let user = if m.role.allows(Permission::ViewTeam) { id(ctx, "user_id")? } else { Some(target_user(ctx, s, &m)?) };
+    let user = if m.allows(Permission::ViewTeam) { id(ctx, "user_id")? } else { Some(target_user(ctx, s, &m)?) };
     let zone = tx.query_one("SELECT time_zone FROM app_user WHERE id = $1", &[&s.user_id]).await?.get(0);
     let f = Filter {
         org,

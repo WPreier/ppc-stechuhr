@@ -44,9 +44,9 @@ How the record is made:
 - The basis is the one of the time accounts: time entries or stamps, in the time zone of the person. What is still running does not count and is pointed out.
 - Work past midnight is divided between both days, as in the warnings. A time account based on time entries counts it on the day on which it starts, so both can differ for night work.
 - Every gap between two pieces of work is a break, unless it reaches the daily rest period set for the organisation or, past midnight, 3 hours. Gaps of less than a minute are not listed but do not count as work either.
-- The weekend rest is taken to begin on Saturday at 13:00 (§ 3 (2) ARG). Work after that, on Sundays and on statutory public holidays is listed even if an exception allows it. Work during a different weekly rest period or during substitute rest is not recognised.
-- The period ends today at the latest. Public holidays and approved absences are named, sick leave as well.
-- None of the sources above demands a signature; the lines are there because a signed record is easier to rely on. A record is calculated anew each time: after a later change it has to be printed and signed again. Once a month is approved (since 0.2.20), its time entries, absences and stamps can no longer change unless it is opened again with a reason; the record names who approved it and when. Changed holidays or another basis of the time accounts still have an effect.
+- The weekly rest is by default Sunday and begins on Saturday at 13:00 (§ 3 (2) ARG); rest days and the beginning can be set per organisation since 0.2.22. Work after that, on rest days and on statutory public holidays is listed even if an exception allows it. Different rest days for single people and substitute rest are not recognised.
+- The period ends today at the latest. Public holidays and approved absences are named, sick leave as well; an organisation can have the record say only that someone was away.
+- None of the sources above demands a signature; the lines are there because a signed record is easier to rely on, and can be left out. A record is calculated anew each time: after a later change it has to be printed and signed again. Once a month is approved (since 0.2.20), its time entries, absences and stamps can no longer change unless it is opened again with a reason; the record names who approved it and when. Changed holidays or another basis of the time accounts still have an effect.
 - Records have to be kept for at least one year, with averaging counted from the end of the averaging period (USP).
 
 ### Rule checks (since 0.2.18)
@@ -60,12 +60,12 @@ The arithmetic is in `crates/server/src/labour.rs`.
 |------|---------|--------|------------|
 | Maximum daily working time | 12 h | § 9 (1) AZG | 8 to 24 h |
 | Maximum weekly working time, Monday to Sunday | 60 h | § 9 (1), § 2 (1) AZG | 40 to 84 h |
-| Average weekly working time | 48 h in every period of 17 consecutive weeks | § 9 (4) AZG, ECJ C‑254/18, [labour inspectorate](https://www.arbeitsinspektion.gv.at/arbeitsschutz/arbeitszeit/arbeitszeit_arbeitsruhe/tagesarbeitszeit_wochenarbeitszeit_ueberstunden.html) | 17, 26 or 52 weeks |
-| Break for more than 6 h of work | 30 min, parts of at least 10 min | § 11 (1) and (5) AZG | 15 to 60 min or off (§ 26 (5) AZG) |
+| Average weekly working time | 48 h in every period of 17 consecutive weeks | § 9 (4) AZG, ECJ C‑254/18, [labour inspectorate](https://www.arbeitsinspektion.gv.at/arbeitsschutz/arbeitszeit/arbeitszeit_arbeitsruhe/tagesarbeitszeit_wochenarbeitszeit_ueberstunden.html) | 30 to 60 h; 17, 26 or 52 weeks |
+| Break for more than 6 h of work | 30 min, parts of at least 10 min | § 11 (1) and (5) AZG | 15 to 60 min or off (§ 26 (5) AZG); from 1 to 12 h of work on; parts of 1 to 30 min |
 | Daily rest period | 11 h | § 12 AZG | 8 to 24 h |
 | Weekly rest period | 36 h | §§ 3 to 5 ARG, § 12 (3) AZG | 24 to 48 h |
-| Work on Sundays | any | § 3 ARG | on or off, together with public holidays |
-| Work on statutory public holidays | after 6:00 | § 7 ARG | |
+| Work on rest days | any, on Sundays | §§ 3 and 4 ARG | other weekdays; on or off, together with public holidays |
+| Work on statutory public holidays | after 6:00 | § 7 ARG | which of them apply |
 
 How the rules are applied:
 
@@ -73,8 +73,10 @@ How the rules are applied:
 - Lengths are compared in whole minutes, rounded in favour of what was recorded.
 - Breaks are only judged once the working day is over, weekly rest and average once the week is over. The other warnings appear at once.
 - A weekly rest period belongs to the week in which at least half of the demanded hours lie, so it may begin on Saturday evening or end on Monday morning.
-- In the average, days of holiday, sick and special leave count with the agreed hours (without a schedule 8 hours from Monday to Friday), time in lieu and public holidays with none. Of the two accepted ways of treating absences, meeting the limit with either one is enough ([WKO](https://www.wko.at/tourismus-freizeitwirtschaft/hotellerie/durchrechnung-der-hoechstarbeitszeit)); this is the more lenient one. Weeks before the first recorded one count as zero, so there is only a warning if the limit is exceeded for certain.
+- In the average, days of holiday, sick and special leave count with the agreed hours (without a schedule the usual hours of the organisation), time in lieu and public holidays with none. Of the two accepted ways of treating absences, meeting the limit with either one is enough ([WKO](https://www.wko.at/tourismus-freizeitwirtschaft/hotellerie/durchrechnung-der-hoechstarbeitszeit)); this is the more lenient one. Weeks before the first recorded one count as zero, so there is only a warning if the limit is exceeded for certain.
 - The basis is the one of the time accounts: time entries or stamps. Running timers and open stamps do not count, but they end a rest period.
+
+The limits are preset with the statutory values. Other values are the responsibility of the organisation; every change is in the audit chain.
 
 Violations are **not blocked** (reality must remain recordable) but flagged as a warning.
 
@@ -92,7 +94,7 @@ Violations are **not blocked** (reality must remain recordable) but flagged as a
 |-------|----------------|
 | Legal basis | Art. 6(1)(c) (legal obligation) for working time; project times (b)/(f) — document in the record of processing activities |
 | Data minimisation | no screenshots, no activity tracking; location stamp only when clocking in/out, opt-in per tenant (works agreement), own short deletion period |
-| Special categories | sick leave without a diagnosis or note, visible only to the person, owner, admin, manager and accounting; kiosk without biometrics |
+| Special categories | sick leave without a diagnosis or note; the kind of an absence is visible only to the person, owner, admin, manager and accounting. Colleagues see that someone is away, the kind only if the organisation switches that on (off by default; clarify the legal basis under Art. 9 first); kiosk without biometrics |
 | Access / export (Art. 15, 20) | `GET /me/export` (JSON + CSV) |
 | Rectification (Art. 16) | traceable correction workflow |
 | Erasure (Art. 17) | automatic after the retention period; before that, restriction instead of deletion |

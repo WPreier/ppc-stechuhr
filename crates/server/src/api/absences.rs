@@ -3,12 +3,12 @@
 
 //! Time off: requests, sick leave and leave accounts (F-TM-05). The rules are in `leave`.
 //!
-//! Whoever may correct other people's times decides on their requests; for their own only
-//! those who manage the members.
+//! Who decides on whose requests follows from `DecideTeam` and `DecideOwn`.
 
 use std::collections::HashMap;
 
 use super::entries::check_reason;
+use super::settings::Settings;
 use super::*;
 use crate::leave::{Absence, Holidays, Kind, LeaveAccount, LeaveYear, Person};
 use crate::worktime::{self, Day};
@@ -42,15 +42,37 @@ fn absence(r: &tokio_postgres::Row, at: usize) -> Result<Absence, ApiError> {
     Ok(Absence { kind, from: r.get(at + 1), to: r.get(at + 2), half: r.get(at + 3), approved })
 }
 
+/// What is known about the members. Those of whom nothing is known follow the rules of the tenant.
+pub(super) struct People {
+    pub known: HashMap<Uuid, Person>,
+    others: Person,
+}
+
+impl People {
+    pub(super) fn get(&self, id: Uuid) -> &Person {
+        self.known.get(&id).unwrap_or(&self.others)
+    }
+
+    pub(super) fn take(&mut self, id: Uuid) -> Person {
+        self.known.remove(&id).unwrap_or_else(|| self.others.clone())
+    }
+
+    fn entry(&mut self, id: Uuid) -> &mut Person {
+        self.known.entry(id).or_insert_with(|| self.others.clone())
+    }
+}
+
 /// Target hours and all requested or approved absences of the members or of one.
-pub(super) async fn load(
-    tx: &Transaction<'_>,
-    org: Uuid,
-    user: Option<Uuid>,
-) -> Result<HashMap<Uuid, Person>, ApiError> {
-    let mut out: HashMap<Uuid, Person> = HashMap::new();
+pub(super) async fn load(tx: &Transaction<'_>, org: Uuid, user: Option<Uuid>) -> Result<People, ApiError> {
+    let settings = Settings::load(tx, org).await?;
+    let others = Person {
+        week: accounts::week(settings.work_week)?,
+        sick_days: settings.leave_sick_days.into(),
+        ..Person::default()
+    };
+    let mut out = People { known: HashMap::new(), others };
     for (id, schedule) in accounts::schedules(tx, org, user).await? {
-        out.entry(id).or_default().schedules.push(schedule);
+        out.entry(id).schedules.push(schedule);
     }
     let rows = tx
         .query(
@@ -63,7 +85,7 @@ pub(super) async fn load(
         )
         .await?;
     for r in &rows {
-        out.entry(r.get(0)).or_default().absences.push(absence(r, 1)?);
+        out.entry(r.get(0)).absences.push(absence(r, 1)?);
     }
     Ok(out)
 }
@@ -76,14 +98,9 @@ const LIST_SQL: &str = "a.id, a.user_id, u.name, a.from_day::text, a.to_day::tex
      LEFT JOIN app_user d ON d.id = a.decided_by
      WHERE a.organization_id = $1";
 
-fn absence_json(
-    r: &tokio_postgres::Row,
-    people: &HashMap<Uuid, Person>,
-    holidays: &Holidays,
-) -> Result<Value, ApiError> {
+fn absence_json(r: &tokio_postgres::Row, people: &People, holidays: &Holidays) -> Result<Value, ApiError> {
     let a = absence(r, 0)?;
-    let nobody = Person::default();
-    let person = people.get(&r.get(6)).unwrap_or(&nobody);
+    let person = people.get(r.get(6));
     Ok(json!({
         "id": r.get::<_, Uuid>(5),
         "user_id": r.get::<_, Uuid>(6),
@@ -103,14 +120,27 @@ fn absence_json(
     }))
 }
 
-/// Absences that touch a period, with those that were rejected or cancelled.
+/// What colleagues learn about an approved absence: who is away and when, and the kind only if the tenant says so.
+fn colleague_json(r: &tokio_postgres::Row, kinds: bool) -> Result<Value, ApiError> {
+    let a = absence(r, 0)?;
+    Ok(json!({
+        "id": r.get::<_, Uuid>(5),
+        "user_id": r.get::<_, Uuid>(6),
+        "name": r.get::<_, String>(7),
+        "kind": kinds.then_some(a.kind.as_str()),
+        "status": r.get::<_, String>(4),
+        "from": r.get::<_, String>(8),
+        "to": r.get::<_, String>(9),
+        "half_day": a.half,
+    }))
+}
+
+/// Absences that touch a period, with those that were rejected or cancelled. Everyone sees who is away; without
+/// `ViewTeam` other people's absences are limited to approved ones of active members, see `colleague_json`.
 pub(super) async fn list(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
-    let user = match ctx.query("user_id") {
-        Some(_) => Some(target_user(ctx, s, &m)?),
-        None if m.role.allows(Permission::ViewTeam) => None,
-        None => Some(s.user_id),
-    };
+    let team = m.allows(Permission::ViewTeam);
+    let user = reports::id(ctx, "user_id")?;
     let (from, to, status) = (ctx.query("from"), ctx.query("to"), ctx.query("status"));
     for d in [&from, &to].into_iter().flatten() {
         parse_day(d)?;
@@ -122,14 +152,22 @@ pub(super) async fn list(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: 
                    AND ($3::text IS NULL OR a.to_day >= $3::text::date)
                    AND ($4::text IS NULL OR a.from_day <= $4::text::date)
                    AND ($5::text IS NULL OR a.status = $5)
+                   AND ($7::uuid IS NULL OR a.user_id = $7 OR a.status = 'approved' AND EXISTS (
+                       SELECT 1 FROM membership x WHERE x.organization_id = $1 AND x.user_id = a.user_id
+                         AND x.status = 'active'))
                  ORDER BY a.from_day, a.id LIMIT $6"
             ),
-            &[&m.org, &user, &from, &to, &status, &LIST_LIMIT],
+            &[&m.org, &user, &from, &to, &status, &LIST_LIMIT, &(!team).then_some(s.user_id)],
         )
         .await?;
+    let kinds = Settings::load(tx, m.org).await?.absence_kinds_public;
     let holidays = holidays::halves(&holidays::load(tx, m.org).await?);
     let people = load(tx, m.org, user).await?;
-    let list = rows.iter().map(|r| absence_json(r, &people, &holidays)).collect::<Result<Vec<_>, _>>()?;
+    let show = |r: &tokio_postgres::Row| {
+        let full = team || r.get::<_, Uuid>(6) == s.user_id;
+        if full { absence_json(r, &people, &holidays) } else { colleague_json(r, kinds) }
+    };
+    let list = rows.iter().map(show).collect::<Result<Vec<_>, _>>()?;
     Ok(json_resp(StatusCode::OK, &json!({ "absences": list })))
 }
 
@@ -141,7 +179,7 @@ async fn one(tx: &Transaction<'_>, org: Uuid, user: Uuid, id: Uuid) -> Result<Va
 
 /// May this member decide on absences and submitted months of `user`?
 pub(super) fn decides(m: &Member, s: &Session, user: Uuid) -> bool {
-    m.role.allows(if user == s.user_id { Permission::ManageMembers } else { Permission::CorrectTeam })
+    m.allows(if user == s.user_id { Permission::DecideOwn } else { Permission::DecideTeam })
 }
 
 /// Changes to the absences of one person run one after the other.
@@ -162,8 +200,13 @@ struct AbsenceReq {
     user_id: Option<Uuid>,
 }
 
-/// Requests time off. Sick leave is a notification and applies at once, as does everything entered
-/// by someone who could approve it.
+/// Whether an absence of this kind waits for approval.
+fn needs_approval(settings: &Settings, kind: Kind) -> bool {
+    if kind == Kind::Sick { settings.sick_approval } else { settings.absence_approval }
+}
+
+/// Requests time off. What needs no approval applies at once, by default only sick leave, as does everything
+/// entered by someone who could approve it.
 pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
     let req: AbsenceReq = ctx.json()?;
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
@@ -191,12 +234,16 @@ pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
     if note.as_ref().is_some_and(|n| kind == Kind::Sick || n.chars().count() > MAX_NOTE) {
         return Err(invalid());
     }
-    let approved = decides || kind == Kind::Sick;
+    let settings = Settings::load(tx, m.org).await?;
+    if req.half_day && !settings.absence_half_days {
+        return Err(invalid());
+    }
+    let approved = decides || !needs_approval(&settings, kind);
     let new = Absence { kind, from, to, half: req.half_day, approved };
 
     lock(tx, m.org, user).await?;
     timesheets::check_days(tx, m.org, user, from, to).await?;
-    let existing = load(tx, m.org, Some(user)).await?.remove(&user).unwrap_or_default().absences;
+    let existing = load(tx, m.org, Some(user)).await?.take(user).absences;
     let same_day = existing.iter().filter(|a| a.half && a.covers(from)).count();
     if !existing.iter().all(|a| new.fits(a)) || (new.half && same_day > 1) {
         return Err(ApiError::conflict("absence_overlap", "error.absence_overlap"));
@@ -224,12 +271,35 @@ pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
         ],
     )
     .await?;
+    if kind == Kind::Vacation && !settings.leave_overdraw {
+        check_left(tx, m.org, user, &settings, from, to).await?;
+    }
     let payload = json!({
         "user_id": user, "kind": kind.as_str(), "status": status, "from": req.from, "to": req.to,
         "half_day": req.half_day, "note": note,
     });
     org_audit(tx, &m, s, "absence.create", "absence", id, payload).await?;
     Ok(json_resp(StatusCode::CREATED, &one(tx, m.org, user, id).await?))
+}
+
+/// Refuses leave, already stored, that exceeds what is left in one of the leave years it touches. Open requests
+/// count. Without an entitlement there is nothing to compare with.
+async fn check_left(
+    tx: &Transaction<'_>,
+    org: Uuid,
+    user: Uuid,
+    settings: &Settings,
+    from: Day,
+    to: Day,
+) -> Result<(), ApiError> {
+    let holidays = holidays::halves(&holidays::load(tx, org).await?);
+    let people = load(tx, org, Some(user)).await?;
+    let Some(account) = leave_accounts(tx, org, Some(user), settings).await?.remove(&user) else { return Ok(()) };
+    let year = |day| account.year(people.get(user), &holidays, day);
+    if [from, to].into_iter().filter_map(year).any(|y| y.from <= to && y.left() < y.requested) {
+        return Err(ApiError::unprocessable("leave_exceeded", "error.leave_exceeded"));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,7 +316,8 @@ struct DecisionReq {
 }
 
 /// Approves or rejects a request, or cancels an absence. People withdraw their own requests
-/// themselves; what is approved is cancelled by whoever could approve it.
+/// themselves, as well as absences other than sick leave that need no approval; everything else that is
+/// approved is cancelled by whoever could approve it.
 pub(super) async fn decide(
     ctx: &Ctx<'_>,
     tx: &Transaction<'_>,
@@ -262,15 +333,16 @@ pub(super) async fn decide(
         day_no!("from_day"),
         ", ",
         day_no!("to_day"),
-        " FROM absence WHERE organization_id = $1 AND id = $2 FOR UPDATE"
+        ", kind FROM absence WHERE organization_id = $1 AND id = $2 FOR UPDATE"
     );
     let row = tx.query_opt(find, &[&m.org, &id]).await?.ok_or_else(ApiError::not_found)?;
     let (user, before): (Uuid, String) = (row.get(0), row.get(1));
     let own = user == s.user_id;
-    if !own && !m.role.allows(Permission::ViewTeam) {
+    if !own && !m.allows(Permission::ViewTeam) {
         return Err(ApiError::not_found());
     }
-    let withdraw = own && decision == Decision::Cancel && before == "requested";
+    let free = row.get::<_, String>(4) != "sick" && !Settings::load(tx, m.org).await?.absence_approval;
+    let withdraw = own && decision == Decision::Cancel && (before == "requested" || (before == "approved" && free));
     if !withdraw && !decides(&m, s, user) {
         return Err(ApiError::forbidden());
     }
@@ -303,6 +375,7 @@ fn year_json(y: &LeaveYear) -> Value {
         "from": worktime::iso(y.from),
         "to": worktime::iso(y.to),
         "carried_days": days(y.carried),
+        "lapsed_days": days(y.lapsed),
         "granted_days": days(y.granted),
         "booked_days": days(y.booked),
         "taken_days": days(y.taken),
@@ -316,6 +389,7 @@ async fn leave_accounts(
     tx: &Transaction<'_>,
     org: Uuid,
     user: Option<Uuid>,
+    settings: &Settings,
 ) -> Result<HashMap<Uuid, LeaveAccount>, ApiError> {
     let mut out: HashMap<Uuid, LeaveAccount> = HashMap::new();
     let entitlements = tx
@@ -346,6 +420,9 @@ async fn leave_accounts(
     for r in &bookings {
         out.entry(r.get(0)).or_default().bookings.push((r.get(1), r.get(2)));
     }
+    for account in out.values_mut() {
+        account.carry_years = settings.leave_carry_years;
+    }
     Ok(out)
 }
 
@@ -357,7 +434,7 @@ async fn years(
 ) -> Result<Vec<(Uuid, String, String, Day, Option<LeaveYear>)>, ApiError> {
     let holidays = holidays::halves(&holidays::load(tx, org).await?);
     let people = load(tx, org, user).await?;
-    let accounts = leave_accounts(tx, org, user).await?;
+    let accounts = leave_accounts(tx, org, user, &Settings::load(tx, org).await?).await?;
     let rows = tx
         .query(
             concat!(
@@ -370,13 +447,11 @@ async fn years(
             &[&org, &user, &LIST_LIMIT],
         )
         .await?;
-    let nobody = Person::default();
     Ok(rows
         .iter()
         .map(|r| {
             let (id, today) = (r.get(0), r.get(3));
-            let person = people.get(&id).unwrap_or(&nobody);
-            let year = accounts.get(&id).and_then(|a| a.year(person, &holidays, today));
+            let year = accounts.get(&id).and_then(|a| a.year(people.get(id), &holidays, today));
             (id, r.get(1), r.get(2), today, year)
         })
         .collect())

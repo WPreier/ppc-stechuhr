@@ -11,8 +11,25 @@ use crate::worktime::{Day, weekday};
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
-/// The weekend rest begins on Saturday at 13:00 at the latest (§ 3 (2) ARG).
-const WEEKEND: i64 = 13 * HOUR;
+
+/// The weekly rest: whole days, and the hour from which it begins on the day before the first of them;
+/// from 24 on not before midnight. By law from Saturday at 13:00 at the latest until Sunday (§ 3 (2) ARG).
+#[derive(Debug, Clone, Copy)]
+pub struct Rest {
+    /// Monday to Sunday.
+    pub days: [bool; 7],
+    pub start_hour: i16,
+}
+
+impl Rest {
+    /// From how many seconds after midnight on a day belongs to the rest.
+    fn begins(&self, day: Day) -> Option<i64> {
+        if self.days[weekday(day)] {
+            return Some(0);
+        }
+        (self.days[weekday(day + 1)] && self.start_hour < 24).then_some(i64::from(self.start_hour) * HOUR)
+    }
+}
 
 /// In seconds since the epoch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,9 +61,16 @@ pub struct DayRecord {
 }
 
 /// The days from `from` to `to`, both included. `work` is in ascending order and covers whole weeks;
-/// what is still going on is left out. From `rest` seconds on, an interruption is a rest period and no break.
+/// what is still going on is left out. From `overnight` seconds on, an interruption is a rest period and no break.
 #[must_use]
-pub fn days(work: &[Work], from: Day, to: Day, holidays: &BTreeSet<Day>, rest: i64) -> Vec<DayRecord> {
+pub fn days(
+    work: &[Work],
+    from: Day,
+    to: Day,
+    holidays: &BTreeSet<Day>,
+    rest: &Rest,
+    overnight: i64,
+) -> Vec<DayRecord> {
     let mut out: Vec<DayRecord> = (from..=to)
         .map(|day| {
             let last = day == to || weekday(day) == 6;
@@ -70,7 +94,7 @@ pub fn days(work: &[Work], from: Day, to: Day, holidays: &BTreeSet<Day>, rest: i
         // Breaks first, so that one past midnight reaches the day before as well.
         if let Some((day, since)) = before {
             let gap = w.from - since;
-            let limit = if day == w.day { rest } else { rest.min(LONG_BREAK) };
+            let limit = if day == w.day { overnight } else { overnight.min(LONG_BREAK) };
             if (MINUTE..limit).contains(&gap) {
                 let today = Span { from: since.max(w.midnight), to: w.from };
                 let earlier = Span { from: since, to: w.midnight };
@@ -87,12 +111,8 @@ pub fn days(work: &[Work], from: Day, to: Day, holidays: &BTreeSet<Day>, rest: i
         let Some(d) = at(w.day).and_then(|i| out.get_mut(i)) else { continue };
         d.seconds += end - w.from;
         push(&mut d.work, Span { from: w.from, to: end });
-        let free = match weekday(w.day) {
-            _ if holidays.contains(&w.day) => w.midnight,
-            6 => w.midnight,
-            5 => w.midnight + WEEKEND,
-            _ => continue,
-        };
+        let begins = if holidays.contains(&w.day) { Some(0) } else { rest.begins(w.day) };
+        let Some(free) = begins.map(|b| w.midnight + b) else { continue };
         if end > free {
             let span = Span { from: w.from.max(free), to: end };
             d.rest_seconds += span.seconds();
@@ -121,6 +141,7 @@ mod tests {
     /// Monday 21 December 2026.
     const MONDAY: Day = 9_851;
     const DAY: i64 = 24 * HOUR;
+    const AUSTRIA: Rest = Rest { days: [false, false, false, false, false, false, true], start_hour: 13 };
 
     /// Work given as day from `MONDAY`, start and end in minutes of that day.
     fn work(list: &[(Day, i64, i64)]) -> Vec<Work> {
@@ -132,7 +153,7 @@ mod tests {
     }
 
     fn check(list: &[Work], from: Day, to: Day) -> Vec<DayRecord> {
-        days(list, MONDAY + from, MONDAY + to, &BTreeSet::from([MONDAY + 4]), 11 * HOUR)
+        days(list, MONDAY + from, MONDAY + to, &BTreeSet::from([MONDAY + 4]), &AUSTRIA, 11 * HOUR)
     }
 
     /// In minutes of the day.
@@ -188,6 +209,12 @@ mod tests {
         let found: Vec<_> = d.iter().map(|d| minutes(d, &d.rest_work)).collect();
         assert_eq!(found, [vec![], vec![], vec![], vec![], vec![(480, 600)], vec![(780, 840)], vec![(0, 60)]]);
         assert_eq!(d[5].rest_seconds, 3600);
+
+        // Closed on Sundays and Mondays, the rest begins at midnight
+        let rest = Rest { days: [true, false, false, false, false, false, true], start_hour: 24 };
+        let list = work(&[(0, 480, 600), (5, 720, 840), (6, 0, 60)]);
+        let d = days(&list, MONDAY, MONDAY + 6, &BTreeSet::new(), &rest, 11 * HOUR);
+        assert_eq!(d.iter().map(|d| d.rest_seconds).collect::<Vec<_>>(), [7200, 0, 0, 0, 0, 0, 3600]);
     }
 
     #[test]

@@ -12,6 +12,21 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.22] - 2026-12-25
+
+### Added
+
+- Page "Rules" for owners and administrators: usual working hours per weekday, rest days, usual start of work, which public holidays apply (Good Friday can be added), and rules for absences, time accounts, working-time limits, approval and the working-time record. The presets are what applied before ([docs/API.md](docs/API.md#settings)).
+- Rights of managers and accounting can be set per organisation, for example who corrects times, approves, sets target hours or sees amounts ([docs/SECURITY.md](docs/SECURITY.md)).
+- Days off of the organisation can come back every year.
+- Leave can lapse after a number of years, and requests for more leave than is left can be refused.
+
+### Changed
+
+- Everyone in an organisation sees who is away and when. The kind of absence, for example sick leave, stays hidden from colleagues unless the organisation switches it on.
+- `public_holidays` in the settings became `holidays`, a list of codes. `/me` names the `rights` of every membership; months have `locked`, warnings about breaks `after_hours`.
+- Schema 0012: the rules of the organisation. Older versions do not start with it.
+
 ## [0.2.21] - 2026-12-25
 
 ### Added

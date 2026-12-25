@@ -6,14 +6,15 @@
 import { addDays, dayKey, duration, period } from "../time.js";
 import { busy, field, formDialog, h, iconButton, select, toast } from "../ui.js";
 
-const LOCKED = ["submitted", "approved"];
+/** Nothing to submit any more. */
+const HANDED_IN = ["submitted", "approved"];
 const monthName = (app, month) => app.day(`${month}-01`, { month: "long", year: "numeric" });
 
 /** The months (`YYYY-MM`) between two days in which nothing of this person can be changed any more. */
 export async function lockedMonths(app, from, to, user) {
   const query = { from: from.slice(0, 7), to: to.slice(0, 7), user_id: user };
   const { timesheets } = await app.api.get(app.path("/timesheets"), query);
-  return new Set(timesheets.filter((s) => LOCKED.includes(s.status)).map((s) => s.month));
+  return new Set(timesheets.filter((s) => s.locked).map((s) => s.month));
 }
 
 /** Says that months are locked, with a link to the page. */
@@ -25,10 +26,10 @@ export function lockNote(app, months) {
 export async function approvalView(app, signal) {
   const { t, api } = app;
   const team = app.can("viewTeam");
-  const manage = app.can("manageMembers");
   const fail = (e) => signal.aborted || toast(e.message, { error: true });
-  const decides = (id) => (id === app.me.id ? manage : app.can("correctTeam"));
+  const decides = (id) => app.can(id === app.me.id ? "decideOwn" : "decideTeam");
   const today = dayKey(api.now(), app.zone);
+  const { lock_on_submit } = await api.get(app.path("/settings"));
   const members = team ? (await api.get(app.path("/members"))).members.filter((m) => m.role !== "kiosk") : [];
 
   let person = team ? null : app.me.id; // null: everyone
@@ -54,7 +55,7 @@ export async function approvalView(app, signal) {
       content = [section(String(year), shown, t("ui.entries.empty"), (s) => monthName(app, s.month), years())];
     }
     if (signal.aborted || request !== latest) return;
-    box.replaceChildren(...content, h("p.hint", {}, t("ui.approval.hint")));
+    box.replaceChildren(...content, lock_on_submit ? h("p.hint", {}, t("ui.approval.hint")) : "");
   }
 
   function steps(previous, following, move, more) {
@@ -82,7 +83,7 @@ export async function approvalView(app, signal) {
 
   function row(s, title) {
     const own = s.user_id === app.me.id;
-    const open = !LOCKED.includes(s.status);
+    const open = !HANDED_IN.includes(s.status);
     const action = (label, run, selector = "button") =>
       h(
         selector,
@@ -111,8 +112,8 @@ export async function approvalView(app, signal) {
         "div.row-actions",
         {},
         open && s.over && !s.empty && decides(s.user_id) && action(t("ui.approval.approve"), submit),
-        open && s.over && !s.empty && own && !manage && action(t("ui.approval.submit"), submit, "button.primary"),
-        s.status === "submitted" && own && !manage && action(t("ui.absence.withdraw"), (x) => decide(x, "withdraw")),
+        open && s.over && !s.empty && own && !decides(s.user_id) && action(t("ui.approval.submit"), submit, "button.primary"),
+        s.status === "submitted" && own && !decides(s.user_id) && action(t("ui.absence.withdraw"), (x) => decide(x, "withdraw")),
         s.status === "submitted" &&
           decides(s.user_id) && [action(t("ui.approval.approve"), (x) => decide(x, "approve")), action(t("ui.absence.reject"), (x) => ask(x, "reject"))],
         s.status === "approved" && decides(s.user_id) && action(t("ui.approval.reopen"), (x) => ask(x, "reopen")),

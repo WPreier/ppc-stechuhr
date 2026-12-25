@@ -1030,6 +1030,34 @@ dialog .tag-list {
   font-weight: 600;
 }
 
+.card > p + :is(.field, .weekdays) {
+  margin-block-start: 0.75rem;
+}
+
+/* Several boxes to tick, as many beside each other as fit. */
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0 0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.report .rights :is(td, th[scope="col"]) {
+  padding-inline: 0.5rem;
+  text-align: center;
+}
+
+.report .rights td {
+  padding-block: 0;
+}
+
+.rights .check {
+  justify-content: center;
+  min-inline-size: 2.75rem;
+}
+
 .weekdays {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(3.4rem, 1fr));

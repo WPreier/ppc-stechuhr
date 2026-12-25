@@ -11,14 +11,11 @@ use std::collections::{BTreeSet, HashMap};
 use super::settings::Settings;
 use super::*;
 use crate::labour::{self, Credit, Limits, Record, Work};
-use crate::leave::{Holidays, austrian_holidays};
-use crate::worktime::{self, Day, civil, schedule_on, weekday};
+use crate::leave::Holidays;
+use crate::worktime::{self, Day};
 
 /// Longest period in one answer, in days.
 const MAX_DAYS: Day = 366;
-
-/// Agreed minutes of a day without target hours, Monday to Friday.
-const DEFAULT_DAY: i16 = 480;
 
 /// Work per person, split at midnight, from the day `$3` on. Uses rows as in `clock_spans`.
 macro_rules! pieces {
@@ -108,13 +105,11 @@ async fn load(
         .iter()
         .map(|r| {
             let id: Uuid = r.get(0);
-            let person = people.remove(&id).unwrap_or_default();
+            let person = people.take(id);
             // Without public holidays, which do not count as worked.
             let absent = (since..=to).filter_map(|d| {
                 let halves = person.off(&nothing, d);
-                let default = if weekday(d) < 5 { DEFAULT_DAY } else { 0 };
-                let minutes = schedule_on(&person.schedules, d).map_or(default, |s| s.minutes[weekday(d)]);
-                let agreed = i64::from(minutes) * 60;
+                let agreed = i64::from(person.minutes(d)) * 60;
                 (halves > 0).then_some((d, Credit { credit: agreed * i64::from(halves) / 2, agreed }))
             });
             Checked {
@@ -138,7 +133,7 @@ pub(super) async fn list(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: 
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
     let user = match ctx.query("user_id") {
         Some(_) => Some(target_user(ctx, s, &m)?),
-        None if m.role.allows(Permission::ViewTeam) => None,
+        None if m.allows(Permission::ViewTeam) => None,
         None => Some(s.user_id),
     };
     let (from_text, to_text) = (ctx.query("from").unwrap_or_default(), ctx.query("to").unwrap_or_default());
@@ -153,17 +148,19 @@ pub(super) async fn list(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: 
     let limits = Limits {
         daily_hours: settings.max_daily_hours,
         weekly_hours: settings.max_weekly_hours,
+        average_hours: settings.max_average_hours,
         average_weeks: settings.average_weeks,
+        break_after_hours: settings.break_after_hours,
+        break_part_minutes: settings.min_break_part_minutes,
         break_minutes: settings.min_break_minutes,
         daily_rest_hours: settings.min_daily_rest_hours,
         weekly_rest_hours: settings.min_weekly_rest_hours,
         days_off: settings.warn_days_off,
+        rest_days: settings.rest_week(),
     };
     let enabled = settings.labour_rules != "none";
-    let mut codes: HashMap<Day, &str> = HashMap::new();
-    if settings.public_holidays == "AT" {
-        codes.extend((civil(from).0..=civil(to).0).flat_map(austrian_holidays));
-    }
+    let days_off = holidays::load(tx, m.org).await?;
+    let codes: HashMap<Day, &str> = days_off.iter().filter_map(|h| Some((h.day, h.statutory()?))).collect();
     let holidays: BTreeSet<Day> = codes.keys().copied().collect();
     // The average looks back; two more weeks for the rest periods at the edge.
     let since = from - 7 * (Day::from(limits.average_weeks) + 2);
@@ -176,6 +173,8 @@ pub(super) async fn list(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: 
                 let line = json!({
                     "user_id": p.id, "name": p.name, "day": worktime::iso(w.day), "rule": w.rule.as_str(),
                     "minutes": w.minutes, "limit_minutes": w.limit, "holiday": holiday,
+                    // Working time from which a break is due.
+                    "after_hours": (w.rule == labour::Rule::Break).then_some(limits.break_after_hours),
                 });
                 warnings.push((w.day, line));
             }

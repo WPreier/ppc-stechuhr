@@ -32,11 +32,6 @@ fn parse_role(s: &str) -> Result<Role, ApiError> {
     s.parse().map_err(|_: String| ApiError::unprocessable("invalid_role", "error.invalid_role"))
 }
 
-/// Role from the database (valid because of CHECK).
-fn stored_role(s: &str) -> Result<Role, ApiError> {
-    s.parse().map_err(|e: String| ApiError::internal("log.what.role", &e))
-}
-
 pub(super) async fn list(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
     let m = enter_org(tx, s, org, Permission::ViewTeam).await?;
     let rows = tx.query(&format!("{MEMBER_SQL} ORDER BY lower(u.name), u.id LIMIT $2"), &[&m.org, &LIST_LIMIT]).await?;

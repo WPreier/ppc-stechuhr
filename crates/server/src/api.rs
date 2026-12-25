@@ -29,7 +29,7 @@ use crate::http::{AppState, json_resp, problem, problem_with};
 use crate::i18n::{self, Lang, op};
 use crate::mail::{self, valid_address};
 use crate::password::{self, PasswordError};
-use crate::rbac::{Permission, Role};
+use crate::rbac::{Permission, Rights, Role};
 use crate::totp;
 use crate::worktime;
 
@@ -50,6 +50,14 @@ macro_rules! clock_spans {
               FROM clock_event c JOIN app_user u ON u.id = c.user_id
               WHERE c.organization_id = $1 AND ($2::uuid IS NULL OR c.user_id = $2)) stamps
           WHERE kind IN ('in', 'break_end'))"
+    };
+}
+
+/// What the tenant `o` granted to the role of the membership `m`, see `Rights`.
+macro_rules! granted {
+    () => {
+        "CASE m.role WHEN 'manager' THEN o.manager_rights WHEN 'accountant' THEN o.accountant_rights
+                     ELSE '{}'::text[] END"
     };
 }
 
@@ -611,7 +619,7 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::Bookings(org, user) => accounts::book(ctx, &tx, &session, org, user).await,
         Route::Holidays(org) if get => holidays::list(ctx, &tx, &session, org).await,
         Route::Holidays(org) => holidays::create(ctx, &tx, &session, org).await,
-        Route::HolidayRemove(org, id) => holidays::remove(&tx, &session, org, id).await,
+        Route::HolidayRemove(org, id) => holidays::remove(ctx, &tx, &session, org, id).await,
         Route::Absences(org) if get => absences::list(ctx, &tx, &session, org).await,
         Route::Absences(org) => absences::create(ctx, &tx, &session, org).await,
         Route::AbsenceDecide(org, id, decision) => absences::decide(ctx, &tx, &session, org, id, decision).await,
@@ -948,16 +956,25 @@ async fn me(tx: &Transaction<'_>, s: &Session) -> ApiResult {
         .is_some_and(|r| r.get(0));
     let orgs = tx
         .query(
-            "SELECT m.organization_id, o.name, m.role FROM membership m
-             JOIN organization o ON o.id = m.organization_id
-             WHERE m.user_id = $1 AND m.status = 'active' AND o.status = 'active' ORDER BY o.name",
+            concat!(
+                "SELECT m.organization_id, o.name, m.role, ",
+                granted!(),
+                " FROM membership m JOIN organization o ON o.id = m.organization_id
+                 WHERE m.user_id = $1 AND m.status = 'active' AND o.status = 'active' ORDER BY o.name"
+            ),
             &[&s.user_id],
         )
         .await?;
     let orgs: Vec<Value> = orgs
         .iter()
-        .map(|r| json!({ "id": r.get::<_, Uuid>(0), "name": r.get::<_, String>(1), "role": r.get::<_, String>(2) }))
-        .collect();
+        .map(|r| {
+            let role: Role = stored_role(r.get(2))?;
+            let rights = Rights::new(role, &r.get::<_, Vec<String>>(3)).names();
+            Ok(json!({
+                "id": r.get::<_, Uuid>(0), "name": r.get::<_, String>(1), "role": role.as_str(), "rights": rights,
+            }))
+        })
+        .collect::<Result<_, ApiError>>()?;
     Ok(json_resp(
         StatusCode::OK,
         &json!({
@@ -1112,7 +1129,19 @@ async fn totp_confirm(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> ApiRe
 struct Member {
     org: Uuid,
     role: Role,
+    rights: Rights,
     location_stamping: bool,
+}
+
+impl Member {
+    fn allows(&self, p: Permission) -> bool {
+        self.rights.allows(p)
+    }
+}
+
+/// Role from the database (valid because of CHECK).
+fn stored_role(role: &str) -> Result<Role, ApiError> {
+    role.parse().map_err(|e: String| ApiError::internal("log.what.role", &e))
 }
 
 /// Sets the tenant context and checks membership and permission.
@@ -1121,9 +1150,12 @@ async fn enter_org(tx: &Transaction<'_>, s: &Session, org: Uuid, perm: Permissio
     db::set_tenant(tx, org).await.map_err(|e| ApiError::internal("log.what.tenant", &e))?;
     let row = tx
         .query_opt(
-            "SELECT m.role, m.status, o.status, o.location_stamping
-             FROM membership m JOIN organization o ON o.id = m.organization_id
-             WHERE m.organization_id = $1 AND m.user_id = $2",
+            concat!(
+                "SELECT m.role, m.status, o.status, o.location_stamping, ",
+                granted!(),
+                " FROM membership m JOIN organization o ON o.id = m.organization_id
+                 WHERE m.organization_id = $1 AND m.user_id = $2"
+            ),
             &[&org, &s.user_id],
         )
         .await?
@@ -1132,11 +1164,10 @@ async fn enter_org(tx: &Transaction<'_>, s: &Session, org: Uuid, perm: Permissio
     if m_status != "active" || o_status != "active" {
         return Err(ApiError::forbidden());
     }
-    let role: Role = role.parse().map_err(|e: String| ApiError::internal("log.what.role", &e))?;
-    if !role.allows(perm) {
-        return Err(ApiError::forbidden());
-    }
-    Ok(Member { org, role, location_stamping: row.get(3) })
+    let role = stored_role(&role)?;
+    let member =
+        Member { org, role, rights: Rights::new(role, &row.get::<_, Vec<String>>(4)), location_stamping: row.get(3) };
+    if member.allows(perm) { Ok(member) } else { Err(ApiError::forbidden()) }
 }
 
 async fn org_audit(
@@ -1195,7 +1226,7 @@ fn target_user(ctx: &Ctx<'_>, s: &Session, m: &Member) -> Result<Uuid, ApiError>
         None => Ok(s.user_id),
         Some(v) => {
             let u = Uuid::try_parse(&v).map_err(|_| ApiError::bad_request("invalid_input", "error.invalid_user_id"))?;
-            if u != s.user_id && !m.role.allows(Permission::ViewTeam) {
+            if u != s.user_id && !m.allows(Permission::ViewTeam) {
                 return Err(ApiError::forbidden());
             }
             Ok(u)

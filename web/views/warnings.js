@@ -13,6 +13,7 @@ const SECTION = {
   break: "§ 11 AZG",
   daily_rest: "§ 12 AZG",
   sunday: "§ 3 ARG",
+  rest_day: "§§ 3, 4 ARG",
   holiday: "§ 7 ARG",
   weekly_max: "§ 9 AZG",
   weekly_rest: "§§ 3, 4 ARG",
@@ -20,7 +21,7 @@ const SECTION = {
 };
 
 const hours = (minutes) => duration((minutes ?? 0) * 60_000);
-const text = (app, w) => app.t(`ui.warnings.rule.${w.rule}`, { value: hours(w.minutes), limit: hours(w.limit_minutes) });
+const text = (app, w) => app.t(`ui.warnings.rule.${w.rule}`, { value: hours(w.minutes), limit: hours(w.limit_minutes), hours: w.after_hours ?? "" });
 
 /** The warnings of a week in short, with a link to the page. */
 export function warningNote(app, warnings) {

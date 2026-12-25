@@ -30,6 +30,12 @@ pub enum Permission {
     ViewTeam,
     /// Add, change or void other people's time entries with a reason.
     CorrectTeam,
+    /// Decide on other people's absences and submitted months.
+    DecideTeam,
+    /// Decide on one's own absences and months, and with `ManageHours` change one's own accounts.
+    DecideOwn,
+    /// Set target hours and holiday entitlement, book on the accounts.
+    ManageHours,
     /// Create and change projects, tasks and tags.
     ManageProjects,
     /// Invite members, change roles, deactivate.
@@ -42,6 +48,63 @@ pub enum Permission {
     ManageRates,
     /// Stamp for other people at a shared terminal (kiosk mode, later).
     KioskClock,
+}
+
+impl Permission {
+    /// Rights that a tenant can give to managers and accounting or take from them, with their names in the
+    /// settings. Everything else is fixed, above all that members see only their own times and that only
+    /// owners and administrators manage members and settings.
+    pub const GRANTABLE: [(&'static str, Self); 7] = [
+        ("correct_team", Self::CorrectTeam),
+        ("decide_team", Self::DecideTeam),
+        ("decide_own", Self::DecideOwn),
+        ("manage_projects", Self::ManageProjects),
+        ("manage_hours", Self::ManageHours),
+        ("view_amounts", Self::ViewAmounts),
+        ("manage_rates", Self::ManageRates),
+    ];
+
+    /// All rights that clients have to know, with their names.
+    pub const NAMED: [(&'static str, Self); 4] = [
+        ("track_own", Self::TrackOwn),
+        ("view_team", Self::ViewTeam),
+        ("manage_members", Self::ManageMembers),
+        ("manage_org", Self::ManageOrg),
+    ];
+}
+
+/// A role with what the tenant granted to it.
+#[derive(Debug, Clone)]
+pub struct Rights {
+    pub role: Role,
+    granted: Vec<Permission>,
+}
+
+impl Rights {
+    /// `granted` are names as in `Permission::GRANTABLE`; they only matter for managers and accounting.
+    #[must_use]
+    pub fn new(role: Role, granted: &[String]) -> Self {
+        let known = Permission::GRANTABLE.iter().filter(|(name, _)| granted.iter().any(|g| g == name));
+        Self { role, granted: known.map(|(_, p)| *p).collect() }
+    }
+
+    #[must_use]
+    pub fn allows(&self, p: Permission) -> bool {
+        let adjustable = matches!(self.role, Role::Manager | Role::Accountant);
+        if adjustable && Permission::GRANTABLE.iter().any(|(_, g)| *g == p) {
+            // Whoever sets rates sees them.
+            let implied = p == Permission::ViewAmounts && self.granted.contains(&Permission::ManageRates);
+            return implied || self.granted.contains(&p);
+        }
+        self.role.allows(p)
+    }
+
+    /// Names of everything this member may do.
+    #[must_use]
+    pub fn names(&self) -> Vec<&'static str> {
+        let all = Permission::NAMED.iter().chain(&Permission::GRANTABLE);
+        all.filter(|(_, p)| self.allows(*p)).map(|(name, _)| *name).collect()
+    }
 }
 
 impl Role {
@@ -57,13 +120,19 @@ impl Role {
         }
     }
 
+    /// The defaults; what counts for a member is `Rights::allows`.
     #[must_use]
     pub fn allows(self, p: Permission) -> bool {
         use Permission as P;
         match self {
             Self::Owner => true,
             Self::Admin => !matches!(p, P::KioskClock),
-            Self::Manager => matches!(p, P::ClockOwn | P::TrackOwn | P::ViewTeam | P::CorrectTeam | P::ManageProjects),
+            Self::Manager => {
+                matches!(
+                    p,
+                    P::ClockOwn | P::TrackOwn | P::ViewTeam | P::CorrectTeam | P::DecideTeam | P::ManageProjects
+                )
+            }
             Self::Member => matches!(p, P::ClockOwn | P::TrackOwn),
             Self::Accountant => matches!(p, P::ClockOwn | P::TrackOwn | P::ViewTeam | P::ViewAmounts),
             Self::Kiosk => matches!(p, P::KioskClock),
@@ -103,11 +172,14 @@ mod tests {
     use Permission as P;
 
     const ALL_ROLES: [Role; 6] = [Role::Owner, Role::Admin, Role::Manager, Role::Member, Role::Accountant, Role::Kiosk];
-    const ALL_PERMS: [Permission; 10] = [
+    const ALL_PERMS: [Permission; 13] = [
         P::ClockOwn,
         P::TrackOwn,
         P::ViewTeam,
         P::CorrectTeam,
+        P::DecideTeam,
+        P::DecideOwn,
+        P::ManageHours,
         P::ManageProjects,
         P::ManageMembers,
         P::ManageOrg,
@@ -120,18 +192,34 @@ mod tests {
     fn matrix_is_fixed() {
         // Rows: roles as in ALL_ROLES, columns: permissions as in ALL_PERMS.
         let expected = [
-            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1], // owner
-            [1, 1, 1, 1, 1, 1, 1, 1, 1, 0], // admin
-            [1, 1, 1, 1, 1, 0, 0, 0, 0, 0], // manager
-            [1, 1, 0, 0, 0, 0, 0, 0, 0, 0], // member
-            [1, 1, 1, 0, 0, 0, 0, 1, 0, 0], // accountant
-            [0, 0, 0, 0, 0, 0, 0, 0, 0, 1], // kiosk
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], // owner
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0], // admin
+            [1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0], // manager
+            [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // member
+            [1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], // accountant
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], // kiosk
         ];
         for (r, row) in ALL_ROLES.iter().zip(expected) {
             for (p, want) in ALL_PERMS.iter().zip(row) {
                 assert_eq!(r.allows(*p), want == 1, "{r:?} {p:?}");
             }
         }
+    }
+
+    #[test]
+    fn only_managers_and_accounting_can_be_adjusted() {
+        let all: Vec<String> = P::GRANTABLE.iter().map(|(name, _)| (*name).to_owned()).collect();
+        for role in ALL_ROLES {
+            let adjustable = matches!(role, Role::Manager | Role::Accountant);
+            for p in ALL_PERMS {
+                let grantable = P::GRANTABLE.iter().any(|(_, g)| *g == p);
+                let (full, none) = (Rights::new(role, &all).allows(p), Rights::new(role, &[]).allows(p));
+                let expected = if adjustable && grantable { (true, false) } else { (role.allows(p), role.allows(p)) };
+                assert_eq!((full, none), expected, "{role:?} {p:?}");
+            }
+        }
+        let unknown = Rights::new(Role::Manager, &["manage_org".into(), "manage_rates".into()]);
+        assert_eq!(unknown.names(), ["track_own", "view_team", "view_amounts", "manage_rates"]);
     }
 
     #[test]

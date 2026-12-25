@@ -18,6 +18,7 @@ import { ratesView } from "./views/rates.js";
 import { recordView } from "./views/record.js";
 import { reportsView } from "./views/reports.js";
 import { resetView } from "./views/reset.js";
+import { rulesView } from "./views/rules.js";
 import { settingsView } from "./views/settings.js";
 import { timeView } from "./views/time.js";
 import { timesheetView } from "./views/timesheet.js";
@@ -25,16 +26,19 @@ import { warningsView } from "./views/warnings.js";
 
 const ORG_KEY = "ppc-time.org";
 
-/** Rights per role as in crates/server/src/rbac.rs; they only hide things, the server does the checking. */
+/** Rights of the own membership as the server names them in /me; they only hide things, the server does the checking. */
 const CAN = {
-  track: ["owner", "admin", "manager", "member", "accountant"],
-  viewTeam: ["owner", "admin", "manager", "accountant"],
-  correctTeam: ["owner", "admin", "manager"],
-  manageProjects: ["owner", "admin", "manager"],
-  manageMembers: ["owner", "admin"],
-  manageOrg: ["owner", "admin"],
-  viewAmounts: ["owner", "admin", "accountant"],
-  manageRates: ["owner", "admin"],
+  track: "track_own",
+  viewTeam: "view_team",
+  correctTeam: "correct_team",
+  decideTeam: "decide_team",
+  decideOwn: "decide_own",
+  manageProjects: "manage_projects",
+  manageHours: "manage_hours",
+  manageMembers: "manage_members",
+  manageOrg: "manage_org",
+  viewAmounts: "view_amounts",
+  manageRates: "manage_rates",
 };
 
 const ROUTES = [
@@ -53,6 +57,7 @@ const ROUTES = [
   { hash: "#/members", icon: "people", label: "ui.members.title", view: membersView, can: "viewTeam" },
   { hash: "#/settings", icon: "gear", label: "ui.nav.settings", view: settingsView },
   { hash: "#/organization", parent: "#/settings", label: "ui.org.title", view: organizationView, can: "manageOrg" },
+  { hash: "#/rules", parent: "#/settings", label: "ui.rules.title", view: rulesView, can: "manageOrg" },
 ];
 
 class App {
@@ -88,7 +93,7 @@ class App {
   }
 
   can(what) {
-    return Boolean(this.org) && CAN[what].includes(this.org.role);
+    return Boolean(this.org) && this.org.rights.includes(CAN[what]);
   }
 
   /** Path within the chosen organisation. */
