@@ -30,16 +30,19 @@ host = "time.ppc.at"
 [[routes.hosts.paths]]
 prefix = "/api/"
 upstream = "http://127.0.0.1:8720"
+strip_prefix = false
 
 [[routes.hosts.paths]]
 prefix = "/mcp"
 upstream = "http://127.0.0.1:8720"
+strip_prefix = false
 
 [[routes.hosts.paths]]
 prefix = "/"
 upstream = "http://127.0.0.1:8006"   # Seda site with the PWA
 ```
 
+- `strip_prefix = false` is required: SeDat removes the prefix by default, and `ppc-timed` would answer 404.
 - All three routes are needed: Seda on 8006 only serves static files. `/api/` must go **directly** to `ppc-timed` on 8720. If the host has only the route to 8006, the page loads but sign-in and all texts fail. Check: `curl https://time.ppc.at/api/v1/version` must return JSON with `"service":"ppc-timed"`.
 
 - `ppc-timed` accepts connections only from `trust.allowed_peers` (default `127.0.0.1/32`, `::1/128`) and reads the client IP exclusively from PROXY v1/v2 (own parser, fuzzed; test vectors from `sedat/tests/proxy_protocol.rs`).

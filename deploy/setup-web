@@ -1,0 +1,161 @@
+#!/usr/bin/python3
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+"""One-time setup of the web interface: Seda site on 127.0.0.1:8006 with the files from web/.
+
+Run as root on the host (docs/DEPLOY_KMBHELP.md, part F). Without arguments it only checks,
+--apply changes the host. Existing sites stay as they are; if anything fails after the
+change, the previous Seda configuration is restored. Later updates of the files are done
+by ppc-time-install.
+"""
+import argparse
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from pathlib import Path
+
+NAME = "ppctime"
+LISTEN = "127.0.0.1:8006"
+
+
+def run(*args):
+    done = subprocess.run([str(a) for a in args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, timeout=120)
+    if done.returncode != 0:
+        raise RuntimeError(f"{args[0]} failed: {done.stdout.decode(errors='replace').strip()}")
+    return done.stdout
+
+
+def add_site(text, root):
+    """Appends the site and proves that nothing else in the configuration changes."""
+    block = f"""
+[sites.{NAME}]
+listen = "{LISTEN}"
+
+[sites.{NAME}.trust]
+allowed_peers = ["127.0.0.1/32"]
+
+[sites.{NAME}.proxy]
+protocol = "auto"
+require_proxy = false
+
+[sites.{NAME}.embedded_docs]
+enabled = false
+
+[[sites.{NAME}.roots]]
+path = "/"
+root = "{root}"
+"""
+    expected = tomllib.loads(text)
+    if any(site["listen"] == LISTEN for site in expected["sites"].values()):
+        raise ValueError(f"another Seda site already uses {LISTEN}")
+    expected["sites"][NAME] = tomllib.loads(block)["sites"][NAME]
+    updated = text.rstrip("\n") + "\n" + block
+    if tomllib.loads(updated) != expected:
+        raise ValueError("unexpected configuration change")
+    return updated
+
+
+def validate(seda, text, tmp):
+    """Validates with a separate state directory; --validate would store the active copy otherwise."""
+    state = tmp / "state"
+    check = re.sub(r"(?m)^[ \t]*state_dir[ \t]*=.*$", f'state_dir = "{state}"', text)
+    expected = tomllib.loads(text)
+    expected["server"]["state_dir"] = str(state)
+    if tomllib.loads(check) != expected:
+        raise ValueError("cannot separate the check from the state directory")
+    candidate = tmp / "check.toml"
+    candidate.write_text(check)
+    print(run(seda, "--config", candidate, "--validate").decode().strip())
+
+
+def copy_files(source, root):
+    root.mkdir(mode=0o755, exist_ok=True)
+    run("rsync", "-rp", "--delete", "--chmod=D755,F644", "--exclude=*.test.mjs", f"{source}/", f"{root}/")
+
+
+def check_site(text, root):
+    """All sites listen, and the new one serves the interface."""
+    run("systemctl", "is-active", "--quiet", "seda.service")
+    for site in tomllib.loads(text)["sites"].values():
+        host, port = site["listen"].rsplit(":", 1)
+        with socket.create_connection((host.strip("[]"), int(port)), 3):
+            pass
+    for path, file in (("/", "index.html"), ("/app.js", "app.js"), ("/views/time.js", "views/time.js")):
+        body = run("curl", "--noproxy", "*", "-fsS", "--max-time", "5", f"http://{LISTEN}{path}")
+        if body != (root / file).read_bytes():
+            raise ValueError(f"unexpected content at {path}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--apply", action="store_true", help="change the host")
+    # The following are for trials without root.
+    parser.add_argument("--config", type=Path, default=Path("/etc/seda/seda.toml"))
+    parser.add_argument("--source", type=Path, default=Path("/opt/ppc-time/web"))
+    parser.add_argument("--root", type=Path, default=Path("/var/www/ppc-time"))
+    parser.add_argument("--seda", type=Path, default=Path("/usr/local/bin/seda"))
+    args = parser.parse_args()
+    if args.apply and os.geteuid() != 0:
+        sys.exit("ERROR: call --apply as root only")
+    if args.config.is_symlink() or args.root.is_symlink():
+        sys.exit("ERROR: configuration or web directory is a symlink")
+    if not (args.source / "index.html").is_file():
+        sys.exit(f"ERROR: {args.source}/index.html is missing")
+    os.umask(0o077)
+
+    original = args.config.read_bytes()
+    text = original.decode()
+    if NAME in tomllib.loads(text)["sites"]:
+        if args.apply:
+            copy_files(args.source, args.root)
+            run("systemctl", "reload", "seda.service")
+            time.sleep(2)
+            check_site(text, args.root)
+        print(f"OK: site {NAME} already exists")
+        return
+
+    updated = add_site(text, args.root)
+    with socket.socket() as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        host, port = LISTEN.split(":")
+        probe.bind((host, int(port)))
+    if args.apply:
+        copy_files(args.source, args.root)
+
+    with tempfile.TemporaryDirectory(dir=args.config.parent if args.apply else None) as name:
+        tmp = Path(name)
+        validate(args.seda, updated if args.apply else updated.replace(str(args.root), str(args.source)), tmp)
+        if not args.apply:
+            print(f"OK: check passed, --apply adds site {NAME} on {LISTEN}")
+            return
+        backup = Path(tempfile.mkdtemp(prefix="seda-ppc-time-", dir="/root")) / "seda.toml"
+        run("cp", "-a", args.config, backup)
+        print("Backup:", backup, flush=True)
+        new = tmp / "new.toml"
+        run("cp", "-a", args.config, new)
+        new.write_bytes(updated.encode())
+        if args.config.read_bytes() != original:
+            sys.exit("ERROR: the configuration was changed at the same time; nothing was replaced")
+        os.replace(new, args.config)
+        try:
+            # A new listener needs a restart; all Seda sites are away for a moment.
+            run("systemctl", "restart", "seda.service")
+            time.sleep(3)
+            check_site(updated, args.root)
+        except BaseException:
+            run("cp", "-a", backup, new)
+            os.replace(new, args.config)
+            run("systemctl", "restart", "seda.service")
+            print("Previous Seda configuration restored", file=sys.stderr, flush=True)
+            raise
+    print(f"OK: web interface is served on {LISTEN}")
+
+
+if __name__ == "__main__":
+    main()

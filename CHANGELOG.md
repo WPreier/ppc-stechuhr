@@ -12,6 +12,17 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-25
+
+### Added
+
+- `deploy/setup-web` adds the Seda site for the web interface on 127.0.0.1:8006 once and restores the previous Seda configuration if a check fails ([docs/DEPLOY_KMBHELP.md](docs/DEPLOY_KMBHELP.md), part F).
+- `ppc-time-install` also updates the web interface if it is set up.
+
+### Fixed
+
+- The SeDat example routes for `/api/` and `/mcp` need `strip_prefix = false`.
+
 ## [0.2.6] - 2026-12-25
 
 ### Changed
