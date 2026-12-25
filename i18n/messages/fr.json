@@ -205,6 +205,11 @@
   "ui.timer.start": "Démarrer le minuteur",
   "ui.timer.stop": "Arrêter le minuteur",
   "ui.timer.title": "Minuteur",
+  "ui.timesheet.add_row": "Ajouter une ligne",
+  "ui.timesheet.hint": "Saisissez les heures sous la forme 7:30 ou 7,5 ; elles sont enregistrées aussitôt. Les nouveaux temps commencent à {time} ou dans le prochain créneau libre.",
+  "ui.timesheet.invalid": "Saisissez les heures sous la forme 7:30 ou 7,5, 24 au maximum",
+  "ui.timesheet.no_room": "Il n’y a pas assez de temps libre ce jour-là",
+  "ui.timesheet.title": "Feuille de semaine",
   "ui.week.current": "Cette semaine",
   "ui.week.next": "Semaine suivante",
   "ui.week.previous": "Semaine précédente"

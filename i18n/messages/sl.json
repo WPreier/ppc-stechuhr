@@ -207,6 +207,11 @@
   "ui.timer.start": "Zaženi časovnik",
   "ui.timer.stop": "Ustavi časovnik",
   "ui.timer.title": "Časovnik",
+  "ui.timesheet.add_row": "Dodaj vrstico",
+  "ui.timesheet.hint": "Ure vnesite kot 7:30 ali 7,5, shranijo se takoj. Novi časi se začnejo ob {time} ali v naslednji prosti vrzeli.",
+  "ui.timesheet.invalid": "Ure vnesite kot 7:30 ali 7,5, največ 24",
+  "ui.timesheet.no_room": "Na ta dan ni dovolj prostega časa",
+  "ui.timesheet.title": "Tedenski list",
   "ui.week.current": "Ta teden",
   "ui.week.next": "Naslednji teden",
   "ui.week.previous": "Prejšnji teden"

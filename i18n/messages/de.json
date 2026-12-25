@@ -205,6 +205,11 @@
   "ui.timer.start": "Timer starten",
   "ui.timer.stop": "Timer stoppen",
   "ui.timer.title": "Timer",
+  "ui.timesheet.add_row": "Zeile hinzufügen",
+  "ui.timesheet.hint": "Stunden als 7:30 oder 7,5 eingeben, gespeichert wird sofort. Neue Zeiten beginnen um {time} oder in der nächsten freien Lücke.",
+  "ui.timesheet.invalid": "Bitte Stunden als 7:30 oder 7,5 eingeben, höchstens 24",
+  "ui.timesheet.no_room": "An diesem Tag ist dafür nicht genug Zeit frei",
+  "ui.timesheet.title": "Wochenblatt",
   "ui.week.current": "Diese Woche",
   "ui.week.next": "Nächste Woche",
   "ui.week.previous": "Vorige Woche"

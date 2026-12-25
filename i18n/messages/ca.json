@@ -205,6 +205,11 @@
   "ui.timer.start": "Inicia el temporitzador",
   "ui.timer.stop": "Atura el temporitzador",
   "ui.timer.title": "Temporitzador",
+  "ui.timesheet.add_row": "Afegeix una fila",
+  "ui.timesheet.hint": "Introdueix les hores com a 7:30 o 7,5; es desen immediatament. Els temps nous comencen a les {time} o al següent buit lliure.",
+  "ui.timesheet.invalid": "Introdueix les hores com a 7:30 o 7,5, màxim 24",
+  "ui.timesheet.no_room": "Aquest dia no hi ha prou temps lliure",
+  "ui.timesheet.title": "Full setmanal",
   "ui.week.current": "Aquesta setmana",
   "ui.week.next": "Setmana següent",
   "ui.week.previous": "Setmana anterior"

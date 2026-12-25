@@ -207,6 +207,11 @@
   "ui.timer.start": "Uruchom stoper",
   "ui.timer.stop": "Zatrzymaj stoper",
   "ui.timer.title": "Stoper",
+  "ui.timesheet.add_row": "Dodaj wiersz",
+  "ui.timesheet.hint": "Wpisz godziny jako 7:30 lub 7,5, zapisują się od razu. Nowe czasy zaczynają się o {time} lub w najbliższej wolnej luce.",
+  "ui.timesheet.invalid": "Wpisz godziny jako 7:30 lub 7,5, najwyżej 24",
+  "ui.timesheet.no_room": "Tego dnia nie ma wystarczająco dużo wolnego czasu",
+  "ui.timesheet.title": "Karta tygodniowa",
   "ui.week.current": "Ten tydzień",
   "ui.week.next": "Następny tydzień",
   "ui.week.previous": "Poprzedni tydzień"

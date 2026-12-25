@@ -7,7 +7,7 @@
  * stored. scripts/bump-version.sh sets VERSION, web/web.test.mjs checks FILES.
  */
 
-const VERSION = "0.2.11";
+const VERSION = "0.2.12";
 const SHELL = `ppc-time-shell-${VERSION}`;
 const TEXTS = "ppc-time-texts";
 const FILES = [
@@ -22,8 +22,10 @@ const FILES = [
   "/manifest.webmanifest",
   "/qr.js",
   "/time.js",
+  "/timesheet.js",
   "/ui.js",
   "/views/catalog.js",
+  "/views/entry-dialogs.js",
   "/views/entry-fields.js",
   "/views/invite.js",
   "/views/login.js",
@@ -31,6 +33,7 @@ const FILES = [
   "/views/reports.js",
   "/views/settings.js",
   "/views/time.js",
+  "/views/timesheet.js",
 ];
 
 self.addEventListener("install", (event) => {
