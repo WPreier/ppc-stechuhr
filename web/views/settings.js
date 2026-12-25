@@ -39,7 +39,7 @@ function passwordForm({ t, api, me }) {
       el.reset();
       toast(t("ui.settings.password_changed"));
     },
-    // Für Passwort-Manager: zu welchem Konto das neue Passwort gehört.
+    // For password managers: which account the new password belongs to.
     h("input", { type: "email", autocomplete: "username", value: me.email, hidden: true, readonly: true }),
     field(t("ui.settings.current_password"), current),
     field(t("ui.settings.new_password"), next),

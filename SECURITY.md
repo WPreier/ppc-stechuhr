@@ -2,26 +2,24 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Security Policy
+# Security policy
 
-**Deutsch** · [English](SECURITY.en.md)
+## Supported versions
 
-## Unterstützte Versionen
+| Version | Security updates |
+|---------|------------------|
+| 0.0.x (planning) | – (no executable code yet) |
 
-| Version | Sicherheitsupdates |
-|---------|--------------------|
-| 0.0.x (Planung) | – (noch kein ausführbarer Code) |
+From 1.0.0 the current minor version receives security updates, the previous one for 6 months.
 
-Ab 1.0.0 erhält jeweils die aktuelle Minor-Version Sicherheitsupdates, die vorherige 6 Monate lang.
+## Reporting a vulnerability
 
-## Schwachstelle melden
+Please do **not** open a public issue. Report by email to
+[preier@ppc.at](mailto:preier@ppc.at) or through GitHub "Report a vulnerability"
+(private vulnerability reporting).
 
-Bitte **nicht** als öffentliches Issue. Meldung per E-Mail an
-[preier@ppc.at](mailto:preier@ppc.at) oder über GitHub „Report a vulnerability“
-(Private Vulnerability Reporting).
-
-Wir bestätigen den Eingang innerhalb von 3 Werktagen, bewerten innerhalb von
-10 Werktagen und veröffentlichen Behebungen mit einem Remediation-Dokument
+We confirm receipt within 3 working days, assess within
+10 working days and publish fixes with a remediation document
 `docs/SECURITY_REMEDIATION_<version>.md`.
 
-Sicherheitskonzept: [docs/SECURITY.md](docs/SECURITY.md) · Bedrohungsmodell: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)
+Security concept: [docs/SECURITY.md](docs/SECURITY.md) · Threat model: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)

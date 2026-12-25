@@ -1,13 +1,13 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Mehrsprachigkeit (docs/I18N.md).
+//! Multilingual support (docs/I18N.md).
 //!
-//! Zwei getrennte Kataloge, beide eingebettet:
-//! - `i18n/messages/<sprache>.json`: Texte für Benutzer (API-Fehler, Oberflächen), alle Sprachen
-//!   aus `i18n/languages.json`; Auswahl je Anfrage über `Accept-Language`.
-//! - `i18n/ops/{de,en}.json`: Texte für den Betrieb (Konsole, Konfigurationsfehler, Protokoll);
-//!   eine Sprache je Prozess.
+//! Two separate catalogues, both embedded:
+//! - `i18n/messages/<language>.json`: texts for users (API errors, interfaces), all languages
+//!   from `i18n/languages.json`; chosen per request through `Accept-Language`.
+//! - `i18n/ops/{de,en}.json`: texts for operations (console, configuration errors, log);
+//!   one language per process.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Display;
@@ -31,16 +31,16 @@ const MESSAGES_JSON: &[(&str, &str)] = catalogs!("messages":
     "sk", "sl", "sv");
 const OPS_JSON: &[(&str, &str)] = catalogs!("ops": "de", "en");
 
-/// Sprachen, in denen Konsole und Protokoll verfügbar sind.
+/// Languages available for console and log.
 pub const OPS_LANGUAGES: [&str; 2] = ["de", "en"];
 
-/// Übersetzungsstand einer Sprache.
+/// Translation state of a language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
-    /// Vollständig und freigegeben.
+    /// Complete and approved.
     Complete,
-    /// Entwurf, noch nicht von Muttersprachlern geprüft.
+    /// Draft, not yet reviewed by native speakers.
     Draft,
 }
 
@@ -68,8 +68,8 @@ struct Registry {
     languages: Vec<Language>,
 }
 
-// Die Dateien sind eingebettet und werden in den Tests vollständig geprüft; ein Parse-Fehler
-// kann daher im ausgelieferten Programm nicht auftreten.
+// The files are embedded and fully checked by the tests, so a parse error
+// cannot occur in a delivered program.
 static REGISTRY: LazyLock<Registry> = LazyLock::new(|| serde_json::from_str(REGISTRY_JSON).unwrap_or_default());
 static MESSAGES: LazyLock<HashMap<&str, Catalog>> = LazyLock::new(|| parse_all(MESSAGES_JSON));
 static OPS: LazyLock<HashMap<&str, Catalog>> = LazyLock::new(|| parse_all(OPS_JSON));
@@ -79,7 +79,7 @@ fn parse_all(src: &'static [(&'static str, &'static str)]) -> HashMap<&'static s
     src.iter().map(|(code, text)| (*code, serde_json::from_str(text).unwrap_or_default())).collect()
 }
 
-/// Ersetzt `{name}` in einem Durchgang; eingesetzte Werte werden nicht erneut ausgewertet.
+/// Replaces `{name}` in one pass; inserted values are not evaluated again.
 fn fill<V: Display>(template: &str, args: &[(&str, V)]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
@@ -101,7 +101,7 @@ fn fill<V: Display>(template: &str, args: &[(&str, V)]) -> String {
     out
 }
 
-/// Eine unterstützte Benutzersprache.
+/// A supported user language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lang(&'static str);
 
@@ -115,25 +115,25 @@ impl Lang {
         MESSAGES_JSON.iter().find(|(c, _)| c.eq_ignore_ascii_case(code)).map(|(c, _)| Self(c))
     }
 
-    /// Sprache ohne Angabe des Clients.
+    /// Language if the client states none.
     #[must_use]
     pub fn default_language() -> Self {
         Self::from_static(&REGISTRY.default).unwrap_or(Self("de"))
     }
 
-    /// Sprache, wenn der Client nur nicht unterstützte Sprachen nennt, und Ersatz für fehlende Texte.
+    /// Language if the client only names unsupported languages, and substitute for missing texts.
     #[must_use]
     pub fn fallback() -> Self {
         Self::from_static(&REGISTRY.fallback).unwrap_or(Self("en"))
     }
 
-    /// Löst ein Sprachkennzeichen wie `de-AT` oder `sl` auf (Region wird ignoriert).
+    /// Resolves a language tag such as `de-AT` or `sl` (the region is ignored).
     #[must_use]
     pub fn from_tag(tag: &str) -> Option<Self> {
         Self::from_static(tag.trim().split('-').next().unwrap_or_default())
     }
 
-    /// Wählt die Sprache nach `Accept-Language` (RFC 9110, Abschnitt 12.5.4).
+    /// Chooses the language by `Accept-Language` (RFC 9110, section 12.5.4).
     #[must_use]
     pub fn negotiate(accept_language: Option<&str>) -> Self {
         let Some(header) = accept_language.filter(|h| !h.trim().is_empty()) else {
@@ -147,7 +147,7 @@ impl Lang {
                 .find_map(|p| p.trim().strip_prefix("q="))
                 .map_or(1.0, |v| v.trim().parse::<f32>().ok().filter(|q| (0.0..=1.0).contains(q)).unwrap_or(0.0));
             let lang = if tag == "*" { Some(Self::default_language()) } else { Self::from_tag(tag) };
-            // Bei gleichem Gewicht gewinnt die zuerst genannte Sprache.
+            // With equal weight the language named first wins.
             if let Some(l) = lang
                 && q > best.map_or(0.0, |(b, _)| b)
             {
@@ -158,14 +158,14 @@ impl Lang {
     }
 }
 
-/// Text aus dem Benutzerkatalog; fehlt er, dann in der Ersatzsprache, sonst der Schlüssel.
+/// Text from the user catalogue; if missing, in the fallback language, otherwise the key.
 #[must_use]
 pub fn message<V: Display>(lang: Lang, key: &str, args: &[(&str, V)]) -> String {
     let find = |l: Lang| MESSAGES.get(l.code()).and_then(|c| c.get(key));
     find(lang).or_else(|| find(Lang::fallback())).map_or_else(|| key.to_owned(), |t| fill(t, args))
 }
 
-/// Prüft ein gespeichertes Sprachkennzeichen: `sprache` oder `sprache-REGION`, Sprache unterstützt.
+/// Checks a stored language tag: `language` or `language-REGION`, language supported.
 #[must_use]
 pub fn valid_locale(locale: &str) -> bool {
     let (lang, region) = locale.split_once('-').map_or((locale, None), |(l, r)| (l, Some(r)));
@@ -173,7 +173,7 @@ pub fn valid_locale(locale: &str) -> bool {
         && region.is_none_or(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_uppercase()))
 }
 
-/// Antwort für `GET /api/v1/languages`.
+/// Response for `GET /api/v1/languages`.
 #[must_use]
 pub fn languages_json() -> Value {
     let list: Vec<Value> = REGISTRY
@@ -192,27 +192,27 @@ pub fn languages_json() -> Value {
     json!({ "default": REGISTRY.default, "fallback": REGISTRY.fallback, "languages": list })
 }
 
-/// Antwort für `GET /api/v1/i18n/{code}`.
+/// Response for `GET /api/v1/i18n/{code}`.
 #[must_use]
 pub fn catalog_json(code: &str) -> Option<Value> {
     MESSAGES.get(code).map(|c| json!({ "language": code, "messages": c }))
 }
 
-// ---------------------------------------------------------------- Betriebstexte
+// ---------------------------------------------------------------- Operations texts
 
-/// Legt die Sprache für Konsole und Protokoll fest (einmal beim Programmstart).
+/// Sets the language for console and log (once at program start).
 pub fn set_ops_language(code: &'static str) {
     let _ = OPS_LANGUAGE.set(code);
 }
 
-/// Aktive Sprache für Konsole und Protokoll.
+/// Active language for console and log.
 #[must_use]
 pub fn ops_language() -> &'static str {
     OPS_LANGUAGE.get().copied().unwrap_or(OPS_LANGUAGES[0])
 }
 
-/// Bestimmt die Betriebssprache: `--lang`, dann die genannten Umgebungsvariablen, sonst Deutsch.
-/// Wird vor dem eigentlichen Einlesen der Argumente gebraucht, damit auch `--help` übersetzt ist.
+/// Determines the operations language: `--lang`, then the given environment variables, otherwise German.
+/// Needed before the arguments are actually parsed, so that `--help` is translated too.
 pub fn detect_ops_language(args: impl Iterator<Item = String>, env: &[&str]) -> &'static str {
     let pick = |v: &str| {
         let code = v.split(['_', '-', '.', '@']).next().unwrap_or_default();
@@ -228,13 +228,13 @@ pub fn detect_ops_language(args: impl Iterator<Item = String>, env: &[&str]) -> 
     env.iter().filter_map(|k| std::env::var(k).ok()).find_map(|v| pick(&v)).unwrap_or(OPS_LANGUAGES[0])
 }
 
-/// Betriebstext in der aktiven Sprache.
+/// Operations text in the active language.
 #[must_use]
 pub fn op(key: &str, args: &[(&str, &dyn Display)]) -> String {
     op_opt(ops_language(), key).map_or_else(|| key.to_owned(), |t| fill(t, args))
 }
 
-/// Betriebstext ohne Platzhalter, `None` wenn der Schlüssel fehlt (Hilfetexte).
+/// Operations text without placeholders, `None` if the key is missing (help texts).
 #[must_use]
 pub fn op_opt(lang: &str, key: &str) -> Option<&'static str> {
     OPS.get(lang).and_then(|c| c.get(key)).map(String::as_str)
@@ -250,7 +250,7 @@ mod tests {
         v
     }
 
-    /// Mehrzahl-Schlüssel unterscheiden sich je Sprache (`….count.one`, `….few`, …).
+    /// Plural keys differ per language (`….count.one`, `….few`, …).
     fn is_plural(key: &str) -> bool {
         key.contains(".count.")
     }
@@ -289,22 +289,21 @@ mod tests {
     fn ops_catalogs_are_complete() {
         let de: Catalog = serde_json::from_str(OPS_JSON[0].1).unwrap();
         let en: Catalog = serde_json::from_str(OPS_JSON[1].1).unwrap();
-        // Deutsche Hilfetexte stehen als Doku-Kommentare im Quelltext der Programme.
-        let keys = |c: &Catalog| c.keys().filter(|k| !k.starts_with("help.")).cloned().collect::<Vec<_>>();
+        let keys = |c: &Catalog| c.keys().cloned().collect::<Vec<_>>();
         assert_eq!(keys(&de), keys(&en));
         for (k, v) in &de {
             assert_eq!(placeholders(v), placeholders(&en[k]), "{k}");
         }
     }
 
-    /// Jeder im Quelltext verwendete Schlüssel existiert.
+    /// Every key used in the source exists.
     #[test]
     fn keys_used_in_source_exist() {
         let de: Catalog = serde_json::from_str(MESSAGES_JSON[0].1).unwrap();
         let ops: Catalog = serde_json::from_str(OPS_JSON[0].1).unwrap();
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
         let mut seen = 0;
-        for krate in ["server", "stechuhrd", "stechuhr-ctl"] {
+        for krate in ["server", "ppc-timed", "ppc-time-ctl"] {
             let mut paths = vec![std::path::PathBuf::from(format!("{root}/{krate}/src"))];
             while let Some(path) = paths.pop() {
                 if path.is_dir() {
@@ -343,7 +342,7 @@ mod tests {
         assert_eq!(n("el, fr;q=0.8, de;q=0.5"), "fr");
         assert_eq!(n("de;q=0.4, SL-si;q=0.9"), "sl");
         assert_eq!(n("fr;q=0, it;q=0.1"), "it");
-        assert_eq!(n("el"), "en", "nicht unterstützt: Ersatzsprache");
+        assert_eq!(n("el"), "en", "not supported: fallback language");
         assert_eq!(n("pl;q=abc"), "en");
         assert_eq!(n("\u{e4},;;q=,-"), "en");
     }
@@ -354,7 +353,7 @@ mod tests {
         let s = message(l, "error.password_too_short", &[("min", 12)]);
         assert_eq!(s, "Password must have at least 12 characters");
         assert_eq!(fill("{a} {b} {c", &[("a", "{b}"), ("b", "x")]), "{b} x {c");
-        assert_eq!(message::<u8>(l, "error.gibt_es_nicht", &[]), "error.gibt_es_nicht");
+        assert_eq!(message::<u8>(l, "error.does_not_exist", &[]), "error.does_not_exist");
     }
 
     #[test]

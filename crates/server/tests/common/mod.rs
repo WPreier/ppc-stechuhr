@@ -1,10 +1,10 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Testhilfe: startet einen privaten PostgreSQL-Cluster in einem Temp-Verzeichnis
-//! (nur Unix-Socket, keine TCP-Ports) und legt Rollen und Datenbank wie im
-//! Runbook an. Benötigt `initdb`/`pg_ctl` (Paket `postgresql`).
-//! `STECHUHR_PG_BINDIR` überschreibt die Suche nach dem bin-Verzeichnis.
+//! Test helper: starts a private PostgreSQL cluster in a temporary directory
+//! (Unix socket only, no TCP ports) and creates roles and database as in the
+//! runbook. Needs `initdb`/`pg_ctl` (package `postgresql`).
+//! `PPC_TIME_PG_BINDIR` overrides the search for the bin directory.
 
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use stechuhr_server::config::DatabaseConfig;
+use ppc_time_server::config::DatabaseConfig;
 
 pub struct TestDb {
     pub dir: PathBuf,
@@ -22,17 +22,17 @@ pub struct TestDb {
 }
 
 fn bindir() -> PathBuf {
-    if let Some(d) = std::env::var_os("STECHUHR_PG_BINDIR") {
+    if let Some(d) = std::env::var_os("PPC_TIME_PG_BINDIR") {
         return PathBuf::from(d);
     }
     let mut found: Vec<PathBuf> = std::fs::read_dir("/usr/lib/postgresql")
-        .expect("PostgreSQL-Server nicht installiert (/usr/lib/postgresql fehlt); STECHUHR_PG_BINDIR setzen")
+        .expect("PostgreSQL server not installed (/usr/lib/postgresql is missing); set PPC_TIME_PG_BINDIR")
         .filter_map(Result::ok)
         .map(|e| e.path().join("bin"))
         .filter(|p| p.join("initdb").exists())
         .collect();
     found.sort();
-    found.pop().expect("kein initdb gefunden")
+    found.pop().expect("no initdb found")
 }
 
 fn is_root() -> bool {
@@ -53,7 +53,7 @@ impl TestDb {
 
     pub fn start() -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
-        let dir = PathBuf::from(format!("/tmp/stu-pg-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let dir = PathBuf::from(format!("/tmp/ppct-pg-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let as_postgres = is_root();
@@ -63,9 +63,9 @@ impl TestDb {
         let db = Self {
             cfg: DatabaseConfig {
                 socket_dir: dir.clone(),
-                name: "stechuhr".into(),
-                app_role: "stechuhr_app".into(),
-                owner_role: "stechuhr_owner".into(),
+                name: "ppc_time".into(),
+                app_role: "ppc_time_app".into(),
+                owner_role: "ppc_time_owner".into(),
                 pool_size: 4,
             },
             dir: dir.clone(),
@@ -91,13 +91,13 @@ impl TestDb {
             .output()
             .unwrap();
         assert!(ok.status.success(), "pg_ctl: {}", String::from_utf8_lossy(&ok.stderr));
-        db.psql("postgres", "CREATE ROLE stechuhr_owner LOGIN; CREATE ROLE stechuhr_app LOGIN;");
-        db.psql("postgres", "CREATE DATABASE stechuhr OWNER stechuhr_owner TEMPLATE template0;");
+        db.psql("postgres", "CREATE ROLE ppc_time_owner LOGIN; CREATE ROLE ppc_time_app LOGIN;");
+        db.psql("postgres", "CREATE DATABASE ppc_time OWNER ppc_time_owner TEMPLATE template0;");
         db.psql(
-            "stechuhr",
-            "REVOKE ALL ON DATABASE stechuhr FROM PUBLIC; GRANT CONNECT ON DATABASE stechuhr TO stechuhr_app;
-             ALTER SCHEMA public OWNER TO stechuhr_owner; REVOKE ALL ON SCHEMA public FROM PUBLIC;
-             GRANT USAGE ON SCHEMA public TO stechuhr_app;",
+            "ppc_time",
+            "REVOKE ALL ON DATABASE ppc_time FROM PUBLIC; GRANT CONNECT ON DATABASE ppc_time TO ppc_time_app;
+             ALTER SCHEMA public OWNER TO ppc_time_owner; REVOKE ALL ON SCHEMA public FROM PUBLIC;
+             GRANT USAGE ON SCHEMA public TO ppc_time_app;",
         );
         db
     }

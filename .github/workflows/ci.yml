@@ -6,7 +6,7 @@ on:
   push:
   pull_request:
   schedule:
-    - cron: "17 5 * * 1"   # wöchentlich: Advisories und Lizenzen erneut prüfen
+    - cron: "17 5 * * 1"   # weekly: check advisories and licences again
 
 permissions:
   contents: read
@@ -20,21 +20,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Version und Dokumentation prüfen
+      - name: Check version and documentation
         run: scripts/check-version.sh
-      - name: Web-Oberfläche testen
+      - name: Test the web interface
         run: node --test web/*.test.mjs
 
   rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: PostgreSQL 17 (wie kmbhelp) für Integrationstests
+      - name: PostgreSQL 17 (as on kmbhelp) for integration tests
         run: |
           sudo apt-get install -y -q postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y -q postgresql-17
-          echo "STECHUHR_PG_BINDIR=/usr/lib/postgresql/17/bin" >> "$GITHUB_ENV"
+          echo "PPC_TIME_PG_BINDIR=/usr/lib/postgresql/17/bin" >> "$GITHUB_ENV"
       - name: Toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - name: Format
@@ -43,15 +43,15 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked
       - name: Tests
         run: cargo test --workspace --locked
-      - name: Release-Build und Versionsprüfung
+      - name: Release build and version check
         run: |
           cargo build --release --locked
-          test "$(./target/release/stechuhrd --version)" = "stechuhrd $(cat VERSION)"
-          test "$(./target/release/stechuhr-ctl --version)" = "stechuhr-ctl $(cat VERSION)"
-          sed "s|/run/postgresql|/tmp|" configs/stechuhr.toml.example > /tmp/s.toml
+          test "$(./target/release/ppc-timed --version)" = "ppc-timed $(cat VERSION)"
+          test "$(./target/release/ppc-time-ctl --version)" = "ppc-time-ctl $(cat VERSION)"
+          sed "s|/run/postgresql|/tmp|" configs/ppc-time.toml.example > /tmp/s.toml
           printf 'admin_token = "%s"\ndata_key = "%s"\n' "$(head -c 32 /dev/urandom | base64)" "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" > /tmp/secrets.toml
           chmod 0600 /tmp/secrets.toml
-          ./target/release/stechuhrd --config /tmp/s.toml --secrets /tmp/secrets.toml --validate
+          ./target/release/ppc-timed --config /tmp/s.toml --secrets /tmp/secrets.toml --validate
 
   deny:
     runs-on: ubuntu-latest

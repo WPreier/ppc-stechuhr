@@ -1,7 +1,7 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Ende-zu-Ende-Tests des HTTP-Servers über echte TCP-Verbindungen.
+//! End-to-end tests of the HTTP server over real TCP connections.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -12,9 +12,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use stechuhr_server::config::{Config, DEFAULT_CONFIG, Secrets};
-use stechuhr_server::db;
-use stechuhr_server::http::{self, AppState, Listener, Runtime};
+use ppc_time_server::config::{Config, DEFAULT_CONFIG, Secrets};
+use ppc_time_server::db;
+use ppc_time_server::http::{self, AppState, Listener, Runtime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
@@ -45,7 +45,7 @@ async fn start(config_text: &str, pool: Option<deadpool_postgres::Pool>) -> Serv
     Server { public, admin, _stop: tx }
 }
 
-/// Schickt rohe Bytes und liefert die gesamte Antwort (leer, wenn die Verbindung verworfen wurde).
+/// Sends raw bytes and returns the whole response (empty if the connection was dropped).
 async fn raw(addr: SocketAddr, bytes: &[u8]) -> String {
     let mut s = TcpStream::connect(addr).await.unwrap();
     s.write_all(bytes).await.unwrap();
@@ -55,7 +55,7 @@ async fn raw(addr: SocketAddr, bytes: &[u8]) -> String {
 }
 
 fn get(path: &str, extra: &str) -> Vec<u8> {
-    format!("GET {path} HTTP/1.1\r\nHost: zeit.ppc.at\r\nConnection: close\r\n{extra}\r\n").into_bytes()
+    format!("GET {path} HTTP/1.1\r\nHost: time.ppc.at\r\nConnection: close\r\n{extra}\r\n").into_bytes()
 }
 
 #[tokio::test]
@@ -74,27 +74,27 @@ async fn routes_headers_proxy_and_auth() {
     let r = raw(srv.admin, &get("/readyz", "")).await;
     assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"db_schema\":3"), "{r}");
 
-    // Plain HTTP (auto) mit gültiger Request-ID von SeDat.
+    // Plain HTTP (auto) with a valid request ID from SeDat.
     let r = raw(srv.public, &get("/api/v1/version", "x-request-id: abc-123\r\n")).await;
     assert!(r.starts_with("HTTP/1.1 200"), "{r}");
     assert!(r.contains("x-request-id: abc-123"));
     assert!(r.contains(&format!("\"version\":\"{}\"", env!("CARGO_PKG_VERSION"))));
 
-    // Ungültige Request-ID wird ersetzt.
+    // An invalid request ID is replaced.
     let r = raw(srv.public, &get("/api/v1/version", "x-request-id: <script>\r\n")).await;
     assert!(!r.contains("<script>"), "{r}");
 
-    // PROXY v1 vor dem Request.
+    // PROXY v1 before the request.
     let mut req = b"PROXY TCP4 203.0.113.7 127.0.0.1 51234 8720\r\n".to_vec();
     req.extend(get("/api/v1/version", ""));
     assert!(raw(srv.public, &req).await.starts_with("HTTP/1.1 200"));
 
-    // Kaputter PROXY-Header: Verbindung wird ohne Antwort geschlossen.
+    // Broken PROXY header: the connection is closed without a response.
     let mut req = b"PROXY TCP4 999.0.0.1 127.0.0.1 1 2\r\n".to_vec();
     req.extend(get("/api/v1/version", ""));
     assert_eq!(raw(srv.public, &req).await, "");
 
-    // Unbekannter Pfad, falsche Methode, Admin-Pfad am öffentlichen Port.
+    // Unknown path, wrong method, admin path on the public port.
     let r = raw(srv.public, &get("/admin", "")).await;
     assert!(r.starts_with("HTTP/1.1 404") && r.contains("application/problem+json"), "{r}");
     let r = raw(srv.public, &get("/metrics", "")).await;
@@ -104,13 +104,13 @@ async fn routes_headers_proxy_and_auth() {
             .await;
     assert!(r.starts_with("HTTP/1.1 405") && r.contains("allow: GET, HEAD"), "{r}");
 
-    // Metriken nur mit Token.
+    // Metrics only with a token.
     assert!(raw(srv.admin, &get("/metrics", "")).await.starts_with("HTTP/1.1 401"));
-    assert!(raw(srv.admin, &get("/metrics", "Authorization: Bearer falsch\r\n")).await.starts_with("HTTP/1.1 401"));
+    assert!(raw(srv.admin, &get("/metrics", "Authorization: Bearer wrong\r\n")).await.starts_with("HTTP/1.1 401"));
     let r = raw(srv.admin, &get("/metrics", &format!("Authorization: Bearer {TOKEN}\r\n"))).await;
-    assert!(r.starts_with("HTTP/1.1 200") && r.contains("stechuhr_http_requests_total"), "{r}");
+    assert!(r.starts_with("HTTP/1.1 200") && r.contains("ppc_time_http_requests_total"), "{r}");
 
-    // Zu große Header werden abgewiesen.
+    // Headers that are too large are rejected.
     let big = format!("X-Big: {}\r\n", "a".repeat(40_000));
     let r = raw(srv.public, &get("/api/v1/version", &big)).await;
     assert!(!r.starts_with("HTTP/1.1 200"), "{}", &r[..r.len().min(80)]);
@@ -120,11 +120,11 @@ async fn routes_headers_proxy_and_auth() {
 async fn proxy_required_and_peer_allowlist() {
     let required = DEFAULT_CONFIG.replace("proxy_protocol = \"auto\"", "proxy_protocol = \"required\"");
     let srv = start(&required, None).await;
-    assert_eq!(raw(srv.admin, &get("/healthz", "")).await, "", "ohne PROXY-Header verworfen");
+    assert_eq!(raw(srv.admin, &get("/healthz", "")).await, "", "dropped without a PROXY header");
     let mut req = b"PROXY TCP4 203.0.113.7 127.0.0.1 51234 8721\r\n".to_vec();
     req.extend(get("/healthz", ""));
     assert!(raw(srv.admin, &req).await.starts_with("HTTP/1.1 200"));
-    // Ohne Datenbank ist der Dienst nicht bereit.
+    // Without a database the service is not ready.
     let mut req = b"PROXY UNKNOWN\r\n".to_vec();
     req.extend(get("/readyz", ""));
     assert!(raw(srv.admin, &req).await.starts_with("HTTP/1.1 503"));
@@ -132,5 +132,5 @@ async fn proxy_required_and_peer_allowlist() {
     let foreign =
         DEFAULT_CONFIG.replace("allowed_peers = [\"127.0.0.1/32\", \"::1/128\"]", "allowed_peers = [\"10.0.0.0/8\"]");
     let srv = start(&foreign, None).await;
-    assert_eq!(raw(srv.admin, &get("/healthz", "")).await, "", "fremder Peer verworfen");
+    assert_eq!(raw(srv.admin, &get("/healthz", "")).await, "", "foreign peer dropped");
 }

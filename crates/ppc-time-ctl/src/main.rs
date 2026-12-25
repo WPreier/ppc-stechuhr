@@ -1,0 +1,265 @@
+// Copyright 2026 Ing. Wolfgang Preier
+// SPDX-License-Identifier: Apache-2.0
+
+//! `ppc-time-ctl` — administration of PPC-Time on the host.
+
+use std::io::{BufRead, IsTerminal, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use ppc_time_server::admin;
+use ppc_time_server::audit::Verdict;
+use ppc_time_server::config::Config;
+use ppc_time_server::i18n::{self, op};
+use ppc_time_server::rbac::Role;
+use ppc_time_server::{db, version};
+use uuid::Uuid;
+
+#[derive(Debug, Parser)]
+#[command(name = "ppc-time-ctl", version = version::VERSION, about = "PPC-Time administration")]
+struct Args {
+    /// Configuration file (TOML)
+    #[arg(long, global = true, default_value = "/etc/ppc-time/ppc-time.toml")]
+    config: PathBuf,
+    /// Output language: de or en (otherwise PPC_TIME_LANG, LC_ALL, LC_MESSAGES, LANG)
+    #[arg(long, global = true, value_name = "de|en", value_parser = i18n::OPS_LANGUAGES)]
+    lang: Option<String>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+/// Translates description and arguments (keys `help.<program>[.<command>…][.<argument>]`).
+/// The English texts are the doc comments above and below.
+fn localize(mut cmd: clap::Command, path: &str, lang: &str) -> clap::Command {
+    if let Some(t) = i18n::op_opt(lang, path) {
+        cmd = cmd.about(t);
+    }
+    cmd = cmd.mut_args(|a| match i18n::op_opt(lang, &format!("{path}.{}", a.get_id())) {
+        Some(t) => a.help(t),
+        None => a,
+    });
+    let subs: Vec<String> = cmd.get_subcommands().map(|s| s.get_name().to_owned()).collect();
+    for s in subs {
+        cmd = cmd.mut_subcommand(&s, |c| localize(c, &format!("{path}.{s}"), lang));
+    }
+    cmd
+}
+
+fn parse_args(env: &[&str]) -> Args {
+    let lang = i18n::detect_ops_language(std::env::args(), env);
+    i18n::set_ops_language(lang);
+    let matches = localize(Args::command(), "help.ctl", lang).get_matches();
+    Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit())
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Apply pending database migrations (as the owner role, run as root)
+    Migrate,
+    /// Show the schema state
+    Status,
+    /// Manage organisations
+    #[command(subcommand)]
+    Org(OrgCommand),
+    /// Manage people. Passwords are read from standard input (never passed as an argument)
+    #[command(subcommand)]
+    User(UserCommand),
+    /// Check the audit hash chain
+    #[command(subcommand)]
+    Audit(AuditCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum OrgCommand {
+    /// Create an organisation; prints its ID
+    Create {
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "Europe/Vienna")]
+        time_zone: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum UserCommand {
+    /// Create a person (or use an existing one) and assign them to the organisation with a role
+    Add {
+        #[arg(long)]
+        org: Uuid,
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        name: String,
+        /// owner, admin, manager, member, accountant, kiosk
+        #[arg(long, default_value = "member")]
+        role: String,
+        /// Do not set a password (for example because the person already exists)
+        #[arg(long)]
+        no_password: bool,
+    },
+    /// Set a new password, remove the lock, end all sessions
+    SetPassword {
+        #[arg(long)]
+        email: String,
+    },
+    /// Remove the second factor (TOTP), end all sessions
+    ResetMfa {
+        #[arg(long)]
+        email: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum AuditCommand {
+    /// Check the chain of one organisation (--org) or the system chain (--system)
+    Verify {
+        #[arg(long, conflicts_with = "system", required_unless_present = "system")]
+        org: Option<Uuid>,
+        #[arg(long)]
+        system: bool,
+    },
+}
+
+/// Reads a password from stdin; in a terminal without echo and with repetition.
+fn read_password() -> Result<String, String> {
+    let stdin = std::io::stdin();
+    let tty = stdin.is_terminal();
+    let read = |prompt: &str| -> Result<String, String> {
+        if tty {
+            eprint!("{prompt}");
+            let _ = std::io::stderr().flush();
+            let _ = std::process::Command::new("stty").arg("-echo").status();
+        }
+        let mut line = String::new();
+        let r = stdin.lock().read_line(&mut line);
+        if tty {
+            let _ = std::process::Command::new("stty").arg("echo").status();
+            eprintln!();
+        }
+        r.map_err(|e| e.to_string())?;
+        Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+    };
+    let pw = read(&op("cli.new_password", &[]))?;
+    if tty && read(&op("cli.repeat_password", &[]))? != pw {
+        return Err(op("cli.password_mismatch", &[]));
+    }
+    if pw.is_empty() {
+        return Err(op("cli.password_empty", &[]));
+    }
+    Ok(pw)
+}
+
+fn main() -> ExitCode {
+    let args = parse_args(&["PPC_TIME_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]);
+    let cfg = match Config::load(&args.config) {
+        Ok(c) => c.config,
+        Err(e) => {
+            eprintln!("ppc-time-ctl: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("ppc-time-ctl: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = rt.block_on(async {
+        let mut client = db::connect(&cfg.database, &cfg.database.owner_role).await.map_err(|e| e.to_string())?;
+        match args.command {
+            Command::Migrate => {
+                let done = db::migrate(&mut client).await.map_err(|e| e.to_string())?;
+                if done.is_empty() {
+                    println!("{}", op("cli.schema_current", &[("version", &db::latest_version())]));
+                } else {
+                    println!(
+                        "{}",
+                        op("cli.migrated", &[("done", &format_args!("{done:?}")), ("version", &db::latest_version())])
+                    );
+                }
+            }
+            Command::Status => {
+                let s = db::status(&client).await.map_err(|e| e.to_string())?;
+                println!(
+                    "{}",
+                    op(
+                        "cli.status",
+                        &[
+                            ("current", &s.current),
+                            ("known", &db::latest_version()),
+                            ("pending", &format_args!("{:?}", s.pending)),
+                        ]
+                    )
+                );
+            }
+            Command::Org(OrgCommand::Create { name, time_zone }) => {
+                db::ensure_current(&client).await.map_err(|e| e.to_string())?;
+                let id = admin::create_org(&mut client, &name, &time_zone).await.map_err(|e| e.to_string())?;
+                println!("{id}");
+            }
+            Command::User(cmd) => {
+                db::ensure_current(&client).await.map_err(|e| e.to_string())?;
+                match cmd {
+                    UserCommand::Add { org, email, name, role, no_password } => {
+                        let role: Role = role.parse()?;
+                        let pw = if no_password { None } else { Some(read_password()?) };
+                        let (id, created) = admin::add_user(&mut client, org, &email, &name, role, pw.as_deref())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        println!("{id} ({})", op(if created { "cli.person_new" } else { "cli.person_existing" }, &[]));
+                    }
+                    UserCommand::SetPassword { email } => {
+                        let pw = read_password()?;
+                        let id = admin::set_password(&mut client, &email, &pw).await.map_err(|e| e.to_string())?;
+                        println!("{}", op("cli.password_set", &[("id", &id)]));
+                    }
+                    UserCommand::ResetMfa { email } => {
+                        let id = admin::reset_mfa(&mut client, &email).await.map_err(|e| e.to_string())?;
+                        println!("{}", op("cli.mfa_reset", &[("id", &id)]));
+                    }
+                }
+            }
+            Command::Audit(AuditCommand::Verify { org, system: _ }) => {
+                match admin::verify_audit(&mut client, org).await.map_err(|e| e.to_string())? {
+                    Verdict::Ok { entries } => println!("{}", op("cli.audit_ok", &[("entries", &entries)])),
+                    Verdict::Broken { seq, reason } => {
+                        return Err(op("cli.audit_broken", &[("seq", &seq), ("reason", &op(reason, &[]))]));
+                    }
+                }
+            }
+        }
+        Ok::<_, String>(())
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("ppc-time-ctl: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every command and every argument with an English help text also has a German one.
+    #[test]
+    fn help_is_translated() {
+        fn check(cmd: &clap::Command, path: &str) {
+            assert!(i18n::op_opt("de", path).is_some(), "{path}");
+            for a in cmd.get_arguments().filter(|a| a.get_help().is_some()) {
+                let key = format!("{path}.{}", a.get_id());
+                assert!(i18n::op_opt("de", &key).is_some(), "{key}");
+            }
+            for s in cmd.get_subcommands() {
+                check(s, &format!("{path}.{}", s.get_name()));
+            }
+        }
+        check(&Args::command(), "help.ctl");
+        let help = localize(Args::command(), "help.ctl", "de").render_long_help().to_string();
+        assert!(help.contains("Konfigurationsdatei") && !help.contains("Configuration file"), "{help}");
+    }
+}

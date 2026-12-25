@@ -1,32 +1,32 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! PROXY-Protokoll v1 und v2 (HAProxy-Spezifikation), wie es SeDat sendet.
+//! PROXY protocol v1 and v2 (HAProxy specification) as sent by SeDat.
 //!
-//! Der Parser ist rein (kein I/O) und arbeitet auf einem Puffer, damit er
-//! einfach getestet und gefuzzt werden kann.
+//! The parser is pure (no I/O) and works on a buffer so that it
+//! can easily be tested and fuzzed.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crate::i18n::op;
 
-/// Signatur des v2-Headers.
+/// Signature of the v2 header.
 pub const V2_SIGNATURE: [u8; 12] = [0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D, 0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A];
 const V1_PREFIX: &[u8] = b"PROXY ";
-/// Längster erlaubter v1-Header inklusive CRLF (Spezifikation: 107 Bytes).
+/// Longest allowed v1 header including CRLF (specification: 107 bytes).
 pub const V1_MAX_LEN: usize = 107;
-/// Obergrenze für den v2-Adressblock inklusive TLVs (SeDat sendet deutlich weniger).
+/// Upper limit for the v2 address block including TLVs (SeDat sends far less).
 pub const V2_MAX_ADDR_LEN: usize = 1024;
-/// Größter Puffer, der für eine Entscheidung nötig sein kann.
+/// Largest buffer that may be needed for a decision.
 pub const MAX_HEADER_LEN: usize = 16 + V2_MAX_ADDR_LEN;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
-    /// Mehr Daten nötig.
+    /// More data needed.
     Incomplete,
-    /// Kein PROXY-Header: Die Verbindung beginnt direkt mit HTTP.
+    /// No PROXY header: the connection starts directly with HTTP.
     NotProxy,
-    /// Gültiger Header der Länge `len`. `source` ist `None` bei LOCAL/UNKNOWN.
+    /// Valid header of length `len`. `source` is `None` for LOCAL/UNKNOWN.
     Header { len: usize, source: Option<SocketAddr> },
 }
 
@@ -40,7 +40,7 @@ pub enum ProxyError {
     TooLarge,
 }
 
-/// Untersucht den Anfang einer Verbindung.
+/// Examines the start of a connection.
 pub fn parse(buf: &[u8]) -> Result<Outcome, ProxyError> {
     if buf.is_empty() {
         return Ok(Outcome::Incomplete);
@@ -54,7 +54,7 @@ pub fn parse(buf: &[u8]) -> Result<Outcome, ProxyError> {
     Ok(Outcome::NotProxy)
 }
 
-/// `true`, wenn `buf` und `sig` auf der gemeinsamen Länge übereinstimmen.
+/// `true` if `buf` and `sig` match over their common length.
 fn is_prefix_of(buf: &[u8], sig: &[u8]) -> bool {
     let n = buf.len().min(sig.len());
     buf[..n] == sig[..n]
@@ -80,10 +80,10 @@ fn parse_v2(buf: &[u8]) -> Result<Outcome, ProxyError> {
     }
     let body = &buf[16..total];
     let source = match command {
-        0x0 => None, // LOCAL: Health-Check des Proxys, keine Client-Adresse.
+        0x0 => None, // LOCAL: health check of the proxy, no client address.
         0x1 => match fam {
             0x11 | 0x12 => {
-                // TCP/UDP über IPv4: src(4) dst(4) sport(2) dport(2)
+                // TCP/UDP over IPv4: src(4) dst(4) sport(2) dport(2)
                 if body.len() < 12 {
                     return Err(ProxyError::InvalidV2);
                 }
@@ -145,7 +145,7 @@ fn parse_v1(buf: &[u8]) -> Result<Outcome, ProxyError> {
 }
 
 fn parse_port(s: &str) -> Result<u16, ProxyError> {
-    // Spezifikation: dezimal, ohne führende Nullen.
+    // Specification: decimal, without leading zeros.
     if s.is_empty() || s.len() > 5 || !s.bytes().all(|b| b.is_ascii_digit()) || (s.len() > 1 && s.starts_with('0')) {
         return Err(ProxyError::InvalidV1);
     }
@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn v2_with_tlv_and_errors() {
         let mut body = vec![1, 2, 3, 4, 5, 6, 7, 8, 0, 80, 0, 81];
-        body.extend_from_slice(&[0x04, 0x00, 0x02, b'o', b'k']); // TLV wird übersprungen
+        body.extend_from_slice(&[0x04, 0x00, 0x02, b'o', b'k']); // TLV is skipped
         let Outcome::Header { len, .. } = parse(&v2(1, 0x11, &body)).unwrap() else { panic!() };
         assert_eq!(len, 16 + body.len());
 
@@ -249,7 +249,7 @@ mod tests {
                 let _ = parse(&h[..i]);
             }
         }
-        // Pseudozufällige Eingaben (deterministisch), Ergänzung zum cargo-fuzz-Ziel.
+        // Pseudo-random inputs (deterministic), in addition to the cargo-fuzz target.
         let mut x: u32 = 0x1234_5678;
         for _ in 0..20_000 {
             let mut buf = Vec::new();

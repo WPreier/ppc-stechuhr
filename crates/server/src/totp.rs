@@ -1,10 +1,10 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Zeitbasierte Einmalcodes (TOTP, RFC 6238) mit HMAC-SHA1, 6 Stellen, 30 Sekunden.
+//! Time-based one-time codes (TOTP, RFC 6238) with HMAC-SHA1, 6 digits, 30 seconds.
 //!
-//! SHA-1 ist hier durch RFC 6238 und die verbreiteten Authenticator-Apps vorgegeben;
-//! als HMAC ist es nicht von den Kollisionsangriffen auf SHA-1 betroffen.
+//! SHA-1 is prescribed here by RFC 6238 and the common authenticator apps;
+//! as an HMAC it is not affected by the collision attacks on SHA-1.
 
 use ring::hmac;
 
@@ -13,21 +13,21 @@ use crate::crypto::{self, CryptoError};
 pub const DIGITS: u32 = 6;
 pub const PERIOD_SECS: u64 = 30;
 pub const SECRET_LEN: usize = 20;
-/// Erlaubte Abweichung in Zeitschritten (±30 s Uhrendrift).
+/// Allowed deviation in time steps (±30 s clock drift).
 pub const SKEW: u64 = 1;
 
-/// Neues Secret (160 Bit, RFC 4226 Abschnitt 4).
+/// New secret (160 bits, RFC 4226 section 4).
 pub fn new_secret() -> Result<[u8; SECRET_LEN], CryptoError> {
     crypto::random::<SECRET_LEN>()
 }
 
-/// Zeitschritt für Unix-Sekunden.
+/// Time step for Unix seconds.
 #[must_use]
 pub fn step(unix_secs: u64) -> u64 {
     unix_secs / PERIOD_SECS
 }
 
-/// HOTP-Wert (RFC 4226) für einen Zähler.
+/// HOTP value (RFC 4226) for a counter.
 #[must_use]
 pub fn code(secret: &[u8], counter: u64) -> u32 {
     let key = hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret);
@@ -38,9 +38,9 @@ pub fn code(secret: &[u8], counter: u64) -> u32 {
     bin % 10u32.pow(DIGITS)
 }
 
-/// Prüft einen eingegebenen Code. Liefert den getroffenen Zeitschritt, damit der
-/// Aufrufer ihn speichern und eine Wiederverwendung (Replay) ablehnen kann:
-/// akzeptiert werden nur Schritte größer als `last_used`.
+/// Checks an entered code. Returns the matching time step so that the
+/// caller can store it and reject reuse (replay):
+/// only steps greater than `last_used` are accepted.
 #[must_use]
 pub fn verify(secret: &[u8], input: &str, unix_secs: u64, last_used: Option<u64>) -> Option<u64> {
     let input = input.trim();
@@ -50,7 +50,7 @@ pub fn verify(secret: &[u8], input: &str, unix_secs: u64, last_used: Option<u64>
     let given: u32 = input.parse().ok()?;
     let now = step(unix_secs);
     let mut hit = None;
-    // Alle Kandidaten prüfen (keine frühe Rückkehr), Vergleich ohne Verzweigung auf Ziffern.
+    // Check all candidates (no early return), comparison without branching on digits.
     for s in now.saturating_sub(SKEW)..=now + SKEW {
         let ok = crypto::constant_time_eq(&code(secret, s).to_be_bytes(), &given.to_be_bytes());
         if ok && last_used.is_none_or(|l| s > l) {
@@ -60,7 +60,7 @@ pub fn verify(secret: &[u8], input: &str, unix_secs: u64, last_used: Option<u64>
     hit
 }
 
-/// `otpauth://`-URI für QR-Codes in Authenticator-Apps.
+/// `otpauth://` URI for QR codes in authenticator apps.
 #[must_use]
 pub fn otpauth_uri(issuer: &str, account: &str, secret: &[u8]) -> String {
     format!(
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn rfc6238_totp_vectors_sha1() {
-        // RFC 6238 Anhang B (8 Stellen) – hier die letzten 6 Stellen.
+        // RFC 6238 appendix B (8 digits), here the last 6 digits.
         for (t, e) in [(59u64, 287_082), (1_111_111_109, 81_804), (1_234_567_890, 5_924), (2_000_000_000, 279_037)] {
             assert_eq!(code(RFC_SECRET, step(t)), e, "t={t}");
         }
@@ -111,8 +111,8 @@ mod tests {
         let t = 1_234_567_890;
         let c = format!("{:06}", code(RFC_SECRET, step(t)));
         assert_eq!(verify(RFC_SECRET, &c, t, None), Some(step(t)));
-        assert_eq!(verify(RFC_SECRET, &c, t + 30, None), Some(step(t)), "ein Schritt Drift");
-        assert_eq!(verify(RFC_SECRET, &c, t + 90, None), None, "zu alt");
+        assert_eq!(verify(RFC_SECRET, &c, t + 30, None), Some(step(t)), "one step of drift");
+        assert_eq!(verify(RFC_SECRET, &c, t + 90, None), None, "too old");
         assert_eq!(verify(RFC_SECRET, &c, t, Some(step(t))), None, "Replay");
         assert_eq!(verify(RFC_SECRET, "12345", t, None), None);
         assert_eq!(verify(RFC_SECRET, "12a456", t, None), None);
@@ -120,7 +120,7 @@ mod tests {
 
     #[test]
     fn uri_is_encoded() {
-        let u = otpauth_uri("PPC Stechuhr", "a b@ppc.at", b"foo");
-        assert!(u.starts_with("otpauth://totp/PPC%20Stechuhr:a%20b@ppc.at?secret=MZXW6&issuer=PPC%20Stechuhr"));
+        let u = otpauth_uri("PPC-Time", "a b@ppc.at", b"foo");
+        assert!(u.starts_with("otpauth://totp/PPC-Time:a%20b@ppc.at?secret=MZXW6&issuer=PPC-Time"));
     }
 }

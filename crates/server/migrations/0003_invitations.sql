@@ -1,12 +1,12 @@
 -- Copyright 2026 Ing. Wolfgang Preier
 -- SPDX-License-Identifier: Apache-2.0
 --
--- 0003: Einladungen in einen Mandanten.
+-- 0003: invitations to a tenant.
 --
--- Zusätzliche Kontext-Variable je Transaktion (siehe 0002):
---   stechuhr.invite_token   SHA-256 (hex) des vorgelegten Einladungs-Tokens
+-- Additional context variable per transaction (see 0002):
+--   ppc_time.invite_token   SHA-256 (hex) of the presented invitation token
 
--- Gespeichert wird nur der SHA-256 des Tokens.
+-- Only the SHA-256 of the token is stored.
 CREATE TABLE invitation (
     organization_id  uuid NOT NULL REFERENCES organization (id),
     id               uuid NOT NULL,
@@ -25,16 +25,16 @@ CREATE TABLE invitation (
     CHECK ((accepted_at IS NULL) = (accepted_user_id IS NULL)),
     CHECK (accepted_at IS NULL OR revoked_at IS NULL)
 );
--- Höchstens eine offene Einladung je E-Mail und Mandant.
+-- At most one open invitation per email and tenant.
 CREATE UNIQUE INDEX invitation_open_uq ON invitation (organization_id, email)
     WHERE accepted_at IS NULL AND revoked_at IS NULL;
 
 ALTER TABLE invitation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE invitation FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON invitation
-    USING (organization_id = stechuhr_current_org()) WITH CHECK (organization_id = stechuhr_current_org());
--- Wer das Token kennt, darf genau diese Einladung lesen (vor der Anmeldung).
+    USING (organization_id = ppc_time_current_org()) WITH CHECK (organization_id = ppc_time_current_org());
+-- Whoever knows the token may read exactly this invitation (before sign-in).
 CREATE POLICY by_token ON invitation FOR SELECT
-    USING (token_sha256 = NULLIF(current_setting('stechuhr.invite_token', true), ''));
+    USING (token_sha256 = NULLIF(current_setting('ppc_time.invite_token', true), ''));
 
-GRANT SELECT, INSERT, UPDATE ON invitation TO stechuhr_app;
+GRANT SELECT, INSERT, UPDATE ON invitation TO ppc_time_app;

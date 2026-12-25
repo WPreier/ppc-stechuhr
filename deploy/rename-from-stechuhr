@@ -1,0 +1,105 @@
+#!/bin/bash
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+#
+# One-time conversion of an existing installation from up to 0.2.4 ("PPC-Stechuhr") to the names
+# of PPC-Time: accounts, directories, configuration, database, roles, deployment access. All data
+# and data_key are kept. Afterwards it runs ppc-time-install, which updates the program and schema.
+# The service is down until that has finished. Every step can be repeated after an interruption.
+# Run as root (docs/DEPLOY_KMBHELP.md, part E).
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+umask 077
+
+SAVE=/var/backups/ppc-time-rename
+say() { printf '\n== %s\n' "$*"; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+sql() { (cd / && runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -At "$@"); }
+move() {
+  [ -e "$1" ] || return 0
+  [ ! -e "$2" ] || die "both $1 and $2 exist"
+  mv "$1" "$2"
+  echo "$1 -> $2"
+}
+
+[ "$(id -u)" -eq 0 ] || die "call as root only"
+systemctl is-active --quiet postgresql || die "PostgreSQL is not running"
+HBA=$(sql -c 'show hba_file')
+IDENT=$(sql -c 'show ident_file')
+cd /
+
+say "Stop the old service"
+if [ -e /etc/systemd/system/stechuhr.service ]; then
+  systemctl disable --now stechuhr
+fi
+
+say "Back up database and configuration"
+install -d -m 0700 "$SAVE"
+STAMP=$(date +%F-%H%M%S)
+if [ "$(sql -c "select count(*) from pg_database where datname = 'stechuhr'")" = 1 ]; then
+  (cd / && runuser -u postgres -- pg_dump -Fc stechuhr) > "$SAVE/stechuhr-$STAMP.dump"
+fi
+for f in "$HBA" "$IDENT" /etc/stechuhr/stechuhr.toml /etc/stechuhr/secrets.toml; do
+  if [ -e "$f" ]; then cp -a "$f" "$SAVE/$(basename "$f")-$STAMP"; fi
+done
+ls "$SAVE"
+
+say "Accounts"
+if id stechuhr >/dev/null 2>&1; then
+  usermod -l ppc-time -d /var/lib/ppc-time -c PPC-Time stechuhr
+fi
+if getent group stechuhr >/dev/null; then groupmod -n ppc-time stechuhr; fi
+id ppc-time
+
+say "Directories and configuration"
+move /opt/ppc-stechuhr /opt/ppc-time
+move /etc/stechuhr /etc/ppc-time
+move /etc/ppc-time/stechuhr.toml /etc/ppc-time/ppc-time.toml
+move /var/lib/stechuhr /var/lib/ppc-time
+move /var/backups/stechuhr /var/backups/ppc-time
+move /var/backups/stechuhr-install /var/backups/ppc-time-install
+sed -i -E \
+  -e 's/^(name[[:space:]]*=[[:space:]]*)"stechuhr"/\1"ppc_time"/' \
+  -e 's/^((app|owner)_role[[:space:]]*=[[:space:]]*)"stechuhr_/\1"ppc_time_/' \
+  -e 's/^(totp_issuer[[:space:]]*=[[:space:]]*)"PPC Stechuhr"/\1"PPC-Time"/' \
+  /etc/ppc-time/ppc-time.toml
+
+say "Database"
+if [ "$(sql -c "select count(*) from pg_database where datname = 'stechuhr'")" = 1 ]; then
+  sql -c 'ALTER DATABASE stechuhr RENAME TO ppc_time'
+fi
+for r in app owner; do
+  if [ "$(sql -c "select count(*) from pg_roles where rolname = 'stechuhr_$r'")" = 1 ]; then
+    sql -c "ALTER ROLE stechuhr_$r RENAME TO ppc_time_$r"
+  fi
+done
+sed -i -E '/stechuhr_(app|owner)/ { s/stechuhr_(app|owner)/ppc_time_\1/g; s/(map=|^local[[:space:]]+)stechuhr\b/\1ppc_time/g }' "$HBA"
+sed -i -E \
+  -e 's/^stechuhr([[:space:]]+)stechuhr([[:space:]]+)stechuhr_app/ppc_time\1ppc-time\2ppc_time_app/' \
+  -e 's/^stechuhr([[:space:]]+)root([[:space:]]+)stechuhr_owner/ppc_time\1root\2ppc_time_owner/' "$IDENT"
+systemctl reload postgresql
+sleep 1
+psql -X -d ppc_time -U ppc_time_owner -Atc 'select current_user'
+runuser -u ppc-time -- psql -X -d ppc_time -U ppc_time_app -Atc 'select current_user'
+
+say "New installation script and deployment access"
+git -C /opt/ppc-time fetch --quiet origin main
+git -C /opt/ppc-time show origin/main:deploy/ppc-time-install > "$SAVE/ppc-time-install"
+install -m 0755 "$SAVE/ppc-time-install" /usr/local/sbin/ppc-time-install
+if id stechuhr-deploy >/dev/null 2>&1; then
+  usermod -l ppc-time-deploy -d /home/ppc-time-deploy -m stechuhr-deploy
+  if getent group stechuhr-deploy >/dev/null; then groupmod -n ppc-time-deploy stechuhr-deploy; fi
+fi
+if id ppc-time-deploy >/dev/null 2>&1; then
+  RULE='ppc-time-deploy ALL=(root) NOPASSWD: /usr/local/sbin/ppc-time-install'
+  echo "$RULE" | visudo -cf - >/dev/null
+  echo "$RULE" | install -m 0440 /dev/stdin /etc/sudoers.d/ppc-time-deploy
+fi
+rm -f /etc/sudoers.d/stechuhr-deploy /usr/local/sbin/stechuhr-install /etc/systemd/system/stechuhr.service \
+  /usr/lib/sysusers.d/stechuhr.conf /usr/lib/tmpfiles.d/stechuhr.conf
+systemctl daemon-reload
+
+say "Update"
+/usr/local/sbin/ppc-time-install install
+rm -f /usr/local/bin/stechuhrd /usr/local/bin/stechuhr-ctl
+printf '\nOK: converted to PPC-Time; previous state in %s\n' "$SAVE"

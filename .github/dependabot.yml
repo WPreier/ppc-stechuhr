@@ -1,6 +1,6 @@
 # Copyright 2026 Ing. Wolfgang Preier
 # SPDX-License-Identifier: Apache-2.0
-# Updates werden als PR vorgeschlagen und manuell geprüft (docs/DEPENDENCIES.md).
+# Updates are proposed as pull requests and reviewed by hand (docs/DEPENDENCIES.md).
 version: 2
 updates:
   - package-ecosystem: github-actions

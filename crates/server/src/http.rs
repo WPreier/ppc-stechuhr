@@ -1,7 +1,7 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! HTTP-Server hinter SeDat: Peer-Allowlist, PROXY-Protokoll, Limits, Routen.
+//! HTTP server behind SeDat: peer allowlist, PROXY protocol, limits, routes.
 
 use std::convert::Infallible;
 use std::io;
@@ -31,7 +31,7 @@ use crate::i18n::{self, Lang, op};
 use crate::proxy_protocol::{self, Outcome};
 use crate::version::VersionInfo;
 
-/// Welcher Listener eine Anfrage angenommen hat.
+/// Which listener accepted a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Listener {
     Public,
@@ -47,21 +47,21 @@ impl Listener {
     }
 }
 
-/// Zur Laufzeit austauschbare Teile (Reload per SIGHUP).
+/// Parts that can be replaced at runtime (reload via SIGHUP).
 #[derive(Debug)]
 pub struct Runtime {
     pub config: Validated,
     pub secrets: Secrets,
 }
 
-/// Zustand, den alle Verbindungen teilen.
+/// State shared by all connections.
 pub struct AppState {
     pub runtime: ArcSwap<Runtime>,
     pub pool: Option<deadpool_postgres::Pool>,
     pub metrics: Metrics,
-    /// Begrenzt parallele Argon2-Berechnungen (je 64 MiB Speicher, CPU-intensiv): höchstens 4.
+    /// Limits parallel Argon2 computations (64 MiB of memory each, CPU-intensive): 4 at most.
     pub hash_slots: Semaphore,
-    /// Anmeldeversuche je Client-IP.
+    /// Sign-in attempts per client IP.
     pub login_limiter: RateLimiter,
 }
 
@@ -79,10 +79,10 @@ impl AppState {
     }
 }
 
-/// Einfache Zähler im Prometheus-Textformat.
+/// Simple counters in the Prometheus text format.
 #[derive(Debug, Default)]
 pub struct Metrics {
-    // [listener][statusklasse 1xx..5xx]
+    // [listener][status class 1xx..5xx]
     requests: [[AtomicU64; 5]; 2],
     rejected_peers: AtomicU64,
     proxy_errors: AtomicU64,
@@ -97,29 +97,29 @@ impl Metrics {
 
     fn render(&self) -> String {
         let mut out = String::new();
-        out.push_str("# TYPE stechuhr_build_info gauge\n");
-        out.push_str(&format!("stechuhr_build_info{{version=\"{}\"}} 1\n", crate::version::VERSION));
-        out.push_str("# TYPE stechuhr_http_requests_total counter\n");
+        out.push_str("# TYPE ppc_time_build_info gauge\n");
+        out.push_str(&format!("ppc_time_build_info{{version=\"{}\"}} 1\n", crate::version::VERSION));
+        out.push_str("# TYPE ppc_time_http_requests_total counter\n");
         for (li, l) in [Listener::Public, Listener::Admin].into_iter().enumerate() {
             for ci in 0..5 {
                 out.push_str(&format!(
-                    "stechuhr_http_requests_total{{listener=\"{}\",code=\"{}xx\"}} {}\n",
+                    "ppc_time_http_requests_total{{listener=\"{}\",code=\"{}xx\"}} {}\n",
                     l.label(),
                     ci + 1,
                     self.requests[li][ci].load(Ordering::Relaxed)
                 ));
             }
         }
-        out.push_str("# TYPE stechuhr_rejected_peers_total counter\n");
-        out.push_str(&format!("stechuhr_rejected_peers_total {}\n", self.rejected_peers.load(Ordering::Relaxed)));
-        out.push_str("# TYPE stechuhr_proxy_protocol_errors_total counter\n");
-        out.push_str(&format!("stechuhr_proxy_protocol_errors_total {}\n", self.proxy_errors.load(Ordering::Relaxed)));
+        out.push_str("# TYPE ppc_time_rejected_peers_total counter\n");
+        out.push_str(&format!("ppc_time_rejected_peers_total {}\n", self.rejected_peers.load(Ordering::Relaxed)));
+        out.push_str("# TYPE ppc_time_proxy_protocol_errors_total counter\n");
+        out.push_str(&format!("ppc_time_proxy_protocol_errors_total {}\n", self.proxy_errors.load(Ordering::Relaxed)));
         out
     }
 }
 
-/// Nimmt Verbindungen an, bis `shutdown` auf `true` wechselt. Wartet danach bis zu
-/// `drain` auf laufende Verbindungen.
+/// Accepts connections until `shutdown` changes to `true`. Then waits up to
+/// `drain` for running connections.
 pub async fn serve(
     listener: TcpListener,
     kind: Listener,
@@ -223,8 +223,8 @@ enum AcceptError {
     Io(#[from] io::Error),
 }
 
-/// Liest den optionalen PROXY-Header und liefert die Client-Adresse sowie den Stream,
-/// dem die schon gelesenen Nutzdaten vorangestellt sind.
+/// Reads the optional PROXY header and returns the client address and the stream,
+/// preceded by the payload that has already been read.
 async fn accept_proxy(
     mut stream: TcpStream,
     peer: SocketAddr,
@@ -259,7 +259,7 @@ async fn accept_proxy(
     Ok((client, Prefixed::new(rest, stream)))
 }
 
-/// TCP-Stream mit vorangestellten, bereits gelesenen Bytes.
+/// TCP stream preceded by bytes that have already been read.
 pub struct Prefixed {
     prefix: Vec<u8>,
     pos: usize,
@@ -334,7 +334,7 @@ async fn respond(
     resp
 }
 
-/// Übernimmt eine gültige `x-request-id` von SeDat oder erzeugt eine neue.
+/// Takes over a valid `x-request-id` from SeDat or creates a new one.
 fn request_id(req: &Request<Incoming>) -> String {
     req.headers()
         .get("x-request-id")
@@ -347,7 +347,7 @@ fn request_id(req: &Request<Incoming>) -> String {
         .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned)
 }
 
-/// Öffentliche Endpunkte ohne Anmeldung und ohne Datenbankzugriff im Mandanten.
+/// Public endpoints without sign-in and without tenant data.
 fn is_static_api(path: &str) -> bool {
     matches!(path, "/api/v1/version" | "/api/v1/languages") || path.starts_with("/api/v1/i18n/")
 }
@@ -411,7 +411,7 @@ async fn readiness(state: &AppState) -> Resp {
     }
 }
 
-/// Vergleicht das Bearer-Token in konstanter Zeit (über SHA-256 beider Werte).
+/// Compares the bearer token in constant time (through SHA-256 of both values).
 fn authorized(req: &Request<Incoming>, expected: &str) -> bool {
     let Some(given) =
         req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "))
@@ -431,7 +431,7 @@ pub(crate) fn json_resp(status: StatusCode, v: &serde_json::Value) -> Resp {
     build(status, "application/json", Bytes::from(v.to_string()))
 }
 
-/// Noch nicht übersetzte Fehlerantwort; `localize` schreibt den Body in der Sprache der Anfrage.
+/// Error response not translated yet; `localize` writes the body in the language of the request.
 #[derive(Debug, Clone)]
 struct Problem {
     code: &'static str,
@@ -439,7 +439,7 @@ struct Problem {
     args: Vec<(&'static str, String)>,
 }
 
-/// Fehlerantwort nach RFC 9457; `key` ist ein Schlüssel im Benutzerkatalog.
+/// Error response according to RFC 9457; `key` is a key in the user catalogue.
 pub(crate) fn problem(status: StatusCode, code: &'static str, key: &'static str) -> Resp {
     problem_with(status, code, key, Vec::new())
 }
@@ -455,7 +455,7 @@ pub(crate) fn problem_with(
     r
 }
 
-/// Setzt den Text einer Fehlerantwort in der ausgehandelten Sprache ein.
+/// Inserts the text of an error response in the negotiated language.
 fn localize(r: &mut Resp, lang: Lang) {
     let Some(p) = r.extensions_mut().remove::<Problem>() else { return };
     let title = i18n::message(lang, p.key, &p.args);
@@ -497,6 +497,6 @@ mod tests {
         let m = Metrics::default();
         m.record(Listener::Public, StatusCode::NOT_FOUND);
         let out = m.render();
-        assert!(out.contains("stechuhr_http_requests_total{listener=\"public\",code=\"4xx\"} 1"));
+        assert!(out.contains("ppc_time_http_requests_total{listener=\"public\",code=\"4xx\"} 1"));
     }
 }

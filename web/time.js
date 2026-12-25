@@ -1,7 +1,7 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-/** Zeitrechnung in der Zeitzone der Person, ohne DOM. Tage sind Schlüssel `JJJJ-MM-TT`. */
+/** Time arithmetic in the person's time zone, without DOM. Days are keys `YYYY-MM-DD`. */
 
 const formats = new Map();
 
@@ -25,21 +25,21 @@ function parts(ms, tz) {
 
 const ms = (value) => (typeof value === "string" ? Date.parse(value) : +value);
 
-/** Abstand der Zone zu UTC in Millisekunden. */
+/** Offset of the zone from UTC in milliseconds. */
 function offset(at, tz) {
   const p = parts(at, tz);
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(at / 1000) * 1000;
 }
 
-/** Zeitpunkt → Wert für `<input type="datetime-local">` (Minuten, abgeschnitten). */
+/** Point in time → value for `<input type="datetime-local">` (minutes, truncated). */
 export function toInput(value, tz) {
   const p = parts(ms(value), tz);
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
 
 /**
- * Wert aus `datetime-local` → RFC 3339 in UTC. Bei der doppelten Stunde im Herbst gilt die
- * erste, in der fehlenden Stunde im Frühjahr wird um die Lücke nach vorn gerückt.
+ * Value from `datetime-local` → RFC 3339 in UTC. For the repeated hour in autumn the first
+ * one applies; in the missing hour in spring the time moves forward by the gap.
  */
 export function fromInput(local, tz) {
   const utc = Date.parse(`${local}Z`);
@@ -56,15 +56,15 @@ export function addDays(key, days) {
   return new Date(Date.parse(`${key}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** Montag der Woche. */
+/** Monday of the week. */
 export function weekStart(key) {
   return addDays(key, -((new Date(`${key}T00:00:00Z`).getUTCDay() + 6) % 7));
 }
 
-/** Beginn eines Tages als Zeitpunkt in Millisekunden. */
+/** Start of a day as a point in time in milliseconds. */
 export const dayStart = (key, tz) => Date.parse(fromInput(`${key}T00:00`, tz));
 
-/** Dauer als `h:mm`, mit `seconds` als `h:mm:ss`. */
+/** Duration as `h:mm`, with `seconds` as `h:mm:ss`. */
 export function duration(value, seconds = false) {
   const total = Math.max(0, Math.floor(value / 1000));
   const two = (n) => String(n).padStart(2, "0");
@@ -76,9 +76,9 @@ const STATE_AFTER = { in: "in", break_end: "in", break_start: "break", out: "out
 const STATE_BEFORE = { in: "out", break_end: "break", break_start: "in", out: "in" };
 
 /**
- * Abschnitte `{state: "in"|"break", from, to}` aus Stempeln zwischen `from` und `to` (ms).
- * `initial` gilt nur, wenn es im Zeitraum keinen Stempel gibt; sonst folgt der Zustand am
- * Anfang aus dem ersten Stempel.
+ * Segments `{state: "in"|"break", from, to}` from stamps between `from` and `to` (ms).
+ * `initial` only applies if there is no stamp in the period; otherwise the state at the
+ * start follows from the first stamp.
  */
 export function presence(events, from, to, initial = "out") {
   const segments = [];
@@ -97,7 +97,7 @@ export function presence(events, from, to, initial = "out") {
   return segments;
 }
 
-/** Summe der Abschnitte eines Zustands innerhalb von `from` bis `to`. */
+/** Sum of the segments of one state between `from` and `to`. */
 export function sum(segments, state, from = -Infinity, to = Infinity) {
   return segments
     .filter((s) => s.state === state)
@@ -105,8 +105,8 @@ export function sum(segments, state, from = -Infinity, to = Infinity) {
 }
 
 /**
- * Eingaben sind minutengenau, gespeicherte Zeiten nicht. Beginnt ein Eintrag in derselben Minute,
- * in der ein anderer endet, schließt er genau dort an, statt sich um Sekunden zu überschneiden.
+ * Input has minute precision, stored times do not. If an entry starts in the same minute in which
+ * another one ends, it follows on exactly there instead of overlapping by seconds.
  */
 export function snapStart(start, entries, ignore) {
   const at = ms(start);

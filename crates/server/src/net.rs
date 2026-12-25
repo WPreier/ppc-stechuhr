@@ -1,7 +1,7 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Netzwerk-Hilfen: CIDR-Allowlist und Prüfung von Bind-Adressen.
+//! Network helpers: CIDR allowlist and check of bind addresses.
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -9,7 +9,7 @@ use std::str::FromStr;
 
 use crate::i18n::op;
 
-/// Ein IP-Präfix wie `127.0.0.1/32` oder `fd00::/8`.
+/// An IP prefix such as `127.0.0.1/32` or `fd00::/8`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cidr {
     addr: IpAddr,
@@ -21,7 +21,7 @@ pub struct Cidr {
 pub struct CidrError(pub String);
 
 impl Cidr {
-    /// Prüft, ob `ip` im Präfix liegt. IPv4-gemappte IPv6-Adressen werden als IPv4 behandelt.
+    /// Checks whether `ip` is in the prefix. IPv4-mapped IPv6 addresses are treated as IPv4.
     #[must_use]
     pub fn contains(&self, ip: IpAddr) -> bool {
         let ip = canonical(ip);
@@ -47,7 +47,7 @@ fn mask_u128(prefix: u8) -> u128 {
     if prefix == 0 { 0 } else { u128::MAX << (128 - u32::from(prefix)) }
 }
 
-/// Wandelt IPv4-gemappte IPv6-Adressen (`::ffff:a.b.c.d`) in IPv4 um.
+/// Converts IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) to IPv4.
 #[must_use]
 pub fn canonical(ip: IpAddr) -> IpAddr {
     match ip {
@@ -81,7 +81,7 @@ impl fmt::Display for Cidr {
     }
 }
 
-/// Liste erlaubter Peers.
+/// List of allowed peers.
 #[derive(Debug, Clone, Default)]
 pub struct Allowlist(Vec<Cidr>);
 
@@ -97,8 +97,8 @@ impl Allowlist {
     }
 }
 
-/// Bind-Adressen dürfen nur Loopback, privat (RFC 1918 / ULA) oder Link-Local sein.
-/// Öffentliche und Wildcard-Adressen werden abgelehnt (wie Seda).
+/// Bind addresses may only be loopback, private (RFC 1918 / ULA) or link-local.
+/// Public and wildcard addresses are rejected (as in Seda).
 #[must_use]
 pub fn is_allowed_bind(ip: IpAddr) -> bool {
     match canonical(ip) {
@@ -115,7 +115,7 @@ fn is_v6_link_local(v6: Ipv6Addr) -> bool {
     (v6.segments()[0] & 0xffc0) == 0xfe80
 }
 
-/// Standard-Allowlist: nur Loopback.
+/// Default allowlist: loopback only.
 #[must_use]
 pub fn default_peers() -> Vec<String> {
     vec![format!("{}/32", Ipv4Addr::LOCALHOST), "::1/128".to_owned()]

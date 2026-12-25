@@ -2,49 +2,45 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Versionierung
+# Versioning
 
-**Deutsch** · [English](en/VERSIONING.md)
+## 1. Product version
 
-## 1. Produktversion
+- **Semantic Versioning 2.0** `MAJOR.MINOR.PATCH`, single source: the file [`VERSION`](../VERSION).
+- `0.x`: development, a minor release may be incompatible (marked in the CHANGELOG under **BREAKING**).
+- From `1.0.0`: incompatible API, configuration or data change → MAJOR.
+- From phase 1 the same version is in `[workspace.package] version` in `Cargo.toml` (pattern Seda); `ppc-timed --version` and `GET /version` print it through `env!("CARGO_PKG_VERSION")`. `scripts/bump-version.sh` updates both, CI checks that they match.
 
-- **Semantic Versioning 2.0** `MAJOR.MINOR.PATCH`, einzige Quelle: Datei [`VERSION`](../VERSION).
-- `0.x`: Entwicklung, Minor darf inkompatibel sein (wird im CHANGELOG unter **BREAKING** markiert).
-- Ab `1.0.0`: Inkompatible API-, Konfigurations- oder Datenänderung → MAJOR.
-- Ab Phase 1 steht dieselbe Version in `[workspace.package] version` der `Cargo.toml` (Muster Seda); `stechuhrd --version` und `GET /version` geben sie über `env!("CARGO_PKG_VERSION")` aus. `scripts/bump-version.sh` aktualisiert beide, die CI prüft die Übereinstimmung.
+| Phase | Version range |
+|-------|---------------|
+| 0 Planning | `0.0.x` |
+| 1 Core server | `0.1.x` |
+| 2 Web/reports | `0.2.x` |
+| 3 Team/law | `0.3.x` |
+| 4 Mobile/kiosk | `0.4.x` |
+| 5 Integrations | `0.5.x` |
+| 6 Hardening | `0.9.x` → `1.0.0` |
 
-| Phase | Versionsbereich |
-|-------|-----------------|
-| 0 Planung | `0.0.x` |
-| 1 Kern-Server | `0.1.x` |
-| 2 Web/Berichte | `0.2.x` |
-| 3 Team/Recht | `0.3.x` |
-| 4 Mobile/Kiosk | `0.4.x` |
-| 5 Integrationen | `0.5.x` |
-| 6 Härtung | `0.9.x` → `1.0.0` |
+## 2. Other versions
 
-## 2. Weitere Versionen
+| What | Scheme | Where |
+|------|--------|-------|
+| REST API | `/api/v1`, additive changes within v1 | path, `/version` → `api` |
+| Configuration | `schema_version: 1` (integer, like Seda's configuration schema) | configuration file |
+| Database | consecutive migration number | table `schema_migrations`, `/version` → `db_schema` |
+| Sync protocol | `sync_protocol: 1` | sync endpoints |
+| Signature contracts | prefix in the canonical string (`ppc-time-webhook-v1`) | webhooks |
+| Mobile apps | own SemVer per app (Android, iOS separate) + build number | the respective app repository |
 
-| Was | Schema | Wo |
-|-----|--------|-----|
-| REST-API | `/api/v1`, additive Änderungen innerhalb v1 | Pfad, `/version` → `api` |
-| Konfiguration | `schema_version: 1` (Ganzzahl, wie Seda „Konfigurationsschema“) | Konfigurationsdatei |
-| Datenbank | fortlaufende Migrationsnummer | Tabelle `schema_migrations`, `/version` → `db_schema` |
-| Sync-Protokoll | `sync_protocol: 1` | Sync-Endpunkte |
-| Signaturverträge | Präfix in der kanonischen Zeichenkette (`stechuhr-webhook-v1`) | Webhooks |
-| Mobile Apps | eigene SemVer je App (Android, iOS getrennt) + Build-Nummer | jeweiliges App-Repository |
+## 3. Release procedure
 
-Die Dokumentation liegt in zwei Sprachen vor (`docs/`, `docs/en/`); beide Fassungen gelten für dieselbe Produktversion.
+1. Changes are listed under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) (format [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)).
+2. `scripts/bump-version.sh patch|minor|major` raises `VERSION` and creates the dated CHANGELOG section.
+3. Pull request → CI (tests, version consistency, security report) → merge into `main`.
+4. Tag `vX.Y.Z` (signed), release with binaries, SHA-256 sums, SBOM, security report.
 
-## 3. Ablauf eines Releases
+## 4. Commit convention
 
-1. Änderungen stehen unter `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) (Format [Keep a Changelog](https://keepachangelog.com/de/1.1.0/)).
-2. `scripts/bump-version.sh patch|minor|major` erhöht `VERSION` und legt den CHANGELOG-Abschnitt mit Datum an.
-3. Pull Request → CI (Tests, Versions-Konsistenz, Security-Report) → Merge in `main`.
-4. Tag `vX.Y.Z` (signiert), Release mit Binaries, SHA-256-Summen, SBOM, Security-Report.
-
-## 4. Commit-Konvention
-
-[Conventional Commits](https://www.conventionalcommits.org/de/v1.0.0/):
-`feat:` → Minor, `fix:`/`security:` → Patch, `BREAKING CHANGE:` → Major (ab 1.0),
-`docs:`, `test:`, `ci:`, `chore:` → keine Versionsänderung allein.
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
+`feat:` → minor, `fix:`/`security:` → patch, `BREAKING CHANGE:` → major (from 1.0),
+`docs:`, `test:`, `ci:`, `chore:` → no version change on their own.

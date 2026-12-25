@@ -2,75 +2,73 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# PPC-Stechuhr
+# PPC-Time
 
-**Deutsch** · [English](README.en.md)
+PPC-Time is an electronic time clock and project time tracker for all
+kinds of purposes, with a REST API and MCP server. It is modelled on Clockify, but
+self-hosted on Linux, legally sound for Austria and the EU,
+tamper-evident, data-minimising, with offline-capable mobile apps and under
+the Apache 2.0 licence.
 
-PPC-Stechuhr ist eine elektronische Arbeits- und Projektzeiterfassung für alle
-möglichen Zwecke, mit REST-API und MCP-Server. Vorbild ist Clockify, aber
-selbst gehostet unter Linux, rechtssicher für Österreich und die EU,
-manipulationssicher, datensparsam, mit offline-fähigen Mobile Apps und unter
-der Apache-2.0-Lizenz.
-
-**Version:** [`0.2.4`](VERSION) · **Status:** Phase 1 (Kern-Server) in Arbeit, siehe [docs/STATUS.md](docs/STATUS.md) · **Lizenz:** [Apache-2.0](LICENSE)
+**Version:** [`0.2.5`](VERSION) · **Status:** phase 1 (core server) in progress, see [docs/STATUS.md](docs/STATUS.md) · **Licence:** [Apache-2.0](LICENSE)
 
 ```text
-Browser / PWA / Android / iOS / Kiosk / MCP-Client
+Browser / PWA / Android / iOS / Kiosk / MCP client
         │ HTTPS
         ▼
-SeDat (TLS, ACME, Limits) ──PROXY v2──► stechuhrd (Rust) ── PostgreSQL (lokal)
-        └──PROXY v2──► Seda (Web-Oberfläche aus dem RAM)
-stechuhrd ──HMAC v2──► M-Con (E-Mail) · ALTCHA (tannbru-Muster) · secure-acme-dns (interne Zertifikate)
+SeDat (TLS, ACME, Limits) ──PROXY v2──► ppc-timed (Rust) ── PostgreSQL (local)
+        └──PROXY v2──► Seda (web interface from RAM)
+ppc-timed ──HMAC v2──► M-Con (email) · ALTCHA (tannbru pattern) · secure-acme-dns (internal certificates)
 ```
 
-## Dokumentation
+## Documentation
 
-| Thema | Dokument |
+| Topic | Document |
 |-------|----------|
-| **Projektplan, Phasen, offene Entscheidungen** | [docs/PLAN.md](docs/PLAN.md) |
-| **Umsetzungsstand** | [docs/STATUS.md](docs/STATUS.md) |
-| Anforderungen und Clockify-Vergleich | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) |
-| Architektur | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Datenmodell | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) |
-| API und MCP (Entwurf) | [docs/API.md](docs/API.md) |
-| Web-Oberfläche | [docs/WEB.md](docs/WEB.md) |
-| Mehrsprachigkeit | [docs/I18N.md](docs/I18N.md) |
-| Schnittstellen zu SeDat, Seda, M-Con, tannbru, secure-acme-dns | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) |
-| Sicherheits- und Zugriffskonzept | [docs/SECURITY.md](docs/SECURITY.md) |
-| Bedrohungsmodell | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) |
-| Betrieb, Backup, Updates | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
-| Zielhost kmbhelp vorbereiten und betreiben | [docs/DEPLOY_KMBHELP.md](docs/DEPLOY_KMBHELP.md) |
-| Mobile Apps und Kiosk | [docs/MOBILE.md](docs/MOBILE.md) |
-| Abhängigkeiten und Lizenzen | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) |
-| Recht und Datenschutz (AZG, DSGVO) | [docs/COMPLIANCE.md](docs/COMPLIANCE.md) |
-| Versionierung | [docs/VERSIONING.md](docs/VERSIONING.md) |
-| Architekturentscheidungen | [docs/adr/README.md](docs/adr/README.md) |
-| Änderungen | [CHANGELOG.md](CHANGELOG.md) |
-| Schwachstellen melden | [SECURITY.md](SECURITY.md) |
+| **Project plan, phases, open decisions** | [docs/PLAN.md](docs/PLAN.md) |
+| **Implementation status** | [docs/STATUS.md](docs/STATUS.md) |
+| Requirements and comparison with Clockify | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) |
+| Architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Data model | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) |
+| API and MCP (draft) | [docs/API.md](docs/API.md) |
+| Web interface | [docs/WEB.md](docs/WEB.md) |
+| Multilingual support | [docs/I18N.md](docs/I18N.md) |
+| Interfaces to SeDat, Seda, M-Con, tannbru, secure-acme-dns | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) |
+| Security and access concept | [docs/SECURITY.md](docs/SECURITY.md) |
+| Threat model | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) |
+| Operation, backup, updates | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
+| Preparing and operating the target host kmbhelp | [docs/DEPLOY_KMBHELP.md](docs/DEPLOY_KMBHELP.md) |
+| Mobile apps and kiosk | [docs/MOBILE.md](docs/MOBILE.md) |
+| Dependencies and licences | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) |
+| Law and data protection (AZG, GDPR) | [docs/COMPLIANCE.md](docs/COMPLIANCE.md) |
+| Versioning | [docs/VERSIONING.md](docs/VERSIONING.md) |
+| Architecture decisions | [docs/adr/README.md](docs/adr/README.md) |
+| Changes | [CHANGELOG.md](CHANGELOG.md) |
+| Reporting vulnerabilities | [SECURITY.md](SECURITY.md) |
 
-## Bauen und testen
+## Building and testing
 
 ```sh
-cargo test --workspace      # braucht einen lokalen PostgreSQL-Server (initdb), kein laufender Dienst nötig
+cargo test --workspace      # needs a local PostgreSQL server (initdb), no running service required
 node --test web/*.test.mjs
 cargo build --release --locked
-./target/release/stechuhrd --config configs/stechuhr.toml.example --secrets /pfad/secrets.toml --validate
+./target/release/ppc-timed --config configs/ppc-time.toml.example --secrets /path/secrets.toml --validate
 ```
 
-## Versionierung
+## Versioning
 
-Die Version steht in [`VERSION`](VERSION) und folgt SemVer. `scripts/bump-version.sh patch|minor|major`
-erhöht sie und legt den CHANGELOG-Abschnitt an. `scripts/check-version.sh` prüft Version,
-CHANGELOG, Lizenzhinweise, Links und beide Sprachfassungen; die CI führt es bei jedem Push aus.
+The version is in [`VERSION`](VERSION) and follows SemVer. `scripts/bump-version.sh patch|minor|major`
+raises it and creates the CHANGELOG section. `scripts/check-version.sh` checks version,
+CHANGELOG, licence notes and links; CI runs it on every push.
 
-## Hersteller
+## Vendor
 
 **Penguin Power Communication**, Ing. Wolfgang Preier
-Sportplatzgasse 3, 7441 Pilgersdorf, Österreich
+Sportplatzgasse 3, 7441 Pilgersdorf, Austria
 [preier@ppc.at](mailto:preier@ppc.at) · [ppc.at](https://ppc.at)
 
-Co-Autor: Claude (Anthropic). Details: [AUTHORS.md](AUTHORS.md), [NOTICE](NOTICE).
+Co-author: Claude (Anthropic). Details: [AUTHORS.md](AUTHORS.md), [NOTICE](NOTICE).
 
-## Lizenz
+## Licence
 
-Copyright 2026 Ing. Wolfgang Preier. Lizenziert unter der [Apache License 2.0](LICENSE).
+Copyright 2026 Ing. Wolfgang Preier. Licensed under the [Apache License 2.0](LICENSE).

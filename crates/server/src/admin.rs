@@ -1,10 +1,10 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Verwaltungsabläufe für `stechuhr-ctl` (laufen als Eigentümer-Rolle auf dem Host).
+//! Administration tasks for `ppc-time-ctl` (run as the owner role on the host).
 //!
-//! Auch hier gilt Row-Level-Security (FORCE): jede Funktion setzt den passenden
-//! Kontext und schreibt einen Audit-Eintrag mit `actor_user_id = NULL` (Betrieb).
+//! Row-level security (FORCE) applies here too: every function sets the matching
+//! context and writes an audit entry with `actor_user_id = NULL` (operations).
 
 use serde_json::json;
 use tokio_postgres::{Client, Transaction};
@@ -39,7 +39,7 @@ async fn set(tx: &Transaction<'_>, key: &str, value: &str) -> Result<(), AdminEr
     Ok(())
 }
 
-/// Legt einen Mandanten an.
+/// Creates a tenant.
 pub async fn create_org(c: &mut Client, name: &str, time_zone: &str) -> Result<Uuid, AdminError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 200 {
@@ -57,7 +57,7 @@ pub async fn create_org(c: &mut Client, name: &str, time_zone: &str) -> Result<U
             action: "org.create",
             entity: "organization",
             entity_id: Some(id),
-            payload: json!({ "name": name, "via": "stechuhr-ctl" }),
+            payload: json!({ "name": name, "via": "ppc-time-ctl" }),
         },
     )
     .await?;
@@ -66,17 +66,17 @@ pub async fn create_org(c: &mut Client, name: &str, time_zone: &str) -> Result<U
 }
 
 async fn find_user(tx: &Transaction<'_>, email: &str) -> Result<Option<Uuid>, AdminError> {
-    set(tx, "stechuhr.login_email", &email.trim().to_lowercase()).await?;
+    set(tx, "ppc_time.login_email", &email.trim().to_lowercase()).await?;
     let id = tx
         .query_opt("SELECT id FROM app_user WHERE lower(email) = $1", &[&email.trim().to_lowercase()])
         .await?
         .map(|r| r.get(0));
-    set(tx, "stechuhr.login_email", "").await?;
+    set(tx, "ppc_time.login_email", "").await?;
     Ok(id)
 }
 
-/// Legt eine Person an (oder verwendet eine bestehende mit derselben E-Mail) und macht sie
-/// mit `role` zum Mitglied von `org`. Ein Passwort wird nur für neue Personen gesetzt.
+/// Creates a person (or uses an existing one with the same email) and makes them
+/// a member of `org` with `role`. A password is only set for new people.
 pub async fn add_user(
     c: &mut Client,
     org: Uuid,
@@ -116,7 +116,7 @@ pub async fn add_user(
     )
     .await?;
     if created && let Some(phc) = &phc {
-        set(&tx, "stechuhr.user_id", &user.to_string()).await?;
+        set(&tx, "ppc_time.user_id", &user.to_string()).await?;
         tx.execute("INSERT INTO user_credential (user_id, password_hash) VALUES ($1, $2)", &[&user, phc]).await?;
     }
     audit::append(
@@ -127,7 +127,7 @@ pub async fn add_user(
             action: "membership.create",
             entity: "user",
             entity_id: Some(user),
-            payload: json!({ "role": role.as_str(), "new_user": created, "via": "stechuhr-ctl" }),
+            payload: json!({ "role": role.as_str(), "new_user": created, "via": "ppc-time-ctl" }),
         },
     )
     .await?;
@@ -135,13 +135,13 @@ pub async fn add_user(
     Ok((user, created))
 }
 
-/// Setzt das Passwort neu, hebt eine Sperre auf und beendet alle Sessions.
+/// Sets a new password, removes a lock and ends all sessions.
 pub async fn set_password(c: &mut Client, email: &str, pw: &str) -> Result<Uuid, AdminError> {
     password::check_policy(pw, email)?;
     let phc = password::hash(pw)?;
     let tx = c.transaction().await?;
     let user = find_user(&tx, email).await?.ok_or_else(|| AdminError::Invalid(op("err.no_person", &[])))?;
-    set(&tx, "stechuhr.user_id", &user.to_string()).await?;
+    set(&tx, "ppc_time.user_id", &user.to_string()).await?;
     tx.execute(
         "INSERT INTO user_credential (user_id, password_hash) VALUES ($1, $2)
          ON CONFLICT (user_id) DO UPDATE SET password_hash = EXCLUDED.password_hash, password_changed_at = now(),
@@ -155,11 +155,11 @@ pub async fn set_password(c: &mut Client, email: &str, pw: &str) -> Result<Uuid,
     Ok(user)
 }
 
-/// Entfernt TOTP (z. B. bei verlorenem Telefon) und beendet alle Sessions.
+/// Removes TOTP (e.g. after a lost phone) and ends all sessions.
 pub async fn reset_mfa(c: &mut Client, email: &str) -> Result<Uuid, AdminError> {
     let tx = c.transaction().await?;
     let user = find_user(&tx, email).await?.ok_or_else(|| AdminError::Invalid(op("err.no_person", &[])))?;
-    set(&tx, "stechuhr.user_id", &user.to_string()).await?;
+    set(&tx, "ppc_time.user_id", &user.to_string()).await?;
     tx.execute(
         "UPDATE user_credential SET totp_secret_enc = NULL, totp_enabled_at = NULL, totp_last_step = NULL,
              updated_at = now() WHERE user_id = $1",
@@ -187,19 +187,19 @@ async fn system_audit(tx: &Transaction<'_>, user: Uuid, action: &str) -> Result<
             action,
             entity: "user",
             entity_id: Some(user),
-            payload: json!({ "via": "stechuhr-ctl" }),
+            payload: json!({ "via": "ppc-time-ctl" }),
         },
     )
     .await?;
     Ok(())
 }
 
-/// Prüft die Audit-Kette eines Mandanten (`Some`) oder die System-Kette (`None`).
+/// Checks the audit chain of a tenant (`Some`) or the system chain (`None`).
 pub async fn verify_audit(c: &mut Client, org: Option<Uuid>) -> Result<Verdict, AdminError> {
     let tx = c.transaction().await?;
     match org {
         Some(o) => db::set_tenant(&tx, o).await?,
-        None => set(&tx, "stechuhr.audit_system", "on").await?,
+        None => set(&tx, "ppc_time.audit_system", "on").await?,
     }
     let v = audit::verify(&tx, org).await?;
     tx.commit().await?;

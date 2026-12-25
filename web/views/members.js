@@ -116,7 +116,7 @@ export async function membersView(app) {
     el.addEventListener("close", () => created && showLink(created));
   }
 
-  /** Das Token gibt es nur einmal; bis zum Versand per E-Mail wird der Link selbst weitergegeben. */
+  /** The token is shown only once; until it is sent by email, the link itself is passed on. */
   function showLink({ email, token, expires_at: expires }) {
     const link = `${location.origin}/#/invite/${token}`;
     const input = h("input", { type: "text", readonly: true, value: link, onfocus: (e) => e.target.select() });
@@ -140,7 +140,7 @@ export async function membersView(app) {
                   await navigator.clipboard.writeText(link);
                   toast(t("ui.common.copied"));
                 } catch {
-                  // Zwischenablage gesperrt: der Link ist markiert und lässt sich von Hand kopieren
+                  // clipboard blocked: the link is selected and can be copied by hand
                 }
               },
             },

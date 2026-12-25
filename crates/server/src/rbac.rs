@@ -1,10 +1,10 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Rollen und Berechtigungen je Mandant (docs/SECURITY.md, Abschnitt Zugriffskontrolle).
+//! Roles and permissions per tenant (docs/SECURITY.md, section access control).
 //!
-//! Jede Anfrage an mandantenbezogene Endpunkte prüft die Mitgliedschaft und genau eine
-//! Berechtigung. Die Matrix ist hier zentral definiert und durch Tests festgeschrieben.
+//! Every request to tenant endpoints checks the membership and exactly one
+//! permission. The matrix is defined centrally here and pinned by tests.
 
 use std::str::FromStr;
 
@@ -22,21 +22,21 @@ pub enum Role {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permission {
-    /// Eigene Stempel (Kommen/Gehen/Pause).
+    /// Own stamps (in/out/break).
     ClockOwn,
-    /// Eigene Zeiteinträge und Timer.
+    /// Own time entries and timers.
     TrackOwn,
-    /// Projekte, Kunden, Mitglieder des Mandanten lesen sowie Zeiten anderer Personen.
+    /// Read projects, clients and members of the tenant as well as other people's times.
     ViewTeam,
-    /// Zeiteinträge anderer Personen mit Begründung ändern oder stornieren.
+    /// Change or void other people's time entries with a reason.
     CorrectTeam,
-    /// Projekte, Aufgaben und Tags anlegen und ändern.
+    /// Create and change projects, tasks and tags.
     ManageProjects,
-    /// Mitglieder einladen, Rollen ändern, deaktivieren.
+    /// Invite members, change roles, deactivate.
     ManageMembers,
-    /// Einstellungen des Mandanten (z. B. Ortsstempel, Zeitzone).
+    /// Settings of the tenant (e.g. location stamps, time zone).
     ManageOrg,
-    /// Stempeln für andere Personen am gemeinsamen Terminal (Kiosk-Modus, später).
+    /// Stamp for other people at a shared terminal (kiosk mode, later).
     KioskClock,
 }
 
@@ -66,8 +66,8 @@ impl Role {
         }
     }
 
-    /// Darf diese Rolle die Rolle `target` vergeben? Niemand vergibt mehr Rechte, als er hat;
-    /// `owner` vergibt nur ein `owner`.
+    /// May this role grant the role `target`? Nobody grants more rights than they have;
+    /// only an `owner` grants `owner`.
     #[must_use]
     pub fn may_assign(self, target: Role) -> bool {
         match self {
@@ -112,7 +112,7 @@ mod tests {
 
     #[test]
     fn matrix_is_fixed() {
-        // Zeilen: Rollen wie ALL_ROLES, Spalten: Berechtigungen wie ALL_PERMS.
+        // Rows: roles as in ALL_ROLES, columns: permissions as in ALL_PERMS.
         let expected = [
             [1, 1, 1, 1, 1, 1, 1, 1], // owner
             [1, 1, 1, 1, 1, 1, 1, 0], // admin

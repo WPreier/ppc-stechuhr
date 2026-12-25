@@ -1,12 +1,12 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 //
-// Entwicklungsserver für web/: ersetzt SeDat und Seda auf dem eigenen Rechner. Liefert die Dateien
-// mit denselben Sicherheits-Headern wie im Betrieb und leitet /api/ an stechuhrd weiter.
+// Development server for web/: replaces SeDat and Seda on your own computer. Serves the files with
+// the same security headers as in production and forwards /api/ to ppc-timed.
 //
 //   node scripts/web-dev.mjs [--port 8080] [--api http://127.0.0.1:8720] [--sw]
 //
-// Nur auf Loopback. Ohne --sw gibt es keinen Service Worker, damit Änderungen sofort wirken.
+// Loopback only. Without --sw there is no service worker, so that changes take effect immediately.
 
 import { readFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
@@ -31,7 +31,7 @@ const TYPES = {
   ".svg": "image/svg+xml",
   ".webmanifest": "application/manifest+json",
 };
-// Wie docs/SECURITY.md, Abschnitt 6.
+// As in docs/SECURITY.md, section 6.
 const HEADERS = {
   "cache-control": "no-cache",
   "content-security-policy":

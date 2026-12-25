@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Service Worker: hält die Dateien der Oberfläche und die Sprachkataloge vor, damit die App
- * ohne Netz startet. Antworten mit Daten von Personen (alles andere unter /api/) werden nie
- * gespeichert. scripts/bump-version.sh setzt VERSION, web/web.test.mjs prüft FILES.
+ * Service worker: keeps the interface files and the language catalogues so that the app starts
+ * without a network. Responses with personal data (everything else below /api/) are never
+ * stored. scripts/bump-version.sh sets VERSION, web/web.test.mjs checks FILES.
  */
 
-const VERSION = "0.2.4";
-const SHELL = `stechuhr-shell-${VERSION}`;
-const TEXTS = "stechuhr-texts";
+const VERSION = "0.2.5";
+const SHELL = `ppc-time-shell-${VERSION}`;
+const TEXTS = "ppc-time-texts";
 const FILES = [
   "/",
   "/api.js",
@@ -41,7 +41,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       for (const key of await caches.keys()) {
-        if (key.startsWith("stechuhr-shell-") && key !== SHELL) await caches.delete(key);
+        if (key.startsWith("ppc-time-shell-") && key !== SHELL) await caches.delete(key);
       }
       await self.clients.claim();
     })(),

@@ -5,12 +5,12 @@ import { field, form, h, toast } from "../ui.js";
 import { gate, loginForm } from "./login.js";
 
 /**
- * Einladung annehmen. Das Token steht im Fragment der Adresse und gelangt so weder in
- * Server-Protokolle noch in Referrer.
+ * Accept an invitation. The token is in the fragment of the address and thus reaches neither
+ * server logs nor referrers.
  */
 export function inviteView(app, token) {
   const { t, api } = app;
-  document.title = `${t("ui.invitations.accept")} · PPC-Stechuhr`;
+  document.title = `${t("ui.invitations.accept")} · PPC-Time`;
 
   const joined = async (organization) => {
     history.replaceState(null, "", "#/");
@@ -59,7 +59,7 @@ export function inviteView(app, token) {
     "details",
     {},
     h("summary", {}, t("ui.invitations.have_account")),
-    // Erst anmelden, dann annehmen; scheitert die Annahme, bleibt die Person angemeldet.
+    // Sign in first, then accept; if the acceptance fails, the person stays signed in.
     loginForm(app, {
       done: async () => {
         await app.reloadMe();

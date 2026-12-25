@@ -109,7 +109,7 @@ main:focus {
   stroke-linejoin: round;
 }
 
-/* ---------------------------------------------------------------- Bedienelemente */
+/* ---------------------------------------------------------------- Controls */
 
 button,
 input,
@@ -306,7 +306,7 @@ dialog::backdrop {
   background: none;
 }
 
-/* ---------------------------------------------------------------- Rahmen */
+/* ---------------------------------------------------------------- Frame */
 
 .card {
   padding: 1.25rem;
@@ -391,13 +391,13 @@ main > .note {
   font-weight: 600;
 }
 
-stechuhr-language label {
+ppc-time-language label {
   display: flex;
   align-items: center;
   gap: 0.6rem;
 }
 
-stechuhr-language select {
+ppc-time-language select {
   inline-size: auto;
 }
 
@@ -529,7 +529,7 @@ stechuhr-language select {
   max-inline-size: 16rem;
 }
 
-/* ---------------------------------------------------------------- Stempeluhr */
+/* ---------------------------------------------------------------- Clock */
 
 .clock-head {
   display: flex;
@@ -579,7 +579,7 @@ stechuhr-language select {
   margin-inline-start: auto;
 }
 
-/* Tagesstreifen: oben Anwesenheit aus den Stempeln, unten die Zeiteinträge in Projektfarben. */
+/* Day strip: presence from the stamps at the top, time entries in project colours below. */
 .strip {
   position: relative;
   block-size: 4.1rem;
@@ -709,7 +709,7 @@ dialog .tag-list {
   position: static;
 }
 
-/* ---------------------------------------------------------------- Listen */
+/* ---------------------------------------------------------------- Lists */
 
 .rows {
   margin: 0;
@@ -852,7 +852,7 @@ dialog .tag-list {
   max-inline-size: 26rem;
 }
 
-/* ---------------------------------------------------------------- Schmale Anzeigen */
+/* ---------------------------------------------------------------- Narrow screens */
 
 @media (max-width: 50rem) {
   .shell {

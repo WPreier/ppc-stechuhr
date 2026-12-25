@@ -2,57 +2,55 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Recht und Datenschutz
+# Law and data protection
 
-**Deutsch** · [English](en/COMPLIANCE.md)
+> **Note:** This document is a technical implementation list, not
+> legal advice. All values are configurable and must be legally reviewed
+> before productive use (collective agreement, works agreement).
 
-> **Hinweis:** Dieses Dokument ist eine technische Umsetzungsliste, keine
-> Rechtsberatung. Alle Werte sind konfigurierbar und vor Produktivbetrieb
-> juristisch zu prüfen (Kollektivvertrag, Betriebsvereinbarung).
+## 1. Working-time records (Austria / EU)
 
-## 1. Arbeitszeitaufzeichnung (Österreich / EU)
+Sources: AZG § 26 ([RIS](https://www.ris.bka.gv.at/), [USP](https://www.usp.gv.at/mitarbeiter/arbeitszeit/arbeitszeitaufzeichnungen.html)),
+ECJ C‑55/18 (CCOO, 2019): objective, reliable and accessible system.
 
-Quellen: AZG § 26 ([RIS](https://www.ris.bka.gv.at/), [USP](https://www.usp.gv.at/mitarbeiter/arbeitszeit/arbeitszeitaufzeichnungen.html)),
-EuGH C‑55/18 (CCOO, 2019): objektives, verlässliches und zugängliches System.
+| Requirement | Implementation |
+|-------------|----------------|
+| Record start, end, breaks | `clock_event` (immutable) + calculated working time |
+| Objective and reliable | server time, hash chain, voiding instead of deleting, correction with a reason |
+| Accessible to employees | self-service access and export at any time; working-time record as PDF/CSV |
+| Presentation to the labour inspectorate | export per period/person, checksum and audit verification |
+| Flexitime / balance records | working-time models, time accounts |
 
-| Anforderung | Umsetzung |
-|-------------|-----------|
-| Aufzeichnung Beginn, Ende, Pausen | `clock_event` (unveränderlich) + berechnete Arbeitszeit |
-| Objektiv und verlässlich | Server-Zeit, Hash-Kette, Storno statt Löschen, Korrektur mit Begründung |
-| Zugänglich für Arbeitnehmer | Selbstauskunft und Export jederzeit; Arbeitszeitnachweis als PDF/CSV |
-| Vorlage bei Arbeitsinspektorat | Export je Zeitraum/Person, Prüfsumme und Audit-Verifikation |
-| Gleitzeit / Saldenaufzeichnung | Arbeitszeitmodelle, Zeitkonten |
+### Rule checks (warnings, AZG/ARG defaults — configurable)
 
-### Regelprüfungen (Warnungen, Standardwerte AZG/ARG — konfigurierbar)
+| Rule | Default |
+|------|---------|
+| Maximum daily working time | 12 h |
+| Maximum weekly working time | 60 h; average 48 h within the reference period |
+| Break | 30 min for working time > 6 h |
+| Daily rest period | 11 h |
+| Weekend rest | 36 h (ARG) |
+| Public holidays | statutory holidays AT, extensible per federal state |
 
-| Regel | Standard |
-|-------|----------|
-| Tägliche Höchstarbeitszeit | 12 h |
-| Wöchentliche Höchstarbeitszeit | 60 h; Durchschnitt 48 h im Durchrechnungszeitraum |
-| Ruhepause | 30 min bei Arbeitszeit > 6 h |
-| Tägliche Ruhezeit | 11 h |
-| Wochenendruhe | 36 h (ARG) |
-| Feiertage | gesetzliche Feiertage AT, je Bundesland erweiterbar |
+Violations are **not blocked** (reality must remain recordable) but
+flagged as a warning and shown in the report.
 
-Verstöße werden **nicht blockiert** (die Realität muss erfassbar bleiben), sondern
-als Warnung markiert und im Bericht ausgewiesen.
+## 2. GDPR
 
-## 2. DSGVO
+| Topic | Implementation |
+|-------|----------------|
+| Legal basis | Art. 6(1)(c) (legal obligation) for working time; project times (b)/(f) — document in the record of processing activities |
+| Data minimisation | no screenshots, no activity tracking; location stamp only when clocking in/out, opt-in per tenant (works agreement), own short deletion period |
+| Special categories | sick leave without a diagnosis; kiosk without biometrics |
+| Access / export (Art. 15, 20) | `GET /me/export` (JSON + CSV) |
+| Rectification (Art. 16) | traceable correction workflow |
+| Erasure (Art. 17) | automatic after the retention period; before that, restriction instead of deletion |
+| Retention | configurable, proposal 7 years for payroll-relevant data (BAO § 132) — to be reviewed |
+| Processing on behalf | self-hosted; template for a processing agreement when operated for third parties |
+| Works council | control measure under ArbVG § 96/96a → works agreement required |
+| Technical and organisational measures | see [SECURITY.md](SECURITY.md) and [OPERATIONS.md](OPERATIONS.md) |
 
-| Thema | Umsetzung |
-|-------|-----------|
-| Rechtsgrundlage | Art. 6 Abs. 1 lit. c (rechtliche Pflicht) für Arbeitszeit; Projektzeiten lit. b/f — im Verarbeitungsverzeichnis dokumentieren |
-| Datenminimierung | keine Screenshots, kein Aktivitätstracking; Ortsstempel nur beim Kommen/Gehen, Opt-in je Mandant (Betriebsvereinbarung), eigene kurze Löschfrist |
-| Besondere Kategorien | Krankenstand ohne Diagnose; Kiosk ohne Biometrie |
-| Auskunft / Export (Art. 15, 20) | `GET /me/export` (JSON + CSV) |
-| Berichtigung (Art. 16) | Korrekturworkflow mit Nachvollziehbarkeit |
-| Löschung (Art. 17) | nach Ablauf der Aufbewahrungsfrist automatisch; vorher Sperre statt Löschung |
-| Aufbewahrung | konfigurierbar, Vorschlag 7 Jahre für lohnrelevante Daten (BAO § 132) — zu prüfen |
-| Auftragsverarbeitung | Selbst gehostet; bei Betrieb für Dritte AV-Vertrag-Vorlage |
-| Betriebsrat | Kontrollmaßnahme nach ArbVG § 96/96a → Betriebsvereinbarung erforderlich |
-| TOM | siehe [SECURITY.md](SECURITY.md) und [OPERATIONS.md](OPERATIONS.md) |
+## 3. Accessibility
 
-## 3. Barrierefreiheit
-
-WCAG 2.2 AA (Web-Oberfläche und Apps); relevant für öffentliche Auftraggeber
-und den European Accessibility Act.
+WCAG 2.2 AA (web interface and apps); relevant for public-sector clients
+and the European Accessibility Act.

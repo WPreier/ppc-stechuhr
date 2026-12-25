@@ -1,25 +1,25 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Passwort-Hashing mit Argon2id (RFC 9106, OWASP-Empfehlung).
+//! Password hashing with Argon2id (RFC 9106, OWASP recommendation).
 //!
-//! Gespeichert wird ein PHC-String `$argon2id$v=19$m=…,t=…,p=…$<salt>$<hash>`.
-//! Der Parser akzeptiert nur genau dieses Format (fail-closed).
+//! Stored as a PHC string `$argon2id$v=19$m=…,t=…,p=…$<salt>$<hash>`.
+//! The parser accepts exactly this format only (fail-closed).
 
 use argon2::{Algorithm, Argon2, Params, Version};
 
 use crate::crypto::{self, CryptoError};
 use crate::i18n::op;
 
-/// Parameter nach RFC 9106, Abschnitt 4, zweite Empfehlung: 64 MiB, 3 Durchläufe, 1 Lane
-/// (stärker als das OWASP-Minimum 19 MiB/2). Ändern führt beim nächsten Login zum Rehash.
+/// Parameters from RFC 9106, section 4, second recommendation: 64 MiB, 3 passes, 1 lane
+/// (stronger than the OWASP minimum of 19 MiB/2). A change leads to a rehash at the next sign-in.
 pub const M_COST_KIB: u32 = 65_536;
 pub const T_COST: u32 = 3;
 pub const P_COST: u32 = 1;
 const SALT_LEN: usize = 16;
 const HASH_LEN: usize = 32;
 
-/// Grenzen für neue Passwörter (Zeichen bzw. Bytes).
+/// Limits for new passwords (characters and bytes respectively).
 pub const MIN_LEN: usize = 12;
 pub const MAX_BYTES: usize = 1024;
 
@@ -44,7 +44,7 @@ fn hasher(m: u32, t: u32, p: u32) -> Result<Argon2<'static>, PasswordError> {
     Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, params))
 }
 
-/// Prüft ein neues Passwort gegen die Richtlinie.
+/// Checks a new password against the policy.
 pub fn check_policy(password: &str, email: &str) -> Result<(), PasswordError> {
     if password.len() > MAX_BYTES {
         return Err(PasswordError::TooLong);
@@ -60,8 +60,8 @@ pub fn check_policy(password: &str, email: &str) -> Result<(), PasswordError> {
     Ok(())
 }
 
-/// Erzeugt einen PHC-String mit frischem Salt. CPU- und speicherintensiv:
-/// im Dienst nur über `spawn_blocking` aufrufen.
+/// Creates a PHC string with a fresh salt. CPU- and memory-intensive:
+/// in the service call it only through `spawn_blocking`.
 pub fn hash(password: &str) -> Result<String, PasswordError> {
     if password.len() > MAX_BYTES {
         return Err(PasswordError::TooLong);
@@ -107,7 +107,7 @@ fn parse(phc: &str) -> Result<Parsed, PasswordError> {
     Ok(Parsed { m, t, p, salt, hash })
 }
 
-/// Prüft ein Passwort gegen einen gespeicherten PHC-String (Konstantzeit-Vergleich).
+/// Checks a password against a stored PHC string (constant-time comparison).
 pub fn verify(password: &str, phc: &str) -> Result<bool, PasswordError> {
     if password.len() > MAX_BYTES {
         return Ok(false);
@@ -120,15 +120,15 @@ pub fn verify(password: &str, phc: &str) -> Result<bool, PasswordError> {
     Ok(crypto::constant_time_eq(&out, &p.hash))
 }
 
-/// `true`, wenn der Hash mit älteren Parametern erzeugt wurde und neu berechnet werden soll.
+/// `true` if the hash was created with older parameters and should be computed again.
 #[must_use]
 pub fn needs_rehash(phc: &str) -> bool {
     parse(phc).map_or(true, |p| (p.m, p.t, p.p) != (M_COST_KIB, T_COST, P_COST) || p.salt.len() != SALT_LEN)
 }
 
-/// Fester Hash für unbekannte Konten: Die Prüfung dauert gleich lang, damit sich
-/// über die Antwortzeit nicht erkennen lässt, ob eine E-Mail-Adresse existiert.
-/// Erzeugt aus einem verworfenen Zufallspasswort; aktuelle Parameter, also kein Rehash.
+/// Fixed hash for unknown accounts: the check takes equally long, so the
+/// response time does not reveal whether an email address exists.
+/// Created from a discarded random password; current parameters, hence no rehash.
 pub const DUMMY_HASH: &str =
     "$argon2id$v=19$m=65536,t=3,p=1$qLUQqW0DMS9NiywBHN44bQ$0G5GrW4cgGYjlKz9jSF6q1hkQq6vWD7lxXn0awXA00Q";
 
@@ -138,12 +138,12 @@ mod tests {
 
     #[test]
     fn hash_and_verify() {
-        let h = hash("richtig-langes-passwort").unwrap();
+        let h = hash("properly-long-password").unwrap();
         assert!(h.starts_with("$argon2id$v=19$m=65536,t=3,p=1$"));
-        assert!(verify("richtig-langes-passwort", &h).unwrap());
+        assert!(verify("properly-long-password", &h).unwrap());
         assert!(!verify("falsches-langes-passwort", &h).unwrap());
         assert!(!needs_rehash(&h));
-        assert_ne!(h, hash("richtig-langes-passwort").unwrap(), "frisches Salt");
+        assert_ne!(h, hash("properly-long-password").unwrap(), "fresh salt");
     }
 
     #[test]
@@ -171,10 +171,10 @@ mod tests {
 
     #[test]
     fn policy() {
-        assert_eq!(check_policy("kurz", "a@b.at"), Err(PasswordError::TooShort));
+        assert_eq!(check_policy("short", "a@b.at"), Err(PasswordError::TooShort));
         assert_eq!(check_policy(&"x".repeat(1025), "a@b.at"), Err(PasswordError::TooLong));
         assert_eq!(check_policy("Wolfgang-2026-xyz", "wolfgang@ppc.at"), Err(PasswordError::ContainsEmail));
-        assert!(check_policy("lange genug und gut", "wolfgang@ppc.at").is_ok());
-        assert!(check_policy("ääääääääääää", "a@b.at").is_ok(), "Zeichen, nicht Bytes");
+        assert!(check_policy("long enough and good", "wolfgang@ppc.at").is_ok());
+        assert!(check_policy("ääääääääääää", "a@b.at").is_ok(), "characters, not bytes");
     }
 }

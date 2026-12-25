@@ -2,268 +2,293 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# PPC-Stechuhr — Host `kmbhelp` vorbereiten und betreiben
+# PPC-Time — preparing and operating the host `kmbhelp`
 
-**Deutsch** · [English](en/DEPLOY_KMBHELP.md)
-
-Hostspezifisches Runbook für **kmbhelp** (Debian 13, intern `192.168.36.55`,
-öffentlich `185.44.54.99`). Auf dem Host laufen bereits SeDat (Ports 80/443/8080,
-Metrics 9090/9091) und Seda-Sites (`127.0.0.1:8001`, `127.0.0.1:8002`), siehe
+Host-specific runbook for **kmbhelp.kmbcloud.at** ("kmbhelp" below; Debian 13, internal `192.168.36.55`,
+public `185.44.54.99`). The host already runs SeDat (ports 80/443/8080,
+metrics 9090/9091) and Seda sites (`127.0.0.1:8001`, `127.0.0.1:8002`), see
 [SeDat DEPLOY_KMBHELP.md](https://github.com/WPreier/sedat/blob/main/docs/DEPLOY_KMBHELP.md).
 
-Allgemeiner Betrieb: [OPERATIONS.md](OPERATIONS.md). Keine Secrets und keine
-Host-Konfiguration in Git.
+General operation: [OPERATIONS.md](OPERATIONS.md). No secrets and no
+host configuration in Git.
 
-## Zielbild auf dem Host
+## Target picture on the host
 
-| Rolle | Pfad / Port |
-|-------|-------------|
-| Quellbaum | `/opt/ppc-stechuhr` |
-| Binaries | `/usr/local/bin/stechuhrd`, `/usr/local/bin/stechuhr-ctl` |
-| Konfiguration | `/etc/stechuhr/stechuhr.toml`, `/etc/stechuhr/secrets.toml` |
-| Zustand | `/var/lib/stechuhr` |
-| Backups | `/var/backups/stechuhr`, vor jedem Update (nur root): `/var/backups/stechuhr-install` |
-| Admin-Socket | `/run/stechuhr/admin.sock` |
-| API (hinter SeDat) | `127.0.0.1:8720` |
-| Admin/Metriken | `127.0.0.1:8721` |
-| Öffentlicher Name | `zeit.ppc.at` (A-Eintrag auf `185.44.54.99` gesetzt) |
-| Web-Oberfläche | neue Seda-Site `127.0.0.1:8004` (8003 ist bereits eine Seda-Site) |
-| Datenbank | PostgreSQL lokal, nur Unix-Socket `/run/postgresql`, DB `stechuhr` |
-| Systembenutzer | `stechuhr` (ohne Shell, ohne Login) |
+| Role | Path / port |
+|------|-------------|
+| Source tree | `/opt/ppc-time` |
+| Binaries | `/usr/local/bin/ppc-timed`, `/usr/local/bin/ppc-time-ctl` |
+| Configuration | `/etc/ppc-time/ppc-time.toml`, `/etc/ppc-time/secrets.toml` |
+| State | `/var/lib/ppc-time` |
+| Backups | `/var/backups/ppc-time`, before every update (root only): `/var/backups/ppc-time-install` |
+| Admin socket | `/run/ppc-time/admin.sock` |
+| API (behind SeDat) | `127.0.0.1:8720` |
+| Admin/metrics | `127.0.0.1:8721` |
+| Public name | `time.ppc.at` (A record to `185.44.54.99`) |
+| Web interface | new Seda site `127.0.0.1:8004` (8003 is already a Seda site) |
+| Database | PostgreSQL local, Unix socket `/run/postgresql` only, DB `ppc_time` |
+| System user | `ppc-time` (no shell, no login) |
 
-## Teil A — Vorbereitung (kann sofort erledigt werden)
+## Part A — preparation (can be done right away)
 
-Alle Befehle als root auf kmbhelp. Jeder Schritt ist wiederholbar und ändert
-nichts an SeDat oder den bestehenden Seda-Sites.
+All commands as root on kmbhelp. Every step can be repeated and changes
+nothing about SeDat or the existing Seda sites.
 
-### A1. Ports und Bestand prüfen
+### A1. Check ports and existing software
 
 ```bash
-ss -lntp | grep -E ':(8004|8720|8721)\b' || echo "Ports frei"
-systemctl is-active postgresql 2>/dev/null || echo "PostgreSQL nicht installiert"
+ss -lntp | grep -E ':(8004|8720|8721)\b' || echo "ports free"
+systemctl is-active postgresql 2>/dev/null || echo "PostgreSQL not installed"
 df -h / /var
 ```
 
-Sind 8004, 8720 oder 8721 belegt, bitte melden; dann werden andere Ports gewählt.
+If 8004, 8720 or 8721 is in use, please report it; other ports will then be chosen.
 
-### A2. PostgreSQL installieren
+### A2. Install PostgreSQL
 
 ```bash
 apt update
 apt install -y postgresql
-pg_lsclusters            # Debian 13: Version 17, Cluster "main"
+pg_lsclusters            # Debian 13: version 17, cluster "main"
 ```
 
-**`listen_addresses` nicht ändern.** Auf kmbhelp nutzen andere Dienste (Datenbanken
-`kmbhelp`, `seal`, ein pnpm-Dienst) PostgreSQL über `localhost:5432`. Die Stechuhr braucht
-kein TCP: Sie verbindet sich nur über den Unix-Socket, und ihre Rollen werden in
-`pg_hba.conf` für TCP ausdrücklich abgewiesen (A4).
+**Do not change `listen_addresses`.** On kmbhelp other services (databases
+`kmbhelp`, `seal`, a pnpm service) use PostgreSQL through `localhost:5432`. PPC-Time
+does not need TCP: it only connects through the Unix socket, and its roles are explicitly
+rejected for TCP in `pg_hba.conf` (A4).
 
-Falls `10-nur-socket.conf` angelegt wurde, wieder entfernen:
+If `10-nur-socket.conf` was created, remove it again:
 
 ```bash
 rm -f /etc/postgresql/17/main/conf.d/10-nur-socket.conf
 systemctl restart postgresql
-ss -lnt | grep 5432      # muss wieder 127.0.0.1:5432 zeigen
+ss -lnt | grep 5432      # must show 127.0.0.1:5432 again
 ```
 
-### A3. Systembenutzer und Verzeichnisse
+### A3. System user and directories
 
 ```bash
-useradd --system --home-dir /var/lib/stechuhr --no-create-home \
-        --shell /usr/sbin/nologin stechuhr
-install -d -m 0750 -o root     -g stechuhr /etc/stechuhr
-install -d -m 0700 -o stechuhr -g stechuhr /var/lib/stechuhr
-install -d -m 0700 -o stechuhr -g stechuhr /var/backups/stechuhr
-git clone https://github.com/WPreier/ppc-stechuhr /opt/ppc-stechuhr
+useradd --system --home-dir /var/lib/ppc-time --no-create-home \
+        --shell /usr/sbin/nologin ppc-time
+install -d -m 0750 -o root     -g ppc-time /etc/ppc-time
+install -d -m 0700 -o ppc-time -g ppc-time /var/lib/ppc-time
+install -d -m 0700 -o ppc-time -g ppc-time /var/backups/ppc-time
+git clone https://github.com/WPreier/ppc-stechuhr /opt/ppc-time
 ```
 
-### A4. Datenbank, Rollen und Peer-Zuordnung
+### A4. Database, roles and peer mapping
 
-Zwei getrennte Rollen ohne gegenseitige Mitgliedschaft: `stechuhr_owner` für
-Migrationen (nur root darf sich so anmelden), `stechuhr_app` für den Dienst
-(nur Systembenutzer `stechuhr`). Kein Passwort, kein TCP.
+Two separate roles without mutual membership: `ppc_time_owner` for
+migrations (only root may sign in as this role), `ppc_time_app` for the service
+(only the system user `ppc-time`). No password, no TCP.
 
 ```bash
 sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
-CREATE ROLE stechuhr_owner LOGIN;
-CREATE ROLE stechuhr_app   LOGIN;
-CREATE DATABASE stechuhr OWNER stechuhr_owner
+CREATE ROLE ppc_time_owner LOGIN;
+CREATE ROLE ppc_time_app   LOGIN;
+CREATE DATABASE ppc_time OWNER ppc_time_owner
        ENCODING 'UTF8' TEMPLATE template0
        LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.UTF-8';
-REVOKE ALL ON DATABASE stechuhr FROM PUBLIC;
-GRANT CONNECT ON DATABASE stechuhr TO stechuhr_app;
-\c stechuhr
-ALTER SCHEMA public OWNER TO stechuhr_owner;
+REVOKE ALL ON DATABASE ppc_time FROM PUBLIC;
+GRANT CONNECT ON DATABASE ppc_time TO ppc_time_app;
+\c ppc_time
+ALTER SCHEMA public OWNER TO ppc_time_owner;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO stechuhr_app;
+GRANT USAGE ON SCHEMA public TO ppc_time_app;
 SQL
 ```
 
-Peer-Zuordnung (Systembenutzer → DB-Rolle):
+Peer mapping (system user → DB role):
 
 ```bash
 PGV=$(pg_lsclusters -h | awk 'NR==1{print $1}')
 cat >> /etc/postgresql/$PGV/main/pg_ident.conf <<'EOF'
-stechuhr   stechuhr   stechuhr_app
-stechuhr   root       stechuhr_owner
+ppc_time   ppc-time   ppc_time_app
+ppc_time   root       ppc_time_owner
 EOF
 ```
 
-In `/etc/postgresql/$PGV/main/pg_hba.conf` **ganz oben** (vor allen bestehenden
-`local`- und `host`-Zeilen) einfügen. Die erste passende Zeile gewinnt: Socket mit
-Peer-Zuordnung erlaubt, jede TCP-Verbindung dieser Rollen abgewiesen.
+Insert **at the very top** of `/etc/postgresql/$PGV/main/pg_hba.conf` (before all existing
+`local` and `host` lines). The first matching line wins: socket with
+peer mapping allowed, every TCP connection of these roles rejected.
 
 ```text
-local   stechuhr   stechuhr_app,stechuhr_owner   peer map=stechuhr
-local   all        stechuhr_app,stechuhr_owner   reject
-host    all        stechuhr_app,stechuhr_owner   0.0.0.0/0   reject
-host    all        stechuhr_app,stechuhr_owner   ::/0        reject
+local   ppc_time   ppc_time_app,ppc_time_owner   peer map=ppc_time
+local   all        ppc_time_app,ppc_time_owner   reject
+host    all        ppc_time_app,ppc_time_owner   0.0.0.0/0   reject
+host    all        ppc_time_app,ppc_time_owner   ::/0        reject
 ```
 
-Test TCP-Sperre (muss mit `pg_hba.conf rejects connection` scheitern):
+Test the TCP block (must fail with `pg_hba.conf rejects connection`):
 
 ```bash
-psql -h 127.0.0.1 -d stechuhr -U stechuhr_app -c 'select 1'
+psql -h 127.0.0.1 -d ppc_time -U ppc_time_app -c 'select 1'
 ```
 
 ```bash
 systemctl reload postgresql
-# Test: beide Anmeldungen müssen gehen, die vertauschte muss scheitern
-psql -d stechuhr -U stechuhr_owner -c 'select current_user'
-sudo -u stechuhr psql -d stechuhr -U stechuhr_app -c 'select current_user'
-sudo -u stechuhr psql -d stechuhr -U stechuhr_owner -c 'select 1' && echo "FEHLER: darf nicht gehen"
+# Test: both sign-ins must work, the swapped one must fail
+psql -d ppc_time -U ppc_time_owner -c 'select current_user'
+sudo -u ppc-time psql -d ppc_time -U ppc_time_app -c 'select current_user'
+sudo -u ppc-time psql -d ppc_time -U ppc_time_owner -c 'select 1' && echo "ERROR: must not work"
 ```
 
-### A5. Hostname festlegen
+### A5. Choose the host name
 
-Bitte den gewünschten Namen nennen (Vorschlag `zeit.ppc.at`) und einen A-Eintrag
-auf `185.44.54.99` setzen. Das Zertifikat holt SeDat wie bei den anderen Domains.
+The application is reached at `https://time.ppc.at` (decided on 2026-12-25). The name needs an A record
+to `185.44.54.99`. SeDat obtains the certificate as for the other domains.
 
-### A6. Rückmeldung
+### A6. Feedback
 
-**Stand 2026-12-19:** A1 bis A5 erledigt. PostgreSQL 17 (Cluster `main`) war bereits
-installiert und wird von anderen Diensten per TCP genutzt; `listen_addresses` bleibt unverändert
-(`10-nur-socket.conf` entfernt), die Stechuhr-Rollen werden für TCP per `pg_hba.conf` abgewiesen. Peer-Tests aus A4
-bestanden (Owner nur für root, App nur für `stechuhr`, Vertauschung abgelehnt).
-Port 8003 ist von Seda belegt, die Web-Oberfläche bekommt 8004. Hostname `zeit.ppc.at`.
-Deploy-Zugang: Weg B1 (Remote Control mit Wolfgangs SSH-Zugang).
+**As of 2026-12-19:** A1 to A5 done. PostgreSQL 17 (cluster `main`) was already
+installed and is used by other services over TCP; `listen_addresses` stays unchanged
+(`10-nur-socket.conf` removed), the application roles are rejected for TCP by `pg_hba.conf`. Peer tests from A4
+passed (owner only for root, app only for `ppc-time`, swapped roles rejected).
+Port 8003 is used by Seda, the web interface gets 8004. Host name then `zeit.ppc.at`,
+since 2026-12-25 `time.ppc.at`.
+Deployment access: way B1 (Remote Control with Wolfgang's SSH access).
 
-Ursprüngliche Anleitung:
+Original instruction:
 
-Ausgabe von A1, `pg_lsclusters` und den drei Tests aus A4 reicht als Bestätigung.
+The output of A1, `pg_lsclusters` and the three tests from A4 is sufficient as confirmation.
 
-## Teil B — Zugriff für Deployments
+## Part B — access for deployments
 
-**Es werden keine privaten SSH-Schlüssel weitergegeben.** Die Cloud-Umgebung,
-in der Claude arbeitet, erreicht kmbhelp ohnehin nicht (Netzwerk-Allowlist).
-Zwei Wege:
+**No private SSH keys are passed on.** The cloud environment
+in which Claude works cannot reach kmbhelp anyway (network allowlist).
+Two ways:
 
-1. **Empfohlen:** Claude bereitet Release und Befehle vor; die Ausführung läuft
-   über eine Remote-Control-Sitzung auf Wolfgangs Rechner mit dem dort
-   vorhandenen SSH-Zugang oder Wolfgang führt Teil C selbst aus.
-2. **Optional, eigener Deploy-Benutzer** statt root, Schlüssel auf Wolfgangs Rechner erzeugt:
+1. **Recommended:** Claude prepares the release and commands; they are executed
+   in a Remote Control session on Wolfgang's computer with the SSH access
+   available there, or Wolfgang carries out part C himself.
+2. **Optional, own deployment user** instead of root, key created on Wolfgang's computer:
 
    ```bash
-   # auf dem eigenen Rechner
-   ssh-keygen -t ed25519 -C stechuhr-deploy -f ~/.ssh/stechuhr_deploy
+   # on your own computer
+   ssh-keygen -t ed25519 -C ppc-time-deploy -f ~/.ssh/ppc_time_deploy
    ```
 
    ```bash
-   # auf kmbhelp
+   # on kmbhelp
    bash -euo pipefail <<'SETUP'
-   PUBKEY='ssh-ed25519 AAAA… stechuhr-deploy'   # Inhalt von stechuhr_deploy.pub
-   id stechuhr-deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash stechuhr-deploy
-   install -d -m 0700 -o stechuhr-deploy -g stechuhr-deploy /home/stechuhr-deploy/.ssh
-   printf 'restrict %s\n' "$PUBKEY" > /home/stechuhr-deploy/.ssh/authorized_keys
-   chown stechuhr-deploy: /home/stechuhr-deploy/.ssh/authorized_keys
-   chmod 0600 /home/stechuhr-deploy/.ssh/authorized_keys
-   cd /opt/ppc-stechuhr
+   PUBKEY='ssh-ed25519 AAAA… ppc-time-deploy'   # content of ppc_time_deploy.pub
+   id ppc-time-deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ppc-time-deploy
+   install -d -m 0700 -o ppc-time-deploy -g ppc-time-deploy /home/ppc-time-deploy/.ssh
+   printf 'restrict %s\n' "$PUBKEY" > /home/ppc-time-deploy/.ssh/authorized_keys
+   chown ppc-time-deploy: /home/ppc-time-deploy/.ssh/authorized_keys
+   chmod 0600 /home/ppc-time-deploy/.ssh/authorized_keys
+   cd /opt/ppc-time
    git fetch origin main
-   git show origin/main:deploy/stechuhr-install | install -m 0755 /dev/stdin /usr/local/sbin/stechuhr-install
-   RULE='stechuhr-deploy ALL=(root) NOPASSWD: /usr/local/sbin/stechuhr-install'
+   git show origin/main:deploy/ppc-time-install | install -m 0755 /dev/stdin /usr/local/sbin/ppc-time-install
+   RULE='ppc-time-deploy ALL=(root) NOPASSWD: /usr/local/sbin/ppc-time-install'
    echo "$RULE" | visudo -cf -
-   echo "$RULE" | install -m 0440 /dev/stdin /etc/sudoers.d/stechuhr-deploy
+   echo "$RULE" | install -m 0440 /dev/stdin /etc/sudoers.d/ppc-time-deploy
    SETUP
    ```
 
-   Der Deploy-Benutzer darf als root nur [`stechuhr-install`](../deploy/stechuhr-install)
-   aufrufen. Das Skript spielt immer den Stand von `origin/main` ein; wer auf `main` pushen darf,
-   bestimmt also, was als root gebaut wird. Es aktualisiert sich nicht selbst: Änderungen am
-   Skript übernimmt root mit dem Block oben.
+   As root, the deployment user may only call [`ppc-time-install`](../deploy/ppc-time-install).
+   The script always installs the state of `origin/main`, so whoever may push to `main` decides
+   what is built as root. It does not update itself: root applies changes to the script with the
+   block above.
 
    ```bash
-   # auf dem eigenen Rechner
-   ssh -i ~/.ssh/stechuhr_deploy stechuhr-deploy@kmbhelp sudo stechuhr-install           # installieren/aktualisieren
-   ssh -i ~/.ssh/stechuhr_deploy stechuhr-deploy@kmbhelp sudo stechuhr-install status
-   ssh -i ~/.ssh/stechuhr_deploy stechuhr-deploy@kmbhelp sudo stechuhr-install logs
+   # on your own computer
+   ssh -i ~/.ssh/ppc_time_deploy ppc-time-deploy@kmbhelp.kmbcloud.at sudo ppc-time-install           # install/update
+   ssh -i ~/.ssh/ppc_time_deploy ppc-time-deploy@kmbhelp.kmbcloud.at sudo ppc-time-install status
+   ssh -i ~/.ssh/ppc_time_deploy ppc-time-deploy@kmbhelp.kmbcloud.at sudo ppc-time-install logs
    ```
 
-## Teil C — Installation und Update (ab 0.1.0)
+## Part C — installation and update (from 0.1.0)
 
-`stechuhr-install` (Teil B) erledigt Erstinstallation und Update in einem Lauf. Die Handbefehle:
+`ppc-time-install` (part B) handles first installation and updates in one run. The manual commands:
 
-Erstinstallation (einmalig):
+First installation (once):
 
 ```bash
-cd /opt/ppc-stechuhr && git pull --ff-only origin main
-install -m 0640 -o root -g stechuhr configs/stechuhr.toml.example /etc/stechuhr/stechuhr.toml
+cd /opt/ppc-time && git pull --ff-only origin main
+install -m 0640 -o root -g ppc-time configs/ppc-time.toml.example /etc/ppc-time/ppc-time.toml
 umask 077
 printf 'admin_token = "%s"\ndata_key = "%s"\n' "$(head -c 32 /dev/urandom | base64)" \
-  "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" > /etc/stechuhr/secrets.toml
-chown root:stechuhr /etc/stechuhr/secrets.toml && chmod 0640 /etc/stechuhr/secrets.toml
-# data_key getrennt vom Datenbank-Backup sichern (z. B. Passwort-Manager):
-# ohne ihn müssen alle Personen TOTP neu einrichten.
-install -m 0644 deploy/stechuhr.service /etc/systemd/system/
+  "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" > /etc/ppc-time/secrets.toml
+chown root:ppc-time /etc/ppc-time/secrets.toml && chmod 0640 /etc/ppc-time/secrets.toml
+# Back up data_key separately from the database backup (e.g. password manager):
+# without it everyone has to set up TOTP again.
+install -m 0644 deploy/ppc-time.service /etc/systemd/system/
 systemctl daemon-reload
 ```
 
-Jedes Update:
+Every update:
 
 ```bash
-cd /opt/ppc-stechuhr
+cd /opt/ppc-time
 source /root/.cargo/env
 git fetch origin && git checkout main && git pull --ff-only origin main
 cat VERSION
-cargo test --workspace --locked          # startet einen privaten Test-Cluster (PostgreSQL 17)
+cargo test --workspace --locked          # starts a private test cluster (PostgreSQL 17)
 cargo build --release --locked
-./target/release/stechuhrd --config /etc/stechuhr/stechuhr.toml \
-                          --secrets /etc/stechuhr/secrets.toml --validate
-install -d -m 0700 -o root -g root /var/backups/stechuhr-install
-sudo -u postgres pg_dump -Fc stechuhr > /var/backups/stechuhr-install/pre-$(cat VERSION)-$(date +%F-%H%M).dump
-./target/release/stechuhr-ctl migrate                    # als root → Rolle stechuhr_owner
-install -m 0755 target/release/stechuhrd target/release/stechuhr-ctl /usr/local/bin/
-stechuhr-ctl status
-systemctl enable stechuhr && systemctl restart stechuhr
+./target/release/ppc-timed --config /etc/ppc-time/ppc-time.toml \
+                          --secrets /etc/ppc-time/secrets.toml --validate
+install -d -m 0700 -o root -g root /var/backups/ppc-time-install
+sudo -u postgres pg_dump -Fc ppc_time > /var/backups/ppc-time-install/pre-$(cat VERSION)-$(date +%F-%H%M).dump
+./target/release/ppc-time-ctl migrate                    # as root → role ppc_time_owner
+install -m 0755 target/release/ppc-timed target/release/ppc-time-ctl /usr/local/bin/
+ppc-time-ctl status
+systemctl enable ppc-time && systemctl restart ppc-time
 curl -fsS http://127.0.0.1:8721/readyz && curl -fsS http://127.0.0.1:8721/version
-journalctl -u stechuhr -n 30 --no-pager
+journalctl -u ppc-time -n 30 --no-pager
 ```
 
-`stechuhr-ctl backup` folgt später; bis dahin sichert `pg_dump` vor jedem Update.
+`ppc-time-ctl backup` follows later; until then `pg_dump` makes a backup before every update.
 
-**Update von 0.1.x auf 0.2.0:** vor dem Neustart `data_key` in `secrets.toml` ergänzen, sonst
-startet der Dienst nicht (`--validate` meldet es):
+**Update from 0.1.x to 0.2.0:** add `data_key` to `secrets.toml` before the restart, otherwise
+the service does not start (`--validate` reports it):
 
 ```bash
-printf 'data_key = "%s"\n' "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" >> /etc/stechuhr/secrets.toml
+printf 'data_key = "%s"\n' "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" >> /etc/ppc-time/secrets.toml
 ```
 
-Ersten Mandanten und erste Person anlegen (als root, Passwort wird verdeckt abgefragt):
+Create the first tenant and the first person (as root, the password prompt is hidden):
 
 ```bash
-ORG=$(stechuhr-ctl org create --name "Penguin Power Communication")
-stechuhr-ctl user add --org "$ORG" --email wolfgang@example.at --name "Wolfgang Preier" --role owner
-stechuhr-ctl audit verify --org "$ORG"
+ORG=$(ppc-time-ctl org create --name "My organisation")
+ppc-time-ctl user add --org "$ORG" --email wolfgang@example.at --name "Wolfgang Preier" --role owner
+ppc-time-ctl audit verify --org "$ORG"
 ```
 
-Hilfe bei gesperrten Konten oder verlorenem Telefon: `stechuhr-ctl user set-password --email …`
-(hebt die Sperre auf) und `stechuhr-ctl user reset-mfa --email …`. Beide beenden alle Sessions der Person.
+Help with locked accounts or a lost phone: `ppc-time-ctl user set-password --email …`
+(removes the lock) and `ppc-time-ctl user reset-mfa --email …`. Both end all sessions of the person.
 
-SeDat-Routen (in `/etc/sedat/sedat.toml` ergänzen, danach `sedat --validate`
-und Reload): siehe [INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge).
+SeDat routes (add to `/etc/sedat/sedat.toml`, then `sedat --validate`
+and reload): see [INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge).
 
-## Teil D — Später in Phase 1
+## Part D — later in phase 1
 
-- WAL-Archivierung für Point-in-Time-Recovery aktivieren (betrifft den ganzen Cluster, eigener Wartungsschritt).
-- Backup-Timer (`stechuhr-backup.timer`) und Offsite-Ziel festlegen.
-- Seda-Site `8004` für die Web-Oberfläche anlegen (vorher `ss -lntp | grep 8004` prüfen).
+- Enable WAL archiving for point-in-time recovery (affects the whole cluster, separate maintenance step).
+- Define the backup timer (`ppc-time-backup.timer`) and the off-site target.
+- Create the Seda site `8004` for the web interface (check `ss -lntp | grep 8004` first).
+
+## Part E — one-time conversion from PPC-Stechuhr (up to 0.2.4)
+
+Version 0.2.5 renamed the product and with it all technical names. An existing installation
+is converted once, as root on the host:
+
+```bash
+cd /opt/ppc-stechuhr && git fetch origin main
+git show origin/main:deploy/rename-from-stechuhr > /root/rename-from-stechuhr
+bash /root/rename-from-stechuhr
+```
+
+| Before | After |
+|--------|-------|
+| `/opt/ppc-stechuhr`, `/etc/stechuhr`, `/var/lib/stechuhr`, `/var/backups/stechuhr` | `/opt/ppc-time`, `/etc/ppc-time`, `/var/lib/ppc-time`, `/var/backups/ppc-time` |
+| `stechuhrd`, `stechuhr-ctl`, `stechuhr-install`, `stechuhr.service` | `ppc-timed`, `ppc-time-ctl`, `ppc-time-install`, `ppc-time.service` |
+| accounts `stechuhr`, `stechuhr-deploy` | `ppc-time`, `ppc-time-deploy` (same SSH key) |
+| database `stechuhr`, roles `stechuhr_app`, `stechuhr_owner` | `ppc_time`, `ppc_time_app`, `ppc_time_owner` |
+
+- [`rename-from-stechuhr`](../deploy/rename-from-stechuhr) keeps all data, accounts and `data_key`, adjusts
+  `pg_hba.conf` and `pg_ident.conf` and then runs `ppc-time-install`. That installs the state of `origin/main`.
+- The service is down during tests and build, which takes several minutes. The step can be repeated after an interruption.
+- The previous database, configuration and PostgreSQL access files are copied to `/var/backups/ppc-time-rename`
+  (root only). The copy includes `secrets.toml`; delete it once everything works.
+- Do not run the old `stechuhr-install` any more; it does not know the new names.
+- Browser sessions have to sign in again. Authenticator apps keep working and still show the old name.

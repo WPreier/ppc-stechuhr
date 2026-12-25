@@ -1,6 +1,6 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
-// Aufruf: node --test web/i18n.test.mjs
+// Usage: node --test web/i18n.test.mjs
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -11,7 +11,7 @@ import { I18n, fill, negotiate } from "./i18n.js";
 const read = async (path) => JSON.parse(await readFile(new URL(`../i18n/${path}`, import.meta.url)));
 const registry = await read("languages.json");
 
-/** Ersetzt den Server: liest dieselben Dateien, die er einbettet. */
+/** Replaces the server: reads the same files that it embeds. */
 async function fakeFetch(url) {
   if (url === "/api/v1/languages") return { ok: true, json: async () => registry };
   const code = url.replace("/api/v1/i18n/", "");
@@ -19,28 +19,28 @@ async function fakeFetch(url) {
 }
 const load = (options) => I18n.load({ fetch: fakeFetch, preferred: [], ...options });
 
-test("Sprachwahl", () => {
+test("Language choice", () => {
   assert.equal(negotiate(registry, []), "de");
   assert.equal(negotiate(registry, ["de-AT", "en"]), "de");
   assert.equal(negotiate(registry, ["el-GR", "PL"]), "pl");
   assert.equal(negotiate(registry, ["el-GR"]), "en");
 });
 
-test("Platzhalter werden einmal ersetzt", () => {
+test("Placeholders are replaced once", () => {
   assert.equal(fill("{a} {b}", { a: "{b}" }), "{b} {b}");
 });
 
-test("Einstellung der Person hat Vorrang, Region bleibt für Zahlen", async () => {
+test("The person's setting takes precedence, the region stays for numbers", async () => {
   const i18n = await load({ locale: "de-AT", preferred: ["fr"] });
   assert.equal(i18n.language, "de");
   assert.equal(i18n.locale, "de-AT");
   assert.equal(i18n.t("ui.clock.in"), "Kommen");
   await i18n.choose("sv");
   assert.equal(i18n.t("ui.clock.in"), "Stämpla in");
-  assert.equal(i18n.t("gibt.es.nicht"), "gibt.es.nicht");
+  assert.equal(i18n.t("does.not.exist"), "does.not.exist");
 });
 
-test("Jede Sprache hat genau ihre Mehrzahlformen", async () => {
+test("Every language has exactly its plural forms", async () => {
   for (const { code } of registry.languages) {
     assert.deepEqual(Intl.PluralRules.supportedLocalesOf(code), [code]);
     const messages = await read(`messages/${code}.json`);
@@ -48,7 +48,7 @@ test("Jede Sprache hat genau ihre Mehrzahlformen", async () => {
     const present = Object.keys(messages)
       .filter((k) => k.startsWith("ui.entries.count."))
       .map((k) => k.split(".").pop());
-    // "many" steht in romanischen Sprachen nur für Millionen und fällt dort auf "other" zurück.
+    // In Romance languages "many" only stands for millions and falls back to "other" there.
     const romance = ["ca", "es", "fr", "it", "pt"].includes(code);
     const wanted = known.filter((c) => !(romance && c === "many"));
     assert.deepEqual(present.sort(), wanted.sort(), code);

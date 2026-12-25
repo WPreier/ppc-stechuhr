@@ -3,7 +3,7 @@
 
 import { check, field, h, select } from "../ui.js";
 
-/** Projekte, Kunden, Tags und Tätigkeiten einer Organisation, auch archivierte (für alte Einträge). */
+/** Projects, clients, tags and tasks of an organisation, including archived ones (for old entries). */
 export class Catalog {
   #tasks = new Map();
 
@@ -24,7 +24,7 @@ export class Catalog {
     return new Catalog(app, projects, clients, tags);
   }
 
-  /** Tätigkeiten eines Projekts; gleichzeitige Aufrufe teilen sich die Anfrage. */
+  /** Tasks of a project; simultaneous calls share the request. */
   tasks(project) {
     if (!project) return Promise.resolve([]);
     if (!this.#tasks.has(project)) {
@@ -39,8 +39,8 @@ export class Catalog {
 }
 
 /**
- * Eingabefelder eines Zeiteintrags. `changed(name)` meldet jede Änderung mit dem Namen des
- * Feldes in der API. `follow`: Abrechenbar folgt der Vorgabe des gewählten Projekts.
+ * Input fields of a time entry. `changed(name)` reports every change with the name of the
+ * field in the API. `follow`: billable follows the default of the chosen project.
  */
 export function entryFields(app, catalog, { follow = false, changed = () => {} } = {}) {
   const { t } = app;
@@ -83,7 +83,7 @@ export function entryFields(app, catalog, { follow = false, changed = () => {} }
   async function fillTasks(current) {
     const wanted = project.value;
     const items = await catalog.tasks(wanted).catch(() => []);
-    if (project.value !== wanted) return; // inzwischen anderes Projekt gewählt
+    if (project.value !== wanted) return; // a different project was chosen in the meantime
     const open = items.filter((x) => !x.archived || x.id === current);
     task.replaceChildren(new Option(t("ui.tasks.none"), ""), ...open.map((x) => new Option(x.name, x.id)));
     task.value = current ?? "";
@@ -93,7 +93,7 @@ export function entryFields(app, catalog, { follow = false, changed = () => {} }
   async function projectChanged() {
     const followed = follow && catalog.projects.get(project.value);
     if (followed) billable.input.checked = followed.billable;
-    task.value = ""; // die Tätigkeit gehört zum alten Projekt
+    task.value = ""; // the task belongs to the old project
     changed("project_id");
     await fillTasks(null);
   }

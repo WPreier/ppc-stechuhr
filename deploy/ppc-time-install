@@ -1,0 +1,106 @@
+#!/bin/bash
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installs or updates PPC-Time on the host. Runs as root; the account ppc-time-deploy
+# may call it through sudo (docs/DEPLOY_KMBHELP.md, part B).
+# It always installs the state of origin/main.
+#
+# Usage: ppc-time-install [install|status|logs]
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root LC_ALL=C.UTF-8 GIT_TERMINAL_PROMPT=0
+umask 077
+
+SRC=/opt/ppc-time
+ETC=/etc/ppc-time
+BACKUPS=/var/backups/ppc-time-install   # owned by root only
+CONFIG=$ETC/ppc-time.toml
+SECRETS=$ETC/secrets.toml
+ADMIN=http://127.0.0.1:8721
+
+say() { printf '\n== %s\n' "$*"; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "call as root (sudo) only"
+[ "$#" -le 1 ] || die "at most one argument: install, status or logs"
+
+case "${1:-install}" in
+  install) ;;
+  status)
+    systemctl status ppc-time --no-pager --lines=0 || true
+    ppc-time-ctl status || true
+    curl -fsS -m 5 "$ADMIN/readyz" && echo && curl -fsS -m 5 "$ADMIN/version" && echo
+    exit ;;
+  logs) exec journalctl -u ppc-time -n 100 --no-pager ;;
+  *) die "unknown command; allowed are install, status and logs" ;;
+esac
+
+exec 9>/run/ppc-time-install.lock
+flock -n 9 || die "another installation is already running"
+
+say "Prerequisites"
+[ ! -d /etc/stechuhr ] || die "PPC-Stechuhr is still installed; run deploy/rename-from-stechuhr first (part E)"
+[ -d "$SRC/.git" ] || die "$SRC is missing (part A3)"
+id ppc-time >/dev/null 2>&1 || die "system user ppc-time is missing (part A3)"
+[ -d "$ETC" ] || die "$ETC is missing (part A3)"
+install -d -m 0700 -o root -g root "$BACKUPS"
+systemctl is-active --quiet postgresql || die "PostgreSQL is not running"
+# shellcheck source=/dev/null
+[ ! -f /root/.cargo/env ] || . /root/.cargo/env
+command -v cargo >/dev/null || die "cargo is missing (install the Rust toolchain for root)"
+psql -X -d ppc_time -U ppc_time_owner -Atc 'select 1' >/dev/null \
+  || die "database ppc_time not reachable as ppc_time_owner (part A4)"
+
+say "Fetch sources"
+cd "$SRC"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || die "$SRC contains local changes"
+git fetch --quiet origin main
+git checkout --quiet main
+git merge --quiet --ff-only origin/main
+VERSION=$(tr -d '[:space:]' < VERSION)
+echo "Version $VERSION, Commit $(git rev-parse --short HEAD)"
+
+say "Tests and build"
+cargo test --workspace --locked
+cargo build --release --locked
+
+say "Configuration"
+if [ ! -e "$CONFIG" ]; then
+  install -m 0640 -o root -g ppc-time configs/ppc-time.toml.example "$CONFIG"
+  echo "$CONFIG created"
+fi
+if [ ! -e "$SECRETS" ]; then
+  tmp=$(mktemp "$ETC/.secrets.XXXXXX")
+  printf 'admin_token = "%s"\ndata_key = "%s"\n' "$(head -c 32 /dev/urandom | base64)" \
+    "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" > "$tmp"
+  chown root:ppc-time "$tmp"
+  chmod 0640 "$tmp"
+  mv -n "$tmp" "$SECRETS"
+  echo "$SECRETS created; back up data_key separately from the database backup"
+fi
+./target/release/ppc-timed --config "$CONFIG" --secrets "$SECRETS" --validate
+
+say "Back up database"
+DUMP="$BACKUPS/pre-$VERSION-$(date +%F-%H%M%S).dump"
+(cd / && runuser -u postgres -- pg_dump -Fc ppc_time) > "$DUMP.part"
+mv "$DUMP.part" "$DUMP"
+echo "$DUMP"
+
+say "Migrate and install"
+./target/release/ppc-time-ctl migrate
+install -m 0755 target/release/ppc-timed target/release/ppc-time-ctl /usr/local/bin/
+install -m 0644 deploy/ppc-time.service /etc/systemd/system/ppc-time.service
+systemctl daemon-reload
+ppc-time-ctl status
+
+say "Start service"
+systemctl enable --quiet ppc-time
+if ! systemctl restart ppc-time \
+  || ! curl -fsS -m 5 --retry 5 --retry-delay 2 --retry-connrefused "$ADMIN/readyz"; then
+  journalctl -u ppc-time -n 50 --no-pager >&2 || true
+  die "service is not ready; database state before the update: $DUMP"
+fi
+echo
+curl -fsS -m 5 "$ADMIN/version"
+printf '\nOK: PPC-Time %s is running\n' "$VERSION"
