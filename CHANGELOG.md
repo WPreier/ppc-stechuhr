@@ -12,6 +12,13 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-25
+
+### Fixed
+
+- `deploy/setup-web` creates `/var/www` if it is missing and reports a missing `rsync` or `curl` before it changes anything.
+- The SeDat example sets the security headers for the web interface; without them the browser blocks location stamps.
+
 ## [0.2.7] - 2026-12-25
 
 ### Added

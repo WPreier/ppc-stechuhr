@@ -40,9 +40,17 @@ strip_prefix = false
 [[routes.hosts.paths]]
 prefix = "/"
 upstream = "http://127.0.0.1:8006"   # Seda site with the PWA
+response_headers = [
+  { name = "Permissions-Policy", value = "accelerometer=(), camera=(), geolocation=(self), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()" },
+  { name = "Referrer-Policy", value = "no-referrer" },
+  { name = "X-Content-Type-Options", value = "nosniff" },
+  { name = "Cross-Origin-Opener-Policy", value = "same-origin" },
+  { name = "Cache-Control", value = "no-cache" },
+]
 ```
 
 - `strip_prefix = false` is required: SeDat removes the prefix by default, and `ppc-timed` would answer 404.
+- `response_headers` on the route `/` is required: SeDat's global `[security_headers]` send `geolocation=()`, which blocks location stamps in the browser, and `Referrer-Policy: strict-origin-when-cross-origin`; the other three headers are missing. The values of a route overwrite the global ones for this route only ([SECURITY.md](SECURITY.md), section 6). Check: `curl -sI https://time.ppc.at/`.
 - All three routes are needed: Seda on 8006 only serves static files. `/api/` must go **directly** to `ppc-timed` on 8720. If the host has only the route to 8006, the page loads but sign-in and all texts fail. Check: `curl https://time.ppc.at/api/v1/version` must return JSON with `"service":"ppc-timed"`.
 
 - `ppc-timed` accepts connections only from `trust.allowed_peers` (default `127.0.0.1/32`, `::1/128`) and reads the client IP exclusively from PROXY v1/v2 (own parser, fuzzed; test vectors from `sedat/tests/proxy_protocol.rs`).
