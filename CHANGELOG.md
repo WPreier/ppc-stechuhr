@@ -12,6 +12,17 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.14] - 2026-12-25
+
+### Added
+
+- Organisation settings in the web interface for owners and administrators: project, task and description can be made mandatory, and the location stamp can be allowed without access to the database ([docs/WEB.md](docs/WEB.md)).
+- `GET` and `PATCH /orgs/{org}/settings`; every change is recorded in the audit log. Entries that lack a mandatory field are refused with 422 `missing_field` ([docs/API.md](docs/API.md)).
+
+### Changed
+
+- Schema 0005: mandatory fields per organisation, all off at first.
+
 ## [0.2.13] - 2026-12-25
 
 ### Added

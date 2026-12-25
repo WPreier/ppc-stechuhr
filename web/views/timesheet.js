@@ -5,7 +5,7 @@
 
 import { addDays, dayKey, dayStart, duration, fromInput, weekStart } from "../time.js";
 import { parseHours, plan, total } from "../timesheet.js";
-import { dialog, formDialog, h, iconButton, toast } from "../ui.js";
+import { dialog, field, formDialog, h, iconButton, toast } from "../ui.js";
 import { dot } from "./catalog.js";
 import { entryDialog, reasonDialog, voidDialog } from "./entry-dialogs.js";
 import { Catalog, entryFields } from "./entry-fields.js";
@@ -230,15 +230,26 @@ export async function timesheetView(app, signal) {
     const bounds = { from: at("00:00"), morning: at(MORNING), to: dayStart(addDays(day, 1), zone) };
     const steps = plan(cell, entries, target, bounds, api.now());
     if (!steps) throw new Error(t("ui.timesheet.no_room"));
+    const like = cell.at(-1); // more of the same work: keep its details
+    const lacking = (e) => catalog.settings.require_description && !e?.description.trim();
+    let description = "";
+    if (steps.resize.some((r) => lacking(r.entry)) || (steps.create.length && lacking(like))) {
+      description = await askDescription(label);
+      if (description === null) return;
+    }
     if (steps.void.length) {
       added.set(rowKey(row), row); // an emptied row stays until the page is left
       const voided = await confirmVoid(steps.void, label);
       if (!voided) return;
     }
     for (const { entry, end } of steps.resize) {
-      store(await api.patch(app.path(`/time-entries/${entry.id}`), { end_at: new Date(end).toISOString() }));
+      store(
+        await api.patch(app.path(`/time-entries/${entry.id}`), {
+          end_at: new Date(end).toISOString(),
+          ...(lacking(entry) && { description }),
+        }),
+      );
     }
-    const like = cell.at(-1); // more of the same work: keep its details
     for (const { from, to } of steps.create) {
       store(
         await api.post(app.path("/time-entries"), {
@@ -251,9 +262,28 @@ export async function timesheetView(app, signal) {
             billable: like.billable,
             tag_ids: like.tag_ids.filter((id) => catalog.tags.get(id) && !catalog.tags.get(id).archived),
           }),
+          ...(lacking(like) && { description }),
         }),
       );
     }
+  }
+
+  /** Asks for the description if the organisation demands one; `null` if the person cancels. */
+  function askDescription(label) {
+    return new Promise((resolve) => {
+      const input = h("input", { type: "text", required: true, maxlength: "2000", autocomplete: "off" });
+      let description = null;
+      const el = formDialog(
+        t,
+        { title: label },
+        async () => {
+          if (!input.value.trim()) throw new Error(t("error.description_required"));
+          description = input.value.trim();
+        },
+        field(t("ui.timer.description"), input),
+      );
+      el.addEventListener("close", () => resolve(description));
+    });
   }
 
   /** Voids entries after asking for the reason; `false` if the person cancels. */

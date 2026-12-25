@@ -10,6 +10,7 @@ import { catalogView } from "./views/catalog.js";
 import { inviteView } from "./views/invite.js";
 import { loginView } from "./views/login.js";
 import { membersView } from "./views/members.js";
+import { organizationView } from "./views/organization.js";
 import { reportsView } from "./views/reports.js";
 import { settingsView } from "./views/settings.js";
 import { timeView } from "./views/time.js";
@@ -24,6 +25,7 @@ const CAN = {
   correctTeam: ["owner", "admin", "manager"],
   manageProjects: ["owner", "admin", "manager"],
   manageMembers: ["owner", "admin"],
+  manageOrg: ["owner", "admin"],
 };
 
 const ROUTES = [
@@ -35,6 +37,7 @@ const ROUTES = [
   { hash: "#/tags", parent: "#/projects", label: "ui.tags.title", view: catalogView("tags"), can: "manageProjects" },
   { hash: "#/members", icon: "people", label: "ui.members.title", view: membersView, can: "viewTeam" },
   { hash: "#/settings", icon: "gear", label: "ui.nav.settings", view: settingsView },
+  { hash: "#/organization", parent: "#/settings", label: "ui.org.title", view: organizationView, can: "manageOrg" },
 ];
 
 class App {

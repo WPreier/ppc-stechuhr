@@ -22,6 +22,7 @@ needs no third-party libraries and no build step, and is served by Seda in produ
 | Members | role and status; create and revoke invitation links | owner, admin; manager and accounting read-only |
 | Header of every page | switch the language (globe); when signed in, the choice is stored in the account | everyone |
 | Settings | language, password, second factor with QR code | everyone |
+| Organisation `#/organization` | mandatory fields (project, task, description), allow location stamps | owner, admin |
 
 The interface only hides what a role may not do; the server always checks.
 
@@ -36,6 +37,8 @@ The interface only hides what a role may not do; the server always checks.
   placed before 08:00. More hours extend the last entry of the cell or, if something follows it, add a new one with the same details;
   fewer hours shorten the last entry. Entries left without time are voided, which needs a reason. Future days and cells with a
   running timer cannot be filled in. The arithmetic is in `web/timesheet.js`.
+- **Mandatory fields:** a timer can be started without them but only stopped once they are filled in. The timesheet asks for the description
+  if it is mandatory and the cell has none yet. Tasks are only demanded for projects that have some. The rules are in [API.md](API.md).
 - **Location stamps** only if the tenant allows them **and** the person ticks "Send location" (default: off). Without permission or reception the stamp is made without a location.
 - **Texts** only through keys from `i18n/messages` ([I18N.md](I18N.md)).
 
@@ -74,4 +77,4 @@ the same security headers as production. New files belong in the `FILES` list in
 ## 7. Still open
 
 Calendar, switching off the second factor
-(until then `ppc-time-ctl user reset-mfa`), tenant settings.
+(until then `ppc-time-ctl user reset-mfa`).

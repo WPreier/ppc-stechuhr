@@ -37,6 +37,7 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 | Web interface (0.2.4) | PWA without third-party libraries: sign-in with second factor, clocking, timer, time entries, master data, members, invitations, settings; not deployed yet ([WEB.md](WEB.md)) | Node; browser flows checked with a script outside CI |
 | Reports | grouped totals and single entries as JSON, CSV and PDF; own PDF writer with embedded Roboto glyphs; exports in the audit chain | unit + E2E + Node; files checked with `qpdf` and `pdftotext` outside CI |
 | Weekly timesheet | table project/task × day in the web interface on top of the existing API; hours become entries in free time | Node; browser flows checked with a script outside CI |
+| Organisation settings | mandatory fields for time entries, location stamps; page for owner and admin; schema 0005 | E2E; browser flows checked with a script outside CI |
 
 ## Open in phase 1
 
@@ -44,7 +45,6 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 - ALTCHA (tannbru) after failed attempts, `Origin` check in addition to the CSRF token
 - Send invitations by e-mail through M-Con (phase 2); until then the inviting person passes on the token
 - `Idempotency-Key`, `ETag`/`If-Match`, pagination
-- Tenant settings through the API (e.g. switch on location stamping); until then by SQL as the owner
 - `ppc-time-ctl backup`, cleaning up expired sessions
 - OpenAPI file `api/openapi.yaml`
 - cargo-fuzz targets, `hardening` crate (Landlock, seccomp)

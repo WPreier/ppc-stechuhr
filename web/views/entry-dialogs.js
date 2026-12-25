@@ -13,7 +13,7 @@ import { entryFields } from "./entry-fields.js";
  */
 export function entryDialog(app, catalog, { entry, entries, other, done }) {
   const { t, api, zone } = app;
-  const fields = entryFields(app, catalog, { follow: !entry });
+  const fields = entryFields(app, catalog, { follow: !entry, running: Boolean(entry && !entry.end_at) });
   if (entry) fields.set(entry);
   const input = (value, required) =>
     h("input", { type: "datetime-local", required, value, max: toInput(api.now() + 60_000, zone) });

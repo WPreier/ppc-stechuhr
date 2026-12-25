@@ -187,32 +187,39 @@ export async function timeView(app, signal) {
 
   // ---------------------------------------------------------------- Timer
 
+  let saving = Promise.resolve(); // changes to the running timer that are on their way
   const timerFields = entryFields(app, catalog, {
     follow: true,
+    running: true,
     // While the timer is running, every change takes effect on it immediately.
-    changed: async (name) => {
-      if (!running) return;
-      const values = timerFields.read();
-      const patch = { [name]: values[name] };
-      if (name === "project_id") patch.billable = values.billable;
-      try {
-        const updated = await api.patch(app.path(`/time-entries/${running.id}`), patch);
-        // If it was stopped in the meantime, the newer state applies.
-        if (running?.id === updated.id && !updated.end_at) running = updated;
-        await Promise.all([loadWeek(), refreshStrip()]);
-      } catch (e) {
-        fail(e);
-        await loadToday().catch(fail);
-      }
+    changed: (name) => {
+      saving = Promise.all([saving, saveField(name)]);
     },
   });
+  async function saveField(name) {
+    if (!running) return;
+    const values = timerFields.read();
+    const patch = { [name]: values[name] };
+    if (name === "project_id") patch.billable = values.billable;
+    try {
+      const updated = await api.patch(app.path(`/time-entries/${running.id}`), patch);
+      // If it was stopped in the meantime, the newer state applies.
+      if (running?.id === updated.id && !updated.end_at) running = updated;
+      await Promise.all([loadWeek(), refreshStrip()]);
+    } catch (e) {
+      fail(e);
+      await loadToday().catch(fail);
+    }
+  }
   const timerElapsed = h("output.timer-elapsed", { "aria-live": "off" });
   const timerButton = h("button.big", {
     type: "button",
     onclick: () =>
       busy(timerButton, async () => {
-        if (running) await api.post(app.path("/timer/stop"));
-        else await api.post(app.path("/timer/start"), timerFields.read());
+        if (running) {
+          await saving; // the field just left may be a mandatory one
+          await api.post(app.path("/timer/stop"));
+        } else await api.post(app.path("/timer/start"), timerFields.read());
         await Promise.all([loadToday(), loadWeek()]);
       }).catch(async (e) => {
         fail(e);
@@ -248,7 +255,10 @@ export async function timeView(app, signal) {
   }
 
   async function resume(entry) {
-    if (running) await api.post(app.path("/timer/stop"));
+    if (running) {
+      await saving;
+      await api.post(app.path("/timer/stop"));
+    }
     const project = catalog.projects.get(entry.project_id);
     const usable = project && !project.archived;
     const tasks = usable ? await catalog.tasks(project.id) : [];
