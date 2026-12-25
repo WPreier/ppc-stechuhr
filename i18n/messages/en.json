@@ -205,6 +205,11 @@
   "ui.timer.start": "Start timer",
   "ui.timer.stop": "Stop timer",
   "ui.timer.title": "Timer",
+  "ui.timesheet.add_row": "Add row",
+  "ui.timesheet.hint": "Enter hours as 7:30 or 7.5, they are saved immediately. New times start at {time} or in the next free gap.",
+  "ui.timesheet.invalid": "Please enter hours as 7:30 or 7.5, 24 at most",
+  "ui.timesheet.no_room": "There is not enough free time on this day",
+  "ui.timesheet.title": "Timesheet",
   "ui.week.current": "This week",
   "ui.week.next": "Next week",
   "ui.week.previous": "Previous week"

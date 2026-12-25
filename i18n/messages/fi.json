@@ -205,6 +205,11 @@
   "ui.timer.start": "Käynnistä ajastin",
   "ui.timer.stop": "Pysäytä ajastin",
   "ui.timer.title": "Ajastin",
+  "ui.timesheet.add_row": "Lisää rivi",
+  "ui.timesheet.hint": "Anna tunnit muodossa 7:30 tai 7,5, ne tallennetaan heti. Uudet ajat alkavat klo {time} tai seuraavasta vapaasta välistä.",
+  "ui.timesheet.invalid": "Anna tunnit muodossa 7:30 tai 7,5, enintään 24",
+  "ui.timesheet.no_room": "Tänä päivänä ei ole tarpeeksi vapaata aikaa",
+  "ui.timesheet.title": "Viikkolomake",
   "ui.week.current": "Tämä viikko",
   "ui.week.next": "Seuraava viikko",
   "ui.week.previous": "Edellinen viikko"

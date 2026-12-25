@@ -207,6 +207,11 @@
   "ui.timer.start": "Spustiť časovač",
   "ui.timer.stop": "Zastaviť časovač",
   "ui.timer.title": "Časovač",
+  "ui.timesheet.add_row": "Pridať riadok",
+  "ui.timesheet.hint": "Hodiny zadajte ako 7:30 alebo 7,5, ukladajú sa ihneď. Nové časy začínajú o {time} alebo v najbližšej voľnej medzere.",
+  "ui.timesheet.invalid": "Zadajte hodiny ako 7:30 alebo 7,5, najviac 24",
+  "ui.timesheet.no_room": "V tento deň nie je dosť voľného času",
+  "ui.timesheet.title": "Týždenný výkaz",
   "ui.week.current": "Tento týždeň",
   "ui.week.next": "Nasledujúci týždeň",
   "ui.week.previous": "Predchádzajúci týždeň"

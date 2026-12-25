@@ -8,6 +8,7 @@ import { test } from "node:test";
 
 import { qrMatrix } from "./qr.js";
 import { addDays, dayStart, duration, fromInput, period, presence, snapStart, sum, toInput, weekStart } from "./time.js";
+import { gaps, parseHours, place, plan, total } from "./timesheet.js";
 
 const VIENNA = "Europe/Vienna";
 const web = new URL("./", import.meta.url);
@@ -72,6 +73,59 @@ test("A start follows on from an end in the same minute", () => {
   assert.equal(snapStart("2026-12-23T09:05:00.000Z", entries, "a"), "2026-12-23T09:05:00.000Z");
   assert.equal(snapStart("2026-12-23T09:06:00.000Z", entries), "2026-12-23T09:06:00.000Z");
   assert.equal(snapStart("2026-12-23T10:00:00.000Z", entries), "2026-12-23T10:00:00.000Z", "voided");
+});
+
+const HOUR = 3_600_000;
+const clock = (time) => Date.parse(`2026-12-22T${time}Z`);
+const entry = (from, to, id = from) => ({ id, start_at: `2026-12-22T${from}Z`, end_at: to && `2026-12-22T${to}Z` });
+const span = ({ from, to }) => [from, to].map((x) => new Date(x).toISOString().slice(11, 16)).join("-");
+const DAY = { from: clock("00:00"), morning: clock("08:00"), to: clock("00:00") + 24 * HOUR };
+const NEXT_DAY = DAY.to + 9 * HOUR;
+
+test("Timesheet reads hours in several notations", () => {
+  for (const text of ["7:30", "7,5", "7.5", " 07:30 "]) assert.equal(parseHours(text), 7.5 * HOUR, text);
+  assert.equal(parseHours("8"), 8 * HOUR);
+  assert.equal(parseHours(":45"), 0.75 * HOUR);
+  assert.equal(parseHours(",25"), 0.25 * HOUR);
+  assert.equal(parseHours(""), 0);
+  assert.equal(parseHours("24"), 24 * HOUR);
+  for (const text of ["24:01", "25", "7:5", "7:60", "x", "-1", "1e1", ":", ",", "7,5h", "100"]) assert.equal(parseHours(text), null, text);
+});
+
+test("Timesheet puts new hours into free time", () => {
+  const at = (list, hours, to = DAY.to) => place(gaps(list, DAY.from, to), DAY.morning, hours * HOUR)?.map(span);
+  assert.deepEqual(at([], 8), ["08:00-16:00"]);
+  assert.deepEqual(at([entry("08:00", "10:00")], 3), ["10:00-13:00"]);
+  assert.deepEqual(at([entry("10:00", "11:00")], 3), ["11:00-14:00"], "in one piece if possible");
+  assert.deepEqual(at([entry("10:00", "11:00")], 7, clock("17:00")), ["08:00-10:00", "11:00-16:00"], "today: nothing in the future");
+  assert.deepEqual(at([], 8, clock("15:00")), ["07:00-15:00"], "before the morning only what is missing");
+  assert.deepEqual(at([entry("12:00", null)], 6), ["06:00-12:00"], "a running timer blocks everything after it");
+  assert.deepEqual(at([entry("08:00:10.000000", "09:59:30.000001")], 1), ["10:00-11:00"], "whole minutes");
+  assert.equal(at([entry("06:00", "20:00")], 11), undefined);
+  assert.deepEqual(at([], 24), ["00:00-00:00"]);
+});
+
+test("Timesheet changes a cell to the hours entered", () => {
+  const steps = (cell, others, hours, now = NEXT_DAY) => {
+    const p = plan(cell, [...cell, ...others], hours * HOUR, DAY, now);
+    return p && [p.resize.map((r) => `${r.entry.id}>${new Date(r.end).toISOString().slice(11, 23)}`), p.void.map((e) => e.id), p.create.map(span)];
+  };
+  const a = entry("08:00", "10:00", "a");
+  const b = entry("10:00", "13:00", "b");
+  const c = entry("14:00", "15:00", "c");
+  assert.deepEqual(steps([], [], 2), [[], [], ["08:00-10:00"]]);
+  assert.deepEqual(steps([a], [], 2), [[], [], []]);
+  assert.deepEqual(steps([a], [], 4), [["a>12:00:00.000"], [], []]);
+  assert.deepEqual(steps([a], [b], 4), [[], [], ["13:00-15:00"]], "no room behind it: the recorded times stay");
+  assert.deepEqual(steps([a], [], 4, clock("11:00")), [[], [], ["07:00-08:00", "10:00-11:00"]], "not into the future");
+  assert.deepEqual(steps([a], [b], 0.5), [["a>08:30:00.000"], [], []]);
+  assert.deepEqual(steps([c, a], [b], 1.5), [["a>09:30:00.000"], ["c"], []], "from the end");
+  assert.deepEqual(steps([a, c], [b], 2), [[], ["c"], []]);
+  assert.deepEqual(steps([a, c], [], 0), [[], ["c", "a"], []]);
+  assert.equal(steps([], [], 1, DAY.from - HOUR), null, "future");
+  const precise = entry("08:00:00.123456", "09:00:00.123456", "p");
+  assert.deepEqual(steps([precise], [], 2), [["p>10:00:00.124"], [], []], "not a second short in reports");
+  assert.equal(total([a, entry("12:00", null)], clock("12:30")), 2.5 * HOUR);
 });
 
 test("QR code has the right size and markers", () => {

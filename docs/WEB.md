@@ -16,6 +16,7 @@ needs no third-party libraries and no build step, and is served by Seda in produ
 | Invitation `#/invite/{token}` | create a new account or join with an existing one | whoever has the link |
 | Time tracking | clock in, break, clock out; day strip; timer; time entries per week: add, change, void, continue | everyone except kiosk |
 | – other people's times | choose the person; correction with a reason | owner, admin, manager; accounting read-only |
+| Timesheet `#/timesheet` | hours of a week per project, task and day in one table; add rows; description and exact times per cell | everyone except kiosk; own times only |
 | Reports | hours by person, client, project, task, week or day, or single entries; filter by period, person, client, project; save as PDF or CSV | everyone except kiosk; other people's times only for owner, admin, manager, accounting |
 | Projects, clients, tags | create, change, archive; tasks per project | owner, admin, manager |
 | Members | role and status; create and revoke invitation links | owner, admin; manager and accounting read-only |
@@ -30,6 +31,11 @@ The interface only hides what a role may not do; the server always checks.
 - **Working time** comes from the stamps, **Tracked** from the time entries. Both are shown separately and not offset against each other.
 - **Input has minute precision.** If an entry starts in the minute in which another one ends, it follows on to the second.
 - **Continue** stops a running timer and starts a new one with the same details; archived items are left out.
+- **Timesheet:** hours as `7:30`, `7,5` or `7`; every cell is saved when it is left. Entries keep a start and an end:
+  new hours start at 08:00 or in the next gap that is long enough. If there is none, they are spread over the gaps, and only then
+  placed before 08:00. More hours extend the last entry of the cell or, if something follows it, add a new one with the same details;
+  fewer hours shorten the last entry. Entries left without time are voided, which needs a reason. Future days and cells with a
+  running timer cannot be filled in. The arithmetic is in `web/timesheet.js`.
 - **Location stamps** only if the tenant allows them **and** the person ticks "Send location" (default: off). Without permission or reception the stamp is made without a location.
 - **Texts** only through keys from `i18n/messages` ([I18N.md](I18N.md)).
 
@@ -67,5 +73,5 @@ the same security headers as production. New files belong in the `FILES` list in
 
 ## 7. Still open
 
-Weekly grid and calendar, adding times for others, switching off the second factor
+Calendar, adding times for others, switching off the second factor
 (until then `ppc-time-ctl user reset-mfa`), tenant settings.

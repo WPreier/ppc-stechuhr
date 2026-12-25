@@ -12,6 +12,12 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-25
+
+### Added
+
+- Weekly timesheet: a table of projects and days in which the hours of a week can be entered directly, on a tab next to the time tracking page. Every cell is saved at once; new hours are placed in the free time of the day from 08:00 on ([docs/WEB.md](docs/WEB.md)).
+
 ## [0.2.11] - 2026-12-25
 
 ### Added

@@ -13,6 +13,7 @@ import { membersView } from "./views/members.js";
 import { reportsView } from "./views/reports.js";
 import { settingsView } from "./views/settings.js";
 import { timeView } from "./views/time.js";
+import { timesheetView } from "./views/timesheet.js";
 
 const ORG_KEY = "ppc-time.org";
 
@@ -27,6 +28,7 @@ const CAN = {
 
 const ROUTES = [
   { hash: "#/", icon: "clock", label: "ui.nav.time", view: timeView, can: "track" },
+  { hash: "#/timesheet", parent: "#/", label: "ui.timesheet.title", view: timesheetView, can: "track" },
   { hash: "#/reports", icon: "chart", label: "ui.reports.title", view: reportsView, can: "track" },
   { hash: "#/projects", icon: "folder", label: "ui.projects.title", view: catalogView("projects"), can: "manageProjects" },
   { hash: "#/clients", parent: "#/projects", label: "ui.clients.title", view: catalogView("clients"), can: "manageProjects" },
@@ -231,7 +233,7 @@ class App {
       const family = allowed.filter((r) => (r.parent ?? r.hash) === (route.parent ?? route.hash));
       main.replaceChildren(
         ...(this.org ? [] : [h("p.note", {}, this.t("ui.org.none"))]),
-        ...(family.length > 1 ? [this.#links(family, route, "tabs", this.t("ui.projects.title"))] : []),
+        ...(family.length > 1 ? [this.#links(family, route, "tabs", this.t(family[0].label))] : []),
         content,
       );
     } catch (e) {

@@ -205,6 +205,11 @@
   "ui.timer.start": "Időmérő indítása",
   "ui.timer.stop": "Időmérő leállítása",
   "ui.timer.title": "Időmérő",
+  "ui.timesheet.add_row": "Sor hozzáadása",
+  "ui.timesheet.hint": "Az órákat 7:30 vagy 7,5 formában adja meg, a mentés azonnali. Az új idők kezdete {time} vagy a következő szabad időrés.",
+  "ui.timesheet.invalid": "Az órákat 7:30 vagy 7,5 formában adja meg, legfeljebb 24",
+  "ui.timesheet.no_room": "Ezen a napon nincs elég szabad idő",
+  "ui.timesheet.title": "Heti munkaidőlap",
   "ui.week.current": "Ez a hét",
   "ui.week.next": "Következő hét",
   "ui.week.previous": "Előző hét"

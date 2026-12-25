@@ -206,6 +206,11 @@
   "ui.timer.start": "Pornește cronometrul",
   "ui.timer.stop": "Oprește cronometrul",
   "ui.timer.title": "Cronometru",
+  "ui.timesheet.add_row": "Adaugă rând",
+  "ui.timesheet.hint": "Introduceți orele ca 7:30 sau 7,5; se salvează imediat. Timpii noi încep la {time} sau în următorul interval liber.",
+  "ui.timesheet.invalid": "Introduceți orele ca 7:30 sau 7,5, cel mult 24",
+  "ui.timesheet.no_room": "În această zi nu este suficient timp liber",
+  "ui.timesheet.title": "Fișă săptămânală",
   "ui.week.current": "Săptămâna aceasta",
   "ui.week.next": "Săptămâna următoare",
   "ui.week.previous": "Săptămâna anterioară"

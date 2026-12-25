@@ -205,6 +205,11 @@
   "ui.timer.start": "Timer starten",
   "ui.timer.stop": "Timer stoppen",
   "ui.timer.title": "Timer",
+  "ui.timesheet.add_row": "Rij toevoegen",
+  "ui.timesheet.hint": "Voer uren in als 7:30 of 7,5; ze worden meteen opgeslagen. Nieuwe tijden beginnen om {time} of in het volgende vrije gat.",
+  "ui.timesheet.invalid": "Voer uren in als 7:30 of 7,5, maximaal 24",
+  "ui.timesheet.no_room": "Op deze dag is niet genoeg tijd vrij",
+  "ui.timesheet.title": "Weekstaat",
   "ui.week.current": "Deze week",
   "ui.week.next": "Volgende week",
   "ui.week.previous": "Vorige week"

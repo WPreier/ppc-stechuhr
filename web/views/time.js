@@ -3,9 +3,10 @@
 
 /** Start page: clock, timer and the time entries of a week. */
 
-import { addDays, dayKey, dayStart, duration, fromInput, presence, snapStart, sum, toInput, weekStart } from "../time.js";
-import { busy, check, field, formDialog, h, iconButton, select, toast } from "../ui.js";
+import { addDays, dayKey, dayStart, duration, fromInput, presence, sum, weekStart } from "../time.js";
+import { busy, check, h, iconButton, select, toast } from "../ui.js";
 import { dot } from "./catalog.js";
+import { entryDialog, voidDialog } from "./entry-dialogs.js";
 import { Catalog, entryFields } from "./entry-fields.js";
 
 const LOCATION_KEY = "ppc-time.location";
@@ -402,71 +403,19 @@ export async function timeView(app, signal) {
     );
   }
 
-  /** Change an entry or, without `entry`, add the person's own time later. */
   function editEntry(entry, entries) {
-    const foreign = person !== app.me.id;
-    const fields = entryFields(app, catalog, { follow: !entry });
-    if (entry) fields.set(entry);
-    const input = (value, required) =>
-      h("input", { type: "datetime-local", required, value, max: toInput(api.now() + 60_000, zone) });
-    const now = api.now();
-    const last = entries.findLast((e) => e.end_at && !e.voided_at && dayKey(e.end_at, zone) === today());
-    const initial = entry
-      ? [toInput(entry.start_at, zone), entry.end_at ? toInput(entry.end_at, zone) : ""]
-      : [toInput(last?.end_at ?? now - 3_600_000, zone), toInput(now, zone)];
-    const start = input(initial[0], true);
-    const end = input(initial[1], !entry || Boolean(entry.end_at));
-    const reason = reasonField();
-
-    formDialog(
-      t,
-      { title: t(entry ? "ui.entries.edit" : "ui.entries.add") },
-      async () => {
-        const values = fields.read();
-        const startAt = snapStart(fromInput(start.value, zone), entries, entry?.id);
-        const endAt = end.value ? fromInput(end.value, zone) : null;
-        if (!entry) {
-          await api.post(app.path("/time-entries"), { ...values, start_at: startAt, end_at: endAt });
-        } else {
-          // Send only what changed: untouched times keep their seconds this way.
-          const patch = Object.fromEntries(
-            Object.entries(values).filter(([k, v]) => String(v ?? "") !== String(entry[k] ?? "")),
-          );
-          if (start.value !== initial[0]) patch.start_at = startAt;
-          if (end.value !== initial[1] && endAt) patch.end_at = endAt;
-          if (foreign) patch.reason = reason.input.value;
-          if (Object.keys(patch).length > (foreign ? 1 : 0)) {
-            await api.patch(app.path(`/time-entries/${entry.id}`), patch);
-          }
-        }
+    entryDialog(app, catalog, {
+      entry,
+      entries,
+      foreign: person !== app.me.id,
+      done: async () => {
         timerShown = undefined; // the running timer may be the same entry
         await Promise.all([loadToday(), loadWeek()]);
       },
-      ...fields.elements,
-      h("div.pair", {}, field(t("ui.entries.start"), start), field(t("ui.entries.end"), end)),
-      foreign && reason.el,
-    );
+    });
   }
 
-  function voidEntry(entry) {
-    const reason = reasonField();
-    formDialog(
-      t,
-      { title: t("ui.entries.void"), label: t("ui.entries.void"), danger: true },
-      async () => {
-        await api.post(app.path(`/time-entries/${entry.id}/void`), { reason: reason.input.value });
-        await Promise.all([loadToday(), loadWeek()]);
-      },
-      h("p", {}, h("strong", {}, entry.description || t("ui.entries.no_description")), " · ", app.date(entry.start_at)),
-      h("p", {}, t("ui.entries.void_hint")),
-      reason.el,
-    );
-  }
-
-  function reasonField() {
-    const input = h("input", { type: "text", required: true, minlength: "3", maxlength: "500" });
-    return { input, el: field(t("ui.entries.reason"), input) };
-  }
+  const voidEntry = (entry) => voidDialog(app, entry, () => Promise.all([loadToday(), loadWeek()]));
 
   // ---------------------------------------------------------------- Flow
 

@@ -207,6 +207,11 @@
   "ui.timer.start": "Paleisti laikmatį",
   "ui.timer.stop": "Sustabdyti laikmatį",
   "ui.timer.title": "Laikmatis",
+  "ui.timesheet.add_row": "Pridėti eilutę",
+  "ui.timesheet.hint": "Valandas įveskite kaip 7:30 arba 7,5, jos įrašomos iš karto. Nauji laikai prasideda {time} arba artimiausiame laisvame tarpe.",
+  "ui.timesheet.invalid": "Valandas įveskite kaip 7:30 arba 7,5, ne daugiau kaip 24",
+  "ui.timesheet.no_room": "Šią dieną nepakanka laisvo laiko",
+  "ui.timesheet.title": "Savaitės lapas",
   "ui.week.current": "Ši savaitė",
   "ui.week.next": "Kita savaitė",
   "ui.week.previous": "Ankstesnė savaitė"

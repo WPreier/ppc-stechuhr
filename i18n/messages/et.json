@@ -205,6 +205,11 @@
   "ui.timer.start": "Käivita taimer",
   "ui.timer.stop": "Peata taimer",
   "ui.timer.title": "Taimer",
+  "ui.timesheet.add_row": "Lisa rida",
+  "ui.timesheet.hint": "Sisesta tunnid kujul 7:30 või 7,5, need salvestatakse kohe. Uued ajad algavad kell {time} või järgmises vabas vahemikus.",
+  "ui.timesheet.invalid": "Sisesta tunnid kujul 7:30 või 7,5, kõige rohkem 24",
+  "ui.timesheet.no_room": "Sellel päeval pole piisavalt vaba aega",
+  "ui.timesheet.title": "Nädalaleht",
   "ui.week.current": "See nädal",
   "ui.week.next": "Järgmine nädal",
   "ui.week.previous": "Eelmine nädal"

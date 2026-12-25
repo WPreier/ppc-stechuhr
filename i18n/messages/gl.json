@@ -205,6 +205,11 @@
   "ui.timer.start": "Iniciar temporizador",
   "ui.timer.stop": "Deter temporizador",
   "ui.timer.title": "Temporizador",
+  "ui.timesheet.add_row": "Engadir fila",
+  "ui.timesheet.hint": "Introduce as horas como 7:30 ou 7,5; gárdanse ao momento. Os tempos novos comezan ás {time} ou no seguinte oco libre.",
+  "ui.timesheet.invalid": "Introduce as horas como 7:30 ou 7,5, máximo 24",
+  "ui.timesheet.no_room": "Ese día non hai tempo libre abondo",
+  "ui.timesheet.title": "Folla semanal",
   "ui.week.current": "Esta semana",
   "ui.week.next": "Semana seguinte",
   "ui.week.previous": "Semana anterior"

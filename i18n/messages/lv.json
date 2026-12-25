@@ -206,6 +206,11 @@
   "ui.timer.start": "Palaist taimeri",
   "ui.timer.stop": "Apturēt taimeri",
   "ui.timer.title": "Taimeris",
+  "ui.timesheet.add_row": "Pievienot rindu",
+  "ui.timesheet.hint": "Ievadiet stundas kā 7:30 vai 7,5, tās tiek saglabātas uzreiz. Jaunie laiki sākas plkst. {time} vai nākamajā brīvajā starpā.",
+  "ui.timesheet.invalid": "Ievadiet stundas kā 7:30 vai 7,5, ne vairāk kā 24",
+  "ui.timesheet.no_room": "Šajā dienā nepietiek brīva laika",
+  "ui.timesheet.title": "Nedēļas lapa",
   "ui.week.current": "Šī nedēļa",
   "ui.week.next": "Nākamā nedēļa",
   "ui.week.previous": "Iepriekšējā nedēļa"

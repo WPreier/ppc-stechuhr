@@ -206,6 +206,11 @@
   "ui.timer.start": "Pokreni mjerač",
   "ui.timer.stop": "Zaustavi mjerač",
   "ui.timer.title": "Mjerač",
+  "ui.timesheet.add_row": "Dodaj redak",
+  "ui.timesheet.hint": "Unesite sate kao 7:30 ili 7,5, spremaju se odmah. Nova vremena počinju u {time} ili u sljedećoj slobodnoj praznini.",
+  "ui.timesheet.invalid": "Unesite sate kao 7:30 ili 7,5, najviše 24",
+  "ui.timesheet.no_room": "Tog dana nema dovoljno slobodnog vremena",
+  "ui.timesheet.title": "Tjedni list",
   "ui.week.current": "Ovaj tjedan",
   "ui.week.next": "Sljedeći tjedan",
   "ui.week.previous": "Prethodni tjedan"

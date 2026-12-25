@@ -205,6 +205,11 @@
   "ui.timer.start": "Start timer",
   "ui.timer.stop": "Stop timer",
   "ui.timer.title": "Timer",
+  "ui.timesheet.add_row": "Tilføj række",
+  "ui.timesheet.hint": "Angiv timer som 7:30 eller 7,5; de gemmes med det samme. Nye tider begynder kl. {time} eller i det næste ledige hul.",
+  "ui.timesheet.invalid": "Angiv timer som 7:30 eller 7,5, højst 24",
+  "ui.timesheet.no_room": "Der er ikke nok ledig tid på denne dag",
+  "ui.timesheet.title": "Ugeseddel",
   "ui.week.current": "Denne uge",
   "ui.week.next": "Næste uge",
   "ui.week.previous": "Forrige uge"

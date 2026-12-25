@@ -205,6 +205,11 @@
   "ui.timer.start": "Starta timer",
   "ui.timer.stop": "Stoppa timer",
   "ui.timer.title": "Timer",
+  "ui.timesheet.add_row": "Lägg till rad",
+  "ui.timesheet.hint": "Ange timmar som 7:30 eller 7,5, de sparas direkt. Nya tider börjar kl. {time} eller i nästa lediga lucka.",
+  "ui.timesheet.invalid": "Ange timmar som 7:30 eller 7,5, högst 24",
+  "ui.timesheet.no_room": "Det finns inte tillräckligt med ledig tid den här dagen",
+  "ui.timesheet.title": "Veckorapport",
   "ui.week.current": "Den här veckan",
   "ui.week.next": "Nästa vecka",
   "ui.week.previous": "Föregående vecka"

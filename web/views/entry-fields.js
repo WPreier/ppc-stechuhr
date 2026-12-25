@@ -56,6 +56,7 @@ export function entryFields(app, catalog, { follow = false, changed = () => {} }
   const tagList = h("div.tag-list");
   const tagSummary = h("summary");
   const tags = h("details.tags", {}, tagSummary, tagList);
+  const projectField = field(t("ui.projects.project"), project);
   const taskField = field(t("ui.tasks.task"), task);
 
   const chosen = () => [...tagList.querySelectorAll("input:checked")].map((i) => i.value);
@@ -132,9 +133,11 @@ export function entryFields(app, catalog, { follow = false, changed = () => {} }
       billable: billable.input.checked,
       tag_ids: chosen(),
     }),
+    /** Only project and task. */
+    choice: [projectField, taskField],
     elements: [
       field(t("ui.timer.description"), description),
-      field(t("ui.projects.project"), project),
+      projectField,
       taskField,
       tags,
       billable.el,
