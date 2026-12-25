@@ -12,6 +12,12 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-25
+
+### Fixed
+
+- `ppc-time-install` and `deploy/setup-web` restart Seda instead of reloading it, and `ppc-time-install` checks that Seda serves the new files. After a reload Seda kept the old web interface without an error.
+
 ## [0.2.9] - 2026-12-25
 
 ### Added

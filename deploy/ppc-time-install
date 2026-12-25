@@ -19,9 +19,17 @@ CONFIG=$ETC/ppc-time.toml
 SECRETS=$ETC/secrets.toml
 ADMIN=http://127.0.0.1:8721
 WEB=/var/www/ppc-time   # served by Seda, created by deploy/setup-web
+WEB_URL=http://127.0.0.1:8006
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+# True if Seda serves exactly the files in $WEB.
+web_is_current() {
+  local f
+  while IFS= read -r f; do
+    curl -fsS -m 5 --noproxy '*' "$WEB_URL/$f" 2>/dev/null | cmp -s - "$WEB/$f" || return 1
+  done < <(cd "$WEB" && find . -type f -printf '%P\n')
+}
 
 [ "$(id -u)" -eq 0 ] || die "call as root (sudo) only"
 [ "$#" -le 1 ] || die "at most one argument: install, status or logs"
@@ -108,7 +116,16 @@ curl -fsS -m 5 "$ADMIN/version"
 if [ -d "$WEB" ]; then
   say "Web interface"
   rsync -rp --delete --chmod=D755,F644 --exclude='*.test.mjs' web/ "$WEB/"
-  systemctl reload seda || die "PPC-Time $VERSION is running, but Seda did not load the new web interface"
-  echo "$WEB updated"
+  if ! web_is_current; then
+    # Not a reload: after dropping its privileges Seda cannot store the active configuration in
+    # the root-owned state directory and silently keeps the old files. All its sites are away briefly.
+    systemctl restart seda || die "PPC-Time $VERSION is running, but Seda did not start"
+    for _ in 1 2 3 4 5; do
+      if web_is_current; then break; fi
+      sleep 1
+    done
+    web_is_current || die "PPC-Time $VERSION is running, but Seda does not serve the new web interface"
+  fi
+  echo "$WEB is served"
 fi
 printf '\nOK: PPC-Time %s is running\n' "$VERSION"

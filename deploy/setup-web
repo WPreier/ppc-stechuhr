@@ -121,7 +121,7 @@ def main():
     if NAME in tomllib.loads(text)["sites"]:
         if args.apply:
             copy_files(args.source, args.root)
-            run("systemctl", "reload", "seda.service")
+            run("systemctl", "restart", "seda.service")
             time.sleep(2)
             check_site(text, args.root)
         print(f"OK: site {NAME} already exists")

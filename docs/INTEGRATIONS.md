@@ -62,7 +62,7 @@ response_headers = [
 ## 2. Seda (web interface)
 
 - PWA files (HTML, CSS, JS modules, icons, `manifest.webmanifest`, service worker) are loaded into RAM as a separate `[[sites.site1.roots]]` entry on start/reload.
-- No symlinks in the root (Seda rule); deployment by an atomic directory switch + `seda reload`.
+- No symlinks in the root (Seda rule); deployment by `ppc-time-install`, which restarts Seda after changes ([DEPLOY_KMBHELP.md](DEPLOY_KMBHELP.md), part F).
 - The PPC-Time documentation is built to HTML and served at `/ppc-time-docs` (like `/sedat`, `/seda`).
 - Security headers (CSP etc.) are set by the SeDat or Seda configuration; the PWA needs no inline scripts. What to serve: [WEB.md](WEB.md#6-delivery).
 
