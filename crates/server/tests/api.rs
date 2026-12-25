@@ -593,6 +593,57 @@ async fn entries() {
     assert_eq!(e.org(&lead, "PATCH", &one, change).await.status, 200);
     assert_eq!(e.audit("time_entry.update").await["reason"], "Correction according to receipt");
 
+    // --- Adding time for other people
+    let r = e.org(&lead, "GET", "members", Value::Null).await;
+    let id_of = |name: &str| {
+        r.body["members"].as_array().unwrap().iter().find(|m| m["name"] == name).unwrap()["user_id"].clone()
+    };
+    let (anna_id, bert_id) = (id_of("anna"), id_of("bert"));
+    let for_bert = |a: &str, b: &str, reason: Value| {
+        let mut body = at(a, b);
+        body["user_id"] = bert_id.clone();
+        body["reason"] = reason;
+        body
+    };
+    let why = json!(" Forgot to stamp ");
+    for who in [&anna, &rita] {
+        check!(e.org(who, "POST", "time-entries", for_bert("16:00", "17:00", why.clone())).await, 403, "forbidden");
+    }
+    for reason in [Value::Null, json!(" x "), json!("x".repeat(501))] {
+        let b = for_bert("16:00", "17:00", reason);
+        check!(e.org(&lead, "POST", "time-entries", b).await, 422, "reason_required");
+    }
+    let r = e.org(&lead, "POST", "time-entries", for_bert("16:00", "17:00", why.clone())).await;
+    assert_eq!((r.status, &r.body["user_id"]), (201, &bert_id), "{}", r.body);
+    let a = e.audit("time_entry.create").await;
+    assert_eq!((&a["user_id"], &a["reason"]), (&bert_id, &json!("Forgot to stamp")));
+    let r = e.org(&bert, "GET", &format!("time-entries?{range}=false"), Value::Null).await;
+    assert_eq!(r.body["entries"].as_array().unwrap().len(), 2, "Bert sees it among his own times");
+    // Overlaps count for the person the time belongs to, not for the one who enters it.
+    let r = e.org(&lead, "POST", "time-entries", for_bert("16:30", "17:30", why.clone())).await;
+    check!(r, 409, "time_entry_overlap");
+    e.create(&lead, "time-entries", at("16:30", "17:30")).await;
+    // Naming oneself is the same as naming nobody.
+    let mut own = at("18:00", "19:00");
+    own["user_id"] = anna_id;
+    let gone = format!("time-entries/{}/void", e.create(&anna, "time-entries", own).await);
+    assert_eq!(e.org(&anna, "POST", &gone, json!({ "reason": "only a test" })).await.status, 200);
+    // Only members of the tenant, also if the account exists elsewhere.
+    let other_org = admin::create_org(&mut e.o, "Other", "Europe/Vienna").await.unwrap();
+    let (outsider, _) =
+        admin::add_user(&mut e.o, other_org, "other@ppc.at", "Other", Role::Member, Some(PW)).await.unwrap();
+    for user in [outsider, Uuid::now_v7()] {
+        let mut b = for_bert("20:00", "21:00", why.clone());
+        b["user_id"] = json!(user);
+        check!(e.org(&lead, "POST", "time-entries", b).await, 422, "invalid_reference");
+    }
+    // The last hours of someone who has left can still be entered.
+    e.t.psql(
+        "ppc_time",
+        &format!("UPDATE membership SET status = 'disabled' WHERE user_id = {bert_id}").replace('"', "'"),
+    );
+    assert_eq!(e.org(&lead, "POST", "time-entries", for_bert("20:00", "21:00", why)).await.status, 201);
+
     // --- Voiding
     let void = format!("{one}/void");
     check!(e.org(&anna, "POST", &void, Value::Null).await, 422, "reason_required");
@@ -605,7 +656,7 @@ async fn entries() {
         let r = e.org(&anna, "GET", &format!("time-entries?{range}={v}"), Value::Null).await;
         r.body["entries"].as_array().unwrap().len()
     };
-    assert_eq!((count("false").await, count("true").await), (2, 3));
+    assert_eq!((count("false").await, count("true").await), (2, 4));
     // The time is free again.
     e.create(&anna, "time-entries", at("08:00", "10:00")).await;
 

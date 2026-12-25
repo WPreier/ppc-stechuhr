@@ -28,7 +28,7 @@ pub enum Permission {
     TrackOwn,
     /// Read projects, clients and members of the tenant as well as other people's times.
     ViewTeam,
-    /// Change or void other people's time entries with a reason.
+    /// Add, change or void other people's time entries with a reason.
     CorrectTeam,
     /// Create and change projects, tasks and tags.
     ManageProjects,

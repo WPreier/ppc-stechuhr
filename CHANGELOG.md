@@ -12,6 +12,13 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.13] - 2026-12-25
+
+### Added
+
+- Owners, administrators and managers can add times for other people: choose the person on the time tracking page, then "Add time". A reason is mandatory and is recorded in the audit log together with who entered it ([docs/WEB.md](docs/WEB.md)).
+- `POST /orgs/{org}/time-entries` accepts `user_id` and `reason` ([docs/API.md](docs/API.md)).
+
 ## [0.2.12] - 2026-12-25
 
 ### Added

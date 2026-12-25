@@ -31,7 +31,7 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 | Administration (0.2.0) | `ppc-time-ctl org create`, `user add`, `user set-password`, `user reset-mfa` (password via stdin only) | E2E |
 | Accounts (0.2.9) | `ppc-time-ctl org list`, `user list`, `user disable`, `user enable`; schema 0004 | unit + E2E |
 | Multilingual support (0.2.1) | 22 languages: German and English complete, 20 as drafts; API errors by `Accept-Language`, `GET /languages`, `GET /i18n/{code}`, `PATCH /me`; console and log in German/English; `web/i18n.js` for the interface ([I18N.md](I18N.md)) | unit + E2E + Node |
-| Time entries (0.2.3) | add later, change, void; other people's times only with `CorrectTeam` and a reason; no overlaps (even with parallel requests); audit with old and new value | E2E |
+| Time entries (0.2.3) | add later (also for other people), change, void; other people's times only with `CorrectTeam` and a reason; no overlaps (even with parallel requests); audit with old and new value | E2E |
 | Master data (0.2.3) | clients, projects, tasks, tags: create, change, archive; tags on time entries | E2E |
 | Members (0.2.3) | change role and status, invite, revoke, accept (new or existing account); schema 0003 | unit + E2E |
 | Web interface (0.2.4) | PWA without third-party libraries: sign-in with second factor, clocking, timer, time entries, master data, members, invitations, settings; not deployed yet ([WEB.md](WEB.md)) | Node; browser flows checked with a script outside CI |
@@ -43,7 +43,7 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 - Mandatory MFA per role (owner, admin, manager, accounting), recovery codes, passkeys (WebAuthn)
 - ALTCHA (tannbru) after failed attempts, `Origin` check in addition to the CSRF token
 - Send invitations by e-mail through M-Con (phase 2); until then the inviting person passes on the token
-- `Idempotency-Key`, `ETag`/`If-Match`, pagination; add times for other people
+- `Idempotency-Key`, `ETag`/`If-Match`, pagination
 - Tenant settings through the API (e.g. switch on location stamping); until then by SQL as the owner
 - `ppc-time-ctl backup`, cleaning up expired sessions
 - OpenAPI file `api/openapi.yaml`

@@ -66,7 +66,7 @@ Implemented matrix (0.2.3, `crates/server/src/rbac.rs`, fixed by tests):
 | `ClockOwn` own stamps | ✔ | ✔ | ✔ | ✔ | ✔ | – |
 | `TrackOwn` own times, timer, read projects | ✔ | ✔ | ✔ | ✔ | ✔ | – |
 | `ViewTeam` members, other people's times | ✔ | ✔ | ✔ | – | ✔ | – |
-| `CorrectTeam` change or void other people's times with a reason | ✔ | ✔ | ✔ | – | – | – |
+| `CorrectTeam` add, change or void other people's times with a reason | ✔ | ✔ | ✔ | – | – | – |
 | `ManageProjects` clients, projects, tasks, tags | ✔ | ✔ | ✔ | – | – | – |
 | `ManageMembers` | ✔ | ✔ | – | – | – | – |
 | `ManageOrg` | ✔ | ✔ | – | – | – | – |

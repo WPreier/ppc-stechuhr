@@ -8,10 +8,10 @@ import { field, formDialog, h } from "../ui.js";
 import { entryFields } from "./entry-fields.js";
 
 /**
- * Changes an entry or, without `entry`, adds the person's own time later. `entries` are the entries
- * around it, `foreign` means another person's entry (needs a reason), `done` runs after saving.
+ * Changes an entry or, without `entry`, adds time later. `entries` are the entries around it, `done`
+ * runs after saving. `other` is `{id, name}` if the time belongs to another person (needs a reason).
  */
-export function entryDialog(app, catalog, { entry, entries, foreign = false, done }) {
+export function entryDialog(app, catalog, { entry, entries, other, done }) {
   const { t, api, zone } = app;
   const fields = entryFields(app, catalog, { follow: !entry });
   if (entry) fields.set(entry);
@@ -28,13 +28,18 @@ export function entryDialog(app, catalog, { entry, entries, foreign = false, don
 
   return formDialog(
     t,
-    { title: t(entry ? "ui.entries.edit" : "ui.entries.add") },
+    { title: [t(entry ? "ui.entries.edit" : "ui.entries.add"), other?.name].filter(Boolean).join(": ") },
     async () => {
       const values = fields.read();
       const startAt = snapStart(fromInput(start.value, zone), entries, entry?.id);
       const endAt = end.value ? fromInput(end.value, zone) : null;
       if (!entry) {
-        await api.post(app.path("/time-entries"), { ...values, start_at: startAt, end_at: endAt });
+        await api.post(app.path("/time-entries"), {
+          ...values,
+          start_at: startAt,
+          end_at: endAt,
+          ...(other && { user_id: other.id, reason: reason.input.value }),
+        });
       } else {
         // Send only what changed: untouched times keep their seconds this way.
         const patch = Object.fromEntries(
@@ -42,8 +47,8 @@ export function entryDialog(app, catalog, { entry, entries, foreign = false, don
         );
         if (start.value !== initial[0]) patch.start_at = startAt;
         if (end.value !== initial[1] && endAt) patch.end_at = endAt;
-        if (foreign) patch.reason = reason.input.value;
-        if (Object.keys(patch).length > (foreign ? 1 : 0)) {
+        if (other) patch.reason = reason.input.value;
+        if (Object.keys(patch).length > (other ? 1 : 0)) {
           await api.patch(app.path(`/time-entries/${entry.id}`), patch);
         }
       }
@@ -51,7 +56,7 @@ export function entryDialog(app, catalog, { entry, entries, foreign = false, don
     },
     ...fields.elements,
     h("div.pair", {}, field(t("ui.entries.start"), start), field(t("ui.entries.end"), end)),
-    foreign && reason.el,
+    other && reason.el,
   );
 }
 

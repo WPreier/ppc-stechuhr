@@ -378,7 +378,7 @@ export async function timeView(app, signal) {
               loadWeek().catch(fail);
             },
           }),
-        own && h("button", { type: "button", onclick: () => editEntry(null, entries) }, t("ui.entries.add")),
+        editable && h("button", { type: "button", onclick: () => editEntry(null, entries) }, t("ui.entries.add")),
       ),
       h(
         "div.week",
@@ -404,10 +404,11 @@ export async function timeView(app, signal) {
   }
 
   function editEntry(entry, entries) {
+    const owner = entry?.user_id ?? person;
     entryDialog(app, catalog, {
       entry,
       entries,
-      foreign: person !== app.me.id,
+      other: owner !== app.me.id && { id: owner, name: members.find((m) => m.user_id === owner)?.name },
       done: async () => {
         timerShown = undefined; // the running timer may be the same entry
         await Promise.all([loadToday(), loadWeek()]);
