@@ -1008,3 +1008,92 @@ async fn reports() {
         app.query_one("SELECT count(*) FROM audit_log WHERE action = 'report.export'", &[]).await.unwrap().get(0);
     assert_eq!(n, 4);
 }
+
+#[tokio::test]
+async fn settings() {
+    let people = [
+        ("boss", Role::Owner),
+        ("adam", Role::Admin),
+        ("lead", Role::Manager),
+        ("anna", Role::Member),
+        ("bert", Role::Member),
+    ];
+    let mut e = Team::start(&people).await;
+    let (boss, adam, lead, anna, bert) = (
+        e.login("boss").await,
+        e.login("adam").await,
+        e.login("lead").await,
+        e.login("anna").await,
+        e.login("bert").await,
+    );
+    let with_tasks = e.create(&lead, "projects", json!({ "name": "With tasks" })).await;
+    let without = e.create(&lead, "projects", json!({ "name": "Without" })).await;
+    let task = e.create(&lead, &format!("projects/{with_tasks}/tasks"), json!({ "name": "T" })).await;
+    let at = |day: u8, fields: Value| {
+        let mut b = json!({ "start_at": format!("2026-02-{day:02}T08:00:00Z"), "end_at": format!("2026-02-{day:02}T09:00:00Z") });
+        b.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        b
+    };
+
+    // --- Reading and changing
+    let r = e.org(&anna, "GET", "settings", Value::Null).await;
+    let off = json!({ "location_stamping": false, "require_project": false, "require_task": false, "require_description": false });
+    assert_eq!((r.status, &r.body), (200, &off));
+    for who in [&anna, &lead] {
+        check!(e.org(who, "PATCH", "settings", json!({ "require_project": true })).await, 403, "forbidden");
+    }
+    for bad in [json!({ "require_project": null }), json!({ "require_project": "yes" }), json!({ "name": "x" })] {
+        check!(e.org(&boss, "PATCH", "settings", bad).await, 400, "invalid_json");
+    }
+    let old = e.create(&anna, "time-entries", at(1, json!({}))).await;
+    let here = json!({ "kind": "in", "location": { "lat": 48.2, "lon": 16.4 } });
+    check!(e.org(&anna, "POST", "clock", here.clone()).await, 422, "location_disabled");
+    assert_eq!(e.org(&adam, "PATCH", "settings", json!({ "location_stamping": true })).await.status, 200);
+    let a = e.audit("organization.update").await;
+    assert_eq!(a["changes"], json!({ "location_stamping": { "from": false, "to": true } }));
+    assert_eq!(e.org(&anna, "GET", "clock", Value::Null).await.body["location_stamping"], true);
+    assert_eq!(e.org(&anna, "POST", "clock", here).await.status, 201);
+
+    // --- A timer that runs while the fields become mandatory
+    assert_eq!(e.org(&anna, "POST", "timer/start", json!({})).await.status, 201);
+    let all = json!({ "require_project": true, "require_task": true, "require_description": true });
+    let r = e.org(&boss, "PATCH", "settings", all).await;
+    assert_eq!((r.status, &r.body["location_stamping"], &r.body["require_task"]), (200, &json!(true), &json!(true)));
+    check!(e.org(&anna, "POST", "timer/stop", Value::Null).await, 422, "missing_field");
+    let running = e.org(&anna, "GET", "timer", Value::Null).await.body["running"].clone();
+    assert_eq!(running["end_at"], Value::Null, "a refused stop leaves the timer running");
+    let run = format!("time-entries/{}", running["id"].as_str().unwrap());
+    for step in [json!({ "project_id": with_tasks }), json!({ "description": "Work" })] {
+        assert_eq!(e.org(&anna, "PATCH", &run, step).await.status, 200, "fields can be filled in one by one");
+        check!(e.org(&anna, "POST", "timer/stop", Value::Null).await, 422, "missing_field");
+    }
+    assert_eq!(e.org(&anna, "PATCH", &run, json!({ "task_id": task })).await.status, 200);
+    assert_eq!(e.org(&anna, "POST", "timer/stop", Value::Null).await.status, 200);
+
+    // --- Adding later
+    for fields in [
+        json!({ "description": "x" }),
+        json!({ "project_id": with_tasks, "description": "x" }),
+        json!({ "project_id": without }),
+        json!({ "project_id": without, "description": "  " }),
+    ] {
+        check!(e.org(&bert, "POST", "time-entries", at(2, fields)).await, 422, "missing_field");
+    }
+    e.create(&bert, "time-entries", at(2, json!({ "project_id": without, "description": "x" }))).await;
+    e.org(&lead, "PATCH", &format!("tasks/{task}"), json!({ "archived": true })).await;
+    e.create(&bert, "time-entries", at(3, json!({ "project_id": with_tasks, "description": "x" }))).await;
+
+    // --- Existing entries stay valid, but a change has to complete them; voiding always works
+    let old = format!("time-entries/{old}");
+    check!(e.org(&anna, "PATCH", &old, json!({ "billable": true })).await, 422, "missing_field");
+    let r = e.org(&anna, "PATCH", &old, json!({ "project_id": without, "description": "y" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    check!(e.org(&anna, "PATCH", &old, json!({ "project_id": null })).await, 422, "missing_field");
+    let off = json!({ "require_project": false, "require_description": false });
+    assert_eq!(e.org(&boss, "PATCH", "settings", off).await.status, 200);
+    let bare = e.create(&anna, "time-entries", at(4, json!({}))).await;
+    assert_eq!(e.org(&boss, "PATCH", "settings", json!({ "require_project": true })).await.status, 200);
+    let r = e.org(&anna, "POST", &format!("time-entries/{bare}/void"), json!({ "reason": "only a test" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    e.audit_ok().await;
+}

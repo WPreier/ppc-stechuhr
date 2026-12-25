@@ -3,6 +3,7 @@
 
 //! Timer and time entries: add later, change, void (ADR-0005).
 
+use super::settings::Settings;
 use super::*;
 
 /// Maximum number of tags per time entry.
@@ -33,14 +34,17 @@ fn entry_json(r: &tokio_postgres::Row) -> Value {
     })
 }
 
-async fn load(tx: &Transaction<'_>, org: Uuid, id: Uuid) -> Result<Value, ApiError> {
-    let row = tx
+async fn load_row(tx: &Transaction<'_>, org: Uuid, id: Uuid) -> Result<tokio_postgres::Row, ApiError> {
+    Ok(tx
         .query_one(
             &format!("SELECT {ENTRY_COLUMNS} FROM time_entry WHERE organization_id = $1 AND id = $2"),
             &[&org, &id],
         )
-        .await?;
-    Ok(entry_json(&row))
+        .await?)
+}
+
+async fn load(tx: &Transaction<'_>, org: Uuid, id: Uuid) -> Result<Value, ApiError> {
+    Ok(entry_json(&load_row(tx, org, id).await?))
 }
 
 /// Serialises all changes to a person's entries so that parallel requests
@@ -172,6 +176,35 @@ async fn set_tags(
     Ok(())
 }
 
+/// Checks the mandatory fields of the tenant. They only apply once an entry has an end, so that a
+/// timer can be started at once and completed later. A failure rolls the whole request back.
+async fn check_required(tx: &Transaction<'_>, org: Uuid, entry: &tokio_postgres::Row) -> Result<(), ApiError> {
+    if entry.get::<_, Option<String>>(6).is_none() {
+        return Ok(());
+    }
+    let missing = |key| Err(ApiError::unprocessable("missing_field", key));
+    let settings = Settings::load(tx, org).await?;
+    let project: Option<Uuid> = entry.get(2);
+    if settings.require_project && project.is_none() {
+        return missing("error.project_required");
+    }
+    if settings.require_task && entry.get::<_, Option<Uuid>>(3).is_none() {
+        let selectable = tx
+            .query_opt(
+                "SELECT 1 FROM task WHERE organization_id = $1 AND project_id = $2 AND archived_at IS NULL LIMIT 1",
+                &[&org, &project],
+            )
+            .await?;
+        if selectable.is_some() {
+            return missing("error.task_required");
+        }
+    }
+    if settings.require_description && entry.get::<_, String>(4).trim().is_empty() {
+        return missing("error.description_required");
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- Timer
 
 pub(super) async fn timer_current(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
@@ -271,6 +304,7 @@ pub(super) async fn timer_stop(tx: &Transaction<'_>, s: &Session, org: Uuid) -> 
         )
         .await?
         .ok_or_else(|| ApiError::conflict("no_timer", "error.no_timer"))?;
+    check_required(tx, m.org, &row).await?;
     let id: Uuid = row.get(0);
     org_audit(tx, &m, s, "time_entry.stop", "time_entry", id, json!({})).await?;
     Ok(json_resp(StatusCode::OK, &entry_json(&row)))
@@ -363,7 +397,9 @@ pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
     )
     .await?;
     set_tags(tx, m.org, id, req.tag_ids, &[]).await?;
-    let entry = load(tx, m.org, id).await?;
+    let row = load_row(tx, m.org, id).await?;
+    check_required(tx, m.org, &row).await?;
+    let entry = entry_json(&row);
     org_audit(
         tx,
         &m,
@@ -486,7 +522,9 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
     if let Some(tags) = req.tag_ids {
         set_tags(tx, org, id, tags, &e.row.get::<_, Vec<Uuid>>(11)).await?;
     }
-    let after = load(tx, org, id).await?;
+    let row = load_row(tx, org, id).await?;
+    check_required(tx, org, &row).await?;
+    let after = entry_json(&row);
     let extra = json!({ "user_id": e.owner, "reason": e.reason });
     audit_changes(tx, &e.member, s, "time_entry", id, &before, &after, extra).await?;
     Ok(json_resp(StatusCode::OK, &after))

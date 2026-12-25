@@ -13,8 +13,8 @@ use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 use tokio_postgres::error::SqlState;
@@ -35,6 +35,7 @@ mod catalog;
 mod entries;
 mod members;
 mod reports;
+mod settings;
 
 use catalog::Kind as Catalog;
 
@@ -183,6 +184,7 @@ enum Route {
     Invitations(Uuid),
     InvitationRevoke(Uuid, Uuid),
     Report(Uuid, reports::View),
+    Settings(Uuid),
 }
 
 impl Route {
@@ -223,6 +225,7 @@ impl Route {
                     ["invitations"] => Self::Invitations(org),
                     ["invitations", i, "revoke"] => Self::InvitationRevoke(org, id(i)?),
                     ["reports", v] => Self::Report(org, reports::View::parse(v)?),
+                    ["settings"] => Self::Settings(org),
                     _ => return None,
                 }
             }
@@ -234,10 +237,10 @@ impl Route {
         const GET: &[Method] = &[Method::GET];
         const POST: &[Method] = &[Method::POST];
         const PATCH: &[Method] = &[Method::PATCH];
-        const ME: &[Method] = &[Method::GET, Method::PATCH];
+        const GET_PATCH: &[Method] = &[Method::GET, Method::PATCH];
         const BOTH: &[Method] = &[Method::GET, Method::POST];
         match self {
-            Self::Me => ME,
+            Self::Me | Self::Settings(_) => GET_PATCH,
             Self::ClockEvents(_) | Self::Timer(_) | Self::Members(_) | Self::Report(..) => GET,
             Self::Clock(_)
             | Self::TimeEntries(_)
@@ -467,6 +470,8 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::Invitations(org) => members::invite(ctx, &tx, &session, org).await,
         Route::InvitationRevoke(org, id) => members::invitation_revoke(&tx, &session, org, id).await,
         Route::Report(org, view) => reports::get(ctx, &tx, &session, org, view).await,
+        Route::Settings(org) if get => settings::get(&tx, &session, org).await,
+        Route::Settings(org) => settings::update(ctx, &tx, &session, org).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;

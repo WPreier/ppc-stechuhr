@@ -3,12 +3,13 @@
 
 import { check, field, h, select } from "../ui.js";
 
-/** Projects, clients, tags and tasks of an organisation, including archived ones (for old entries). */
+/** Projects, clients, tags and tasks of an organisation, including archived ones (for old entries), and its settings. */
 export class Catalog {
   #tasks = new Map();
 
-  constructor(app, projects, clients, tags) {
+  constructor(app, projects, clients, tags, settings) {
     this.app = app;
+    this.settings = settings;
     this.projects = new Map(projects.map((p) => [p.id, p]));
     this.clients = new Map(clients.map((c) => [c.id, c]));
     this.tags = new Map(tags.map((x) => [x.id, x]));
@@ -16,12 +17,13 @@ export class Catalog {
 
   static async load(app) {
     const all = { include_archived: true };
-    const [{ projects }, { clients }, { tags }] = await Promise.all([
+    const [{ projects }, { clients }, { tags }, settings] = await Promise.all([
       app.api.get(app.path("/projects"), all),
       app.api.get(app.path("/clients"), all),
       app.api.get(app.path("/tags"), all),
+      app.api.get(app.path("/settings")),
     ]);
-    return new Catalog(app, projects, clients, tags);
+    return new Catalog(app, projects, clients, tags, settings);
   }
 
   /** Tasks of a project; simultaneous calls share the request. */
@@ -40,17 +42,20 @@ export class Catalog {
 
 /**
  * Input fields of a time entry. `changed(name)` reports every change with the name of the
- * field in the API. `follow`: billable follows the default of the chosen project.
+ * field in the API. `follow`: billable follows the default of the chosen project. `running`: the
+ * entry has no end yet, so the mandatory fields of the organisation may stay empty for now.
  */
-export function entryFields(app, catalog, { follow = false, changed = () => {} } = {}) {
+export function entryFields(app, catalog, { follow = false, running = false, changed = () => {} } = {}) {
   const { t } = app;
+  const required = running ? {} : catalog.settings;
   const description = h("input", {
     type: "text",
     maxlength: "2000",
     autocomplete: "off",
+    required: required.require_description,
     onchange: () => changed("description"),
   });
-  const project = h("select", { onchange: () => projectChanged() });
+  const project = h("select", { required: required.require_project, onchange: () => projectChanged() });
   const task = h("select", { onchange: () => changed("task_id") });
   const billable = check(t("ui.entries.billable"), false, () => changed("billable"));
   const tagList = h("div.tag-list");
@@ -89,12 +94,14 @@ export function entryFields(app, catalog, { follow = false, changed = () => {} }
     task.replaceChildren(new Option(t("ui.tasks.none"), ""), ...open.map((x) => new Option(x.name, x.id)));
     task.value = current ?? "";
     taskField.hidden = open.length === 0;
+    task.required = Boolean(required.require_task) && items.some((x) => !x.archived);
   }
 
   async function projectChanged() {
     const followed = follow && catalog.projects.get(project.value);
     if (followed) billable.input.checked = followed.billable;
     task.value = ""; // the task belongs to the old project
+    task.required = false; // until the tasks of the new one are loaded
     changed("project_id");
     await fillTasks(null);
   }
@@ -105,6 +112,7 @@ export function entryFields(app, catalog, { follow = false, changed = () => {} }
     fillProjects(entry.project_id);
     task.replaceChildren(...(entry.task_id ? [new Option("…", entry.task_id)] : []));
     taskField.hidden = !entry.task_id;
+    task.required = false; // until the tasks are loaded
     fillTasks(entry.task_id);
     const current = entry.tag_ids ?? [];
     const offered = [...catalog.tags.values()].filter((x) => !x.archived || current.includes(x.id));

@@ -27,6 +27,7 @@ global: session, webauthn_credential, totp_secret, audit_log, outbox, schema_mig
 
 | Table | Important fields | Notes |
 |-------|------------------|-------|
+| `organization` | name, status, time_zone, location_stamping, require_project, require_task, require_description | mandatory fields since schema 0005 |
 | `user` (`app_user`) | email (unique, case-insensitive), name, locale, tz, status | credentials separate in `user_credential` |
 | `user_credential` | password_hash (Argon2id PHC), failed_logins, locked_until, totp_secret_enc, totp_enabled_at, totp_last_step | RLS: visible only with the person's `ppc_time.user_id` (since 0.2.0) |
 | `user_session` | token_sha256, csrf_sha256 (browser only), kind (`web`/`app`), expires_at, idle_secs, last_seen_at, client_ip, user_agent, revoked_at | only hashes of the tokens; RLS by token hash or own person (since 0.2.0) |
