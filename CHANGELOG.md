@@ -12,6 +12,20 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-25
+
+### Added
+
+- `ppc-time-ctl org list` and `ppc-time-ctl user list [--org]` show organisations with their IDs and accounts with role and state.
+- `ppc-time-ctl user disable` ends all sessions and blocks the sign-in; `user enable` reverses it. Recorded times are kept. A warning appears if an organisation has no active owner any more.
+- The language can be switched in the header of every page, also before signing in and on invitations; until now the list was only below the sign-in form and in the settings.
+- The member list of the API and the web interface shows accounts disabled by operations (`account_disabled`).
+
+### Changed
+
+- `ppc-time-ctl user add` needs no `--org` if there is only one organisation.
+- Schema 0004: read-only overview across tenants, only for the owner role; the service role gains nothing.
+
 ## [0.2.8] - 2026-12-25
 
 ### Fixed

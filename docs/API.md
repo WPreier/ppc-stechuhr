@@ -58,7 +58,7 @@ Base `/api/v1`, reachable only through SeDat. Errors as RFC 9457 with a stable `
 | `GET` | `/orgs/{org}/clients?include_archived=`, `/tags?include_archived=` | `TrackOwn` | clients, tags |
 | `POST` | `/orgs/{org}/clients`, `/tags` | `ManageProjects` | `{name}`; tag names are unique per tenant (409 `conflict`) |
 | `PATCH` | `/orgs/{org}/clients/{id}`, `/tags/{id}` | `ManageProjects` | `{name?, archived?}` |
-| `GET` | `/orgs/{org}/members` | `ViewTeam` | members with role and status |
+| `GET` | `/orgs/{org}/members` | `ViewTeam` | members with role, status and `account_disabled` (disabled by operations for all tenants) |
 | `PATCH` | `/orgs/{org}/members/{user_id}` | `ManageMembers` | `{role?, status?: "active"\|"disabled"}` |
 | `GET` | `/orgs/{org}/invitations` | `ManageMembers` | open invitations |
 | `POST` | `/orgs/{org}/invitations` | `ManageMembers` | `{email, role}`; the response contains `token` once |

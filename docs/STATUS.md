@@ -29,6 +29,7 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 | API (0.2.0) | `/auth/login`, `/auth/logout`, `/me`, `/me/password`, `/me/totp/*`, `/orgs/{org}/clock`, `/clock/events`, `/timer`, `/timer/start`, `/timer/stop`, `/time-entries`, `/projects`, `/members` | E2E |
 | Audit chain (0.2.0) | SHA-256 chain per tenant and for sign-ins, advisory lock against forks, `ppc-time-ctl audit verify` detects manipulation | unit + E2E |
 | Administration (0.2.0) | `ppc-time-ctl org create`, `user add`, `user set-password`, `user reset-mfa` (password via stdin only) | E2E |
+| Accounts (0.2.9) | `ppc-time-ctl org list`, `user list`, `user disable`, `user enable`; schema 0004 | unit + E2E |
 | Multilingual support (0.2.1) | 22 languages: German and English complete, 20 as drafts; API errors by `Accept-Language`, `GET /languages`, `GET /i18n/{code}`, `PATCH /me`; console and log in German/English; `web/i18n.js` for the interface ([I18N.md](I18N.md)) | unit + E2E + Node |
 | Time entries (0.2.3) | add later, change, void; other people's times only with `CorrectTeam` and a reason; no overlaps (even with parallel requests); audit with old and new value | E2E |
 | Master data (0.2.3) | clients, projects, tasks, tags: create, change, archive; tags on time entries | E2E |

@@ -273,12 +273,25 @@ Create the first tenant and the first person (as root, the password prompt is hi
 
 ```bash
 ORG=$(ppc-time-ctl org create --name "My organisation")
-ppc-time-ctl user add --org "$ORG" --email wolfgang@example.at --name "Wolfgang Preier" --role owner
+ppc-time-ctl user add --email wolfgang@example.at --name "Wolfgang Preier" --role owner
 ppc-time-ctl audit verify --org "$ORG"
 ```
 
 Help with locked accounts or a lost phone: `ppc-time-ctl user set-password --email …`
 (removes the lock) and `ppc-time-ctl user reset-mfa --email …`. Both end all sessions of the person.
+
+Manage accounts (as root; `--org` is only needed if there are several organisations):
+
+```bash
+ppc-time-ctl org list                                   # organisations with their IDs
+ppc-time-ctl user list                                  # accounts with role and state
+ppc-time-ctl user add --email … --name "…" --role admin
+ppc-time-ctl user disable --email …                     # no sign-in, sessions end, times are kept
+ppc-time-ctl user enable --email …
+```
+
+Accounts are deliberately not deleted, so that the time records stay traceable. `user disable` applies to
+all organisations; the status under "Members" in the web interface only to that organisation.
 
 SeDat routes (add to `/etc/sedat/sedat.toml`, then `sedat --validate`
 and reload): see [INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge).

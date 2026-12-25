@@ -12,7 +12,7 @@ use super::*;
 /// Validity of an invitation in days.
 const INVITE_DAYS: i32 = 7;
 
-const MEMBER_SQL: &str = "SELECT u.id, u.name, u.email, m.role, m.status FROM membership m
+const MEMBER_SQL: &str = "SELECT u.id, u.name, u.email, m.role, m.status, u.status = 'disabled' FROM membership m
      JOIN app_user u ON u.id = m.user_id WHERE m.organization_id = $1";
 
 fn member_json(r: &tokio_postgres::Row) -> Value {
@@ -22,6 +22,7 @@ fn member_json(r: &tokio_postgres::Row) -> Value {
         "email": r.get::<_, String>(2),
         "role": r.get::<_, String>(3),
         "status": r.get::<_, String>(4),
+        "account_disabled": r.get::<_, bool>(5),
     })
 }
 

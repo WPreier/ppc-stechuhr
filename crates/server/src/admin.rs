@@ -172,6 +172,148 @@ pub async fn reset_mfa(c: &mut Client, email: &str) -> Result<Uuid, AdminError> 
     Ok(user)
 }
 
+/// Tenant in the overview.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgInfo {
+    pub id: Uuid,
+    pub name: String,
+    pub status: String,
+    /// Active memberships of accounts that are not disabled.
+    pub members: i64,
+}
+
+/// All tenants, by name.
+pub async fn list_orgs(c: &mut Client) -> Result<Vec<OrgInfo>, AdminError> {
+    let tx = c.transaction().await?;
+    set(&tx, "ppc_time.operations", "on").await?;
+    let rows = tx
+        .query(
+            "SELECT o.id, o.name, o.status,
+                    (SELECT count(*) FROM membership m JOIN app_user u ON u.id = m.user_id
+                     WHERE m.organization_id = o.id AND m.status = 'active' AND u.status = 'active')
+             FROM organization o ORDER BY lower(o.name), o.id",
+            &[],
+        )
+        .await?;
+    tx.commit().await?;
+    Ok(rows.iter().map(|r| OrgInfo { id: r.get(0), name: r.get(1), status: r.get(2), members: r.get(3) }).collect())
+}
+
+/// The only tenant, so that nobody has to look up its ID. An error if there is none or a choice.
+pub async fn only_org(c: &mut Client) -> Result<Uuid, AdminError> {
+    match list_orgs(c).await?.as_slice() {
+        [one] => Ok(one.id),
+        [] => Err(AdminError::Invalid(op("err.org_none", &[]))),
+        _ => Err(AdminError::Invalid(op("err.org_choice", &[]))),
+    }
+}
+
+/// Account in the overview: one entry per membership, or one without a membership.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountInfo {
+    pub email: String,
+    pub name: String,
+    /// Account disabled (`user disable`): no sign-in at all.
+    pub disabled: bool,
+    pub membership: Option<MembershipInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MembershipInfo {
+    pub org: String,
+    pub role: String,
+    /// `active`, `invited` or `disabled` (only in this tenant).
+    pub status: String,
+}
+
+/// Accounts of one tenant or of all, by email.
+pub async fn list_users(c: &mut Client, org: Option<Uuid>) -> Result<Vec<AccountInfo>, AdminError> {
+    let tx = c.transaction().await?;
+    set(&tx, "ppc_time.operations", "on").await?;
+    if let Some(org) = org
+        && tx.query_opt("SELECT 1 FROM organization WHERE id = $1", &[&org]).await?.is_none()
+    {
+        return Err(AdminError::Invalid(op("err.no_org", &[("org", &org)])));
+    }
+    let rows = tx
+        .query(
+            "SELECT u.email, u.name, u.status = 'disabled', o.name, m.role, m.status
+             FROM app_user u
+             LEFT JOIN membership m ON m.user_id = u.id
+             LEFT JOIN organization o ON o.id = m.organization_id
+             WHERE $1::uuid IS NULL OR m.organization_id = $1
+             ORDER BY lower(u.email), lower(o.name), o.id",
+            &[&org],
+        )
+        .await?;
+    tx.commit().await?;
+    Ok(rows
+        .iter()
+        .map(|r| AccountInfo {
+            email: r.get(0),
+            name: r.get(1),
+            disabled: r.get(2),
+            membership: r.get::<_, Option<String>>(3).map(|org| MembershipInfo {
+                org,
+                role: r.get(4),
+                status: r.get(5),
+            }),
+        })
+        .collect())
+}
+
+/// Result of `set_disabled`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisableOutcome {
+    pub user: Uuid,
+    /// `false` if the account already was in the wanted state.
+    pub changed: bool,
+    /// Names of the person's tenants in which no owner can sign in any more.
+    pub ownerless: Vec<String>,
+}
+
+/// Disables an account (no sign-in, all sessions end) or enables it again. Memberships,
+/// time data and password stay as they are.
+pub async fn set_disabled(c: &mut Client, email: &str, disabled: bool) -> Result<DisableOutcome, AdminError> {
+    let tx = c.transaction().await?;
+    let user = find_user(&tx, email).await?.ok_or_else(|| AdminError::Invalid(op("err.no_person", &[])))?;
+    set(&tx, "ppc_time.user_id", &user.to_string()).await?;
+    let status = if disabled { "disabled" } else { "active" };
+    let changed = tx
+        .execute(
+            "UPDATE app_user SET status = $2, updated_at = now() WHERE id = $1 AND status <> $2",
+            &[&user, &status],
+        )
+        .await?
+        > 0;
+    if changed {
+        if disabled {
+            revoke_sessions(&tx, user).await?;
+        }
+        system_audit(&tx, user, if disabled { "user.disable" } else { "user.enable" }).await?;
+    }
+    let ownerless = if disabled {
+        set(&tx, "ppc_time.operations", "on").await?;
+        tx.query(
+            "SELECT o.name FROM organization o
+             JOIN membership mine ON mine.organization_id = o.id AND mine.user_id = $1
+             WHERE mine.role = 'owner' AND NOT EXISTS (
+                 SELECT 1 FROM membership m JOIN app_user u ON u.id = m.user_id
+                 WHERE m.organization_id = o.id AND m.role = 'owner' AND m.status = 'active' AND u.status = 'active')
+             ORDER BY lower(o.name), o.id",
+            &[&user],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect()
+    } else {
+        Vec::new()
+    };
+    tx.commit().await?;
+    Ok(DisableOutcome { user, changed, ownerless })
+}
+
 async fn revoke_sessions(tx: &Transaction<'_>, user: Uuid) -> Result<u64, AdminError> {
     Ok(tx
         .execute("UPDATE user_session SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", &[&user])

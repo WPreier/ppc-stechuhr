@@ -18,6 +18,7 @@ needs no third-party libraries and no build step, and is served by Seda in produ
 | – other people's times | choose the person; correction with a reason | owner, admin, manager; accounting read-only |
 | Projects, clients, tags | create, change, archive; tasks per project | owner, admin, manager |
 | Members | role and status; create and revoke invitation links | owner, admin; manager and accounting read-only |
+| Header of every page | switch the language (globe); when signed in, the choice is stored in the account | everyone |
 | Settings | language, password, second factor with QR code | everyone |
 
 The interface only hides what a role may not do; the server always checks.

@@ -87,7 +87,7 @@ token goes only to the invited address.
 
 - Every query is bound to `organization_id` (tenant separation in the store, not only in the handler) and additionally enforced by PostgreSQL row-level security; tests check every endpoint for foreign access (IDOR).
 - Database access only through the Unix socket with peer auth; the operating role `ppc_time_app` may not use DDL, `TRUNCATE`, or `DELETE` on `audit_log`, and does not bypass RLS.
-- Platform admin (across all tenants) only through `ppc-time-ctl` on the host, not through the web API.
+- Platform admin (across all tenants) only through `ppc-time-ctl` on the host, not through the web API. Its overview uses read-only policies bound to the owner role (schema 0004).
 - External IDs are UUIDv7 (random part 74 bits), no consecutive numbers.
 - Changes of rights take effect immediately (session rotation).
 

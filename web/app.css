@@ -348,12 +348,17 @@ main > section {
 
 .center,
 .gate {
+  position: relative;
   display: grid;
   gap: 1rem;
   align-content: center;
   justify-items: center;
   min-block-size: 100dvh;
   padding: 1rem;
+}
+
+.gate {
+  padding-block: 4.75rem;
 }
 
 .gate .card {
@@ -400,6 +405,56 @@ ppc-time-language label {
 ppc-time-language select {
   inline-size: auto;
 }
+
+ppc-time-language[compact] {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 2.75rem;
+  padding-inline: 0.6rem;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+ppc-time-language[compact]:hover {
+  border-color: currentColor;
+}
+
+ppc-time-language[compact]:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.bar ppc-time-language[compact]:has(:focus-visible) {
+  outline-color: var(--beak);
+}
+
+ppc-time-language[compact] select {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: 100%;
+  background: var(--card);
+  color: var(--ink);
+  opacity: 0;
+  cursor: pointer;
+}
+
+ppc-time-language .code {
+  display: none;
+  letter-spacing: normal;
+}
+
+.gate-language {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+}
+
 
 .skip {
   position: absolute;
@@ -868,8 +923,19 @@ dialog .tag-list {
     display: none;
   }
 
-  .bar button {
+  .bar ppc-time-language {
     margin-inline-start: auto;
+  }
+
+  .bar ppc-time-language .name {
+    display: none;
+  }
+
+  .bar ppc-time-language .code {
+    display: inline;
+  }
+
+  .bar button {
     padding-inline: 0;
   }
 
