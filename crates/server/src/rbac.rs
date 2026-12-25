@@ -44,6 +44,8 @@ pub enum Permission {
     ManageOrg,
     /// See hourly rates and the amounts that follow from them. Not for managers and members.
     ViewAmounts,
+    /// See the budgets of projects in hours and what is used of them; amounts also need `ViewAmounts`.
+    ViewBudgets,
     /// Set hourly rates; see and set cost rates, which come close to wages.
     ManageRates,
     /// Stamp for other people at a shared terminal (kiosk mode, later).
@@ -65,9 +67,10 @@ impl Permission {
     ];
 
     /// All rights that clients have to know, with their names.
-    pub const NAMED: [(&'static str, Self); 4] = [
+    pub const NAMED: [(&'static str, Self); 5] = [
         ("track_own", Self::TrackOwn),
         ("view_team", Self::ViewTeam),
+        ("view_budgets", Self::ViewBudgets),
         ("manage_members", Self::ManageMembers),
         ("manage_org", Self::ManageOrg),
     ];
@@ -82,9 +85,13 @@ pub struct Rights {
 
 impl Rights {
     /// `granted` are names as in `Permission::GRANTABLE`; they only matter for managers and accounting.
+    /// The only thing a tenant can grant to members is `view_budgets`.
     #[must_use]
     pub fn new(role: Role, granted: &[String]) -> Self {
-        let known = Permission::GRANTABLE.iter().filter(|(name, _)| granted.iter().any(|g| g == name));
+        let known = Permission::GRANTABLE
+            .iter()
+            .chain(&[("view_budgets", Permission::ViewBudgets)])
+            .filter(|(name, _)| granted.iter().any(|g| g == name));
         Self { role, granted: known.map(|(_, p)| *p).collect() }
     }
 
@@ -96,7 +103,8 @@ impl Rights {
             let implied = p == Permission::ViewAmounts && self.granted.contains(&Permission::ManageRates);
             return implied || self.granted.contains(&p);
         }
-        self.role.allows(p)
+        let public = self.role == Role::Member && p == Permission::ViewBudgets && self.granted.contains(&p);
+        public || self.role.allows(p)
     }
 
     /// Names of everything this member may do.
@@ -130,11 +138,17 @@ impl Role {
             Self::Manager => {
                 matches!(
                     p,
-                    P::ClockOwn | P::TrackOwn | P::ViewTeam | P::CorrectTeam | P::DecideTeam | P::ManageProjects
+                    P::ClockOwn
+                        | P::TrackOwn
+                        | P::ViewTeam
+                        | P::ViewBudgets
+                        | P::CorrectTeam
+                        | P::DecideTeam
+                        | P::ManageProjects
                 )
             }
             Self::Member => matches!(p, P::ClockOwn | P::TrackOwn),
-            Self::Accountant => matches!(p, P::ClockOwn | P::TrackOwn | P::ViewTeam | P::ViewAmounts),
+            Self::Accountant => matches!(p, P::ClockOwn | P::TrackOwn | P::ViewTeam | P::ViewBudgets | P::ViewAmounts),
             Self::Kiosk => matches!(p, P::KioskClock),
         }
     }
@@ -172,7 +186,7 @@ mod tests {
     use Permission as P;
 
     const ALL_ROLES: [Role; 6] = [Role::Owner, Role::Admin, Role::Manager, Role::Member, Role::Accountant, Role::Kiosk];
-    const ALL_PERMS: [Permission; 13] = [
+    const ALL_PERMS: [Permission; 14] = [
         P::ClockOwn,
         P::TrackOwn,
         P::ViewTeam,
@@ -186,18 +200,19 @@ mod tests {
         P::ViewAmounts,
         P::ManageRates,
         P::KioskClock,
+        P::ViewBudgets,
     ];
 
     #[test]
     fn matrix_is_fixed() {
         // Rows: roles as in ALL_ROLES, columns: permissions as in ALL_PERMS.
         let expected = [
-            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], // owner
-            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0], // admin
-            [1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0], // manager
-            [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // member
-            [1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], // accountant
-            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], // kiosk
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], // owner
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1], // admin
+            [1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1], // manager
+            [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // member
+            [1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1], // accountant
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0], // kiosk
         ];
         for (r, row) in ALL_ROLES.iter().zip(expected) {
             for (p, want) in ALL_PERMS.iter().zip(row) {
@@ -219,7 +234,9 @@ mod tests {
             }
         }
         let unknown = Rights::new(Role::Manager, &["manage_org".into(), "manage_rates".into()]);
-        assert_eq!(unknown.names(), ["track_own", "view_team", "view_amounts", "manage_rates"]);
+        assert_eq!(unknown.names(), ["track_own", "view_team", "view_budgets", "view_amounts", "manage_rates"]);
+        let public = |role| Rights::new(role, &["view_budgets".into()]).allows(P::ViewBudgets);
+        assert_eq!(ALL_ROLES.map(public), [true, true, true, true, true, false]);
     }
 
     #[test]

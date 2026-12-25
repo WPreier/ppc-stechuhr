@@ -56,13 +56,14 @@ macro_rules! clock_spans {
 /// What the tenant `o` granted to the role of the membership `m`, see `Rights`.
 macro_rules! granted {
     () => {
-        "CASE m.role WHEN 'manager' THEN o.manager_rights WHEN 'accountant' THEN o.accountant_rights
-                     ELSE '{}'::text[] END"
+        "CASE WHEN m.role = 'manager' THEN o.manager_rights WHEN m.role = 'accountant' THEN o.accountant_rights
+              WHEN m.role = 'member' AND o.budgets_public THEN '{view_budgets}'::text[] ELSE '{}'::text[] END"
     };
 }
 
 mod absences;
 mod accounts;
+pub(crate) mod budgets;
 mod catalog;
 mod entries;
 mod holidays;
@@ -258,6 +259,8 @@ enum Route {
     TimesheetDecide(Uuid, Uuid, timesheets::Decision),
     Rates(Uuid),
     RateRemove(Uuid, Uuid),
+    Budgets(Uuid),
+    Budget(Uuid, Uuid),
 }
 
 impl Route {
@@ -328,6 +331,8 @@ impl Route {
                     ["timesheets", i, "reopen"] => Self::TimesheetDecide(org, id(i)?, timesheets::Decision::Reopen),
                     ["rates"] => Self::Rates(org),
                     ["rates", r, "remove"] => Self::RateRemove(org, id(r)?),
+                    ["budgets"] => Self::Budgets(org),
+                    ["budgets", p] => Self::Budget(org, id(p)?),
                     _ => return None,
                 }
             }
@@ -352,7 +357,8 @@ impl Route {
             | Self::LeaveAccounts(_)
             | Self::LeaveAccount(..)
             | Self::Warnings(_)
-            | Self::Record(..) => GET,
+            | Self::Record(..)
+            | Self::Budgets(_) => GET,
             Self::Clock(_)
             | Self::TimeEntries(_)
             | Self::Projects(_)
@@ -370,7 +376,8 @@ impl Route {
             | Self::Client(..)
             | Self::Tag(..)
             | Self::Member(..)
-            | Self::WarningsPerson(..) => PATCH,
+            | Self::WarningsPerson(..)
+            | Self::Budget(..) => PATCH,
             _ => POST,
         }
     }
@@ -637,6 +644,8 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::Rates(org) if get => rates::list(&tx, &session, org).await,
         Route::Rates(org) => rates::create(ctx, &tx, &session, org).await,
         Route::RateRemove(org, id) => rates::remove(&tx, &session, org, id).await,
+        Route::Budgets(org) => budgets::list(&tx, &session, org).await,
+        Route::Budget(org, project) => budgets::update(ctx, &tx, &session, org, project).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;

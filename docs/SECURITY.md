@@ -75,6 +75,7 @@ managers and accounting (since 0.2.22, `manager_rights` and `accountant_rights` 
 | `ManageMembers` | ✔ | ✔ | – | – | – | – |
 | `ManageOrg` | ✔ | ✔ | – | – | – | – |
 | `ViewAmounts` hourly rates and amounts | ✔ | ✔ | – ◦ | – | ✔ ◦ | – |
+| `ViewBudgets` budgets in hours; members only if the tenant wants so (`budgets_public`) | ✔ | ✔ | ✔ | – ◦ | ✔ | – |
 | `ManageRates` set hourly rates, see and set cost rates; includes `ViewAmounts` | ✔ | ✔ | – ◦ | – | – ◦ | – |
 | `KioskClock` | ✔ | – | – | – | – | ✔ |
 
@@ -92,6 +93,10 @@ open requests and leave accounts stay with the person and whoever has `ViewTeam`
 rates nor amounts, not even for their own entries, and no other answer hints at them. Reports and files contain amounts only if they
 are asked for (`money`), costs only with a value of their own, so that a file for a customer does not contain them by accident.
 Every change of a rate and every export is in the audit chain.
+
+**Budgets (since 0.2.23):** a budget as an amount needs `ViewAmounts`; without it neither the page nor an email hints that there is one.
+Budgets in hours show the sum of everyone's times on a project, so members see them only if the tenant switches that on. On a project
+with two people this reveals the hours of the other one.
 
 **Invitations (0.2.3):** 256-bit token, stored only as SHA-256, valid for 7 days and once. If the
 inviting person loses the necessary rights, the invitation lapses. An existing account joins only

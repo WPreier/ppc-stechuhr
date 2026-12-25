@@ -82,7 +82,7 @@ impl Kind {
     }
 }
 
-async fn project_archived(tx: &Transaction<'_>, org: Uuid, project: Uuid) -> Result<bool, ApiError> {
+pub(super) async fn project_archived(tx: &Transaction<'_>, org: Uuid, project: Uuid) -> Result<bool, ApiError> {
     Ok(tx
         .query_opt(
             "SELECT archived_at IS NOT NULL FROM project WHERE organization_id = $1 AND id = $2",

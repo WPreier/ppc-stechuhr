@@ -1063,6 +1063,8 @@ async fn settings() {
                       "lock_on_submit": true, "record_signatures": true, "record_absence_kinds": true,
                       "manager_rights": ["correct_team", "decide_team", "manage_projects"],
                       "accountant_rights": ["view_amounts"],
+                      "budget_warn_percent": 80, "budget_billable_only": false, "budgets_public": false,
+                      "budget_mail": true,
                       "labour_rules": "AT", "max_daily_hours": 12, "max_weekly_hours": 60, "average_weeks": 17,
                       "max_average_hours": 48, "break_after_hours": 6, "min_break_part_minutes": 10,
                       "min_break_minutes": 30, "min_daily_rest_hours": 11, "min_weekly_rest_hours": 36,
@@ -2309,7 +2311,7 @@ async fn configurable_rules() {
     let me = call(e.addr, "GET", "/api/v1/me", &lead, None).await;
     assert_eq!(
         me.body["organizations"][0]["rights"],
-        json!(["track_own", "view_team", "manage_hours", "view_amounts", "manage_rates"])
+        json!(["track_own", "view_team", "view_budgets", "manage_hours", "view_amounts", "manage_rates"])
     );
     e.create(&lead, &schedules(&anna_id), schedule.clone()).await;
     check!(e.org(&lead, "POST", &schedules(&lead_id), schedule.clone()).await, 403, "forbidden");
@@ -2372,5 +2374,145 @@ async fn configurable_rules() {
     set(json!({ "account_counts_today": true, "holidays": [] })).await;
     let r = e.org(&boss, "GET", &account, Value::Null).await;
     assert_eq!((&r.body["balance_seconds"], &r.body["counts_today"]), (&json!(-3600), &json!(true)), "{}", r.body);
+    e.audit_ok().await;
+}
+
+#[tokio::test]
+async fn budgets() {
+    let people = [
+        ("boss", Role::Owner),
+        ("lead", Role::Manager),
+        ("anna", Role::Member),
+        ("bert", Role::Member),
+        ("rita", Role::Accountant),
+        ("wall", Role::Kiosk),
+    ];
+    let mut e = Team::start(&people).await;
+    let mut auth = Vec::new();
+    for (name, _) in people {
+        auth.push(e.login(name).await);
+    }
+    let [boss, lead, anna, bert, rita, wall] = auth.try_into().ok().unwrap();
+    let web = e.create(&lead, "projects", json!({ "name": "Web" })).await;
+    let old = e.create(&lead, "projects", json!({ "name": "Old" })).await;
+    let path = format!("budgets/{web}");
+    let line = async |who: &Auth| {
+        let r = e.org(who, "GET", "budgets", Value::Null).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        r.body["budgets"].as_array().unwrap().iter().find(|b| b["name"] == "Web").unwrap().clone()
+    };
+    let entry = async |who: &Auth, day: &str, hours: u32, billable: bool| {
+        let body = json!({ "start_at": format!("{day}T06:00:00Z"), "end_at": format!("{day}T{:02}:00:00Z", 6 + hours),
+                           "project_id": web, "billable": billable });
+        e.create(who, "time-entries", body).await
+    };
+    entry(&anna, "2026-03-02", 6, true).await;
+    entry(&bert, "2026-03-03", 1, false).await;
+    let void = entry(&bert, "2026-03-04", 5, true).await;
+    let r = e.org(&bert, "POST", &format!("time-entries/{void}/void"), json!({ "reason": "wrong project" })).await;
+    assert_eq!(r.status, 200);
+    let rate = json!({ "kind": "hourly", "scope": "organization", "valid_from": "2026-03-03", "cents": 10_000 });
+    e.create(&boss, "rates", rate).await;
+
+    // --- Who may do what; amounts need a right of their own
+    for who in [&anna, &wall] {
+        check!(e.org(who, "GET", "budgets", Value::Null).await, 403, "forbidden");
+    }
+    for who in [&anna, &wall, &rita] {
+        check!(e.org(who, "PATCH", &path, json!({ "minutes": 60 })).await, 403, "forbidden");
+    }
+    for cents in [json!(1000), Value::Null] {
+        check!(e.org(&lead, "PATCH", &path, json!({ "cents": cents })).await, 403, "forbidden");
+    }
+    assert_eq!(line(&lead).await["hours"], Value::Null);
+
+    // --- Invalid values
+    for (bad, status, code) in [
+        (json!({ "minutes": 0 }), 422, "invalid_value"),
+        (json!({ "minutes": 600_000 }), 422, "invalid_value"),
+        (json!({ "cents": -1 }), 422, "invalid_value"),
+        (json!({ "period": "week" }), 422, "invalid_value"),
+        (json!({ "period": null }), 400, "invalid_json"),
+        (json!({ "hours": 5 }), 400, "invalid_json"),
+        (json!({ "starts_on": "2026-02-30" }), 400, "invalid_input"),
+    ] {
+        let r = e.org(&boss, "PATCH", &path, bad.clone()).await;
+        assert_eq!((r.status, r.code()), (status, code), "{bad}");
+    }
+    check!(
+        e.org(&boss, "PATCH", &format!("budgets/{}", Uuid::now_v7()), json!({ "minutes": 1 })).await,
+        404,
+        "not_found"
+    );
+    e.org(&lead, "PATCH", &format!("projects/{old}"), json!({ "archived": true })).await;
+    check!(e.org(&lead, "PATCH", &format!("budgets/{old}"), json!({ "minutes": 1 })).await, 422, "archived");
+
+    // --- Hours of everyone, without voided ones
+    let r = e.org(&lead, "PATCH", &path, json!({ "minutes": 600 })).await;
+    let hours = |minutes: i64, used: i64, percent: i64, state: &str| json!({ "budget_minutes": minutes, "used_seconds": used * 3600, "percent": percent, "state": state });
+    assert_eq!((r.status, &r.body["hours"]), (200, &hours(600, 7, 70, "ok")));
+    let r = e.org(&boss, "PATCH", &path, json!({ "cents": 60_000 })).await;
+    assert_eq!(r.body["hours"], hours(600, 7, 70, "ok"), "fields not named stay as they are");
+    let amount =
+        json!({ "budget_cents": 60_000, "used_cents": 0, "unrated_seconds": 6 * 3600, "percent": 0, "state": "ok" });
+    assert_eq!(r.body["amount"], amount, "no rate on that day");
+    entry(&anna, "2026-03-05", 1, true).await;
+    assert_eq!(line(&rita).await["amount"]["used_cents"], json!(10_000));
+    assert_eq!(line(&rita).await["hours"], hours(600, 8, 80, "warning"));
+
+    // --- Managers do not learn that there is an amount, not even when they change the rest
+    let r = e.org(&lead, "GET", "budgets", Value::Null).await;
+    assert!(!r.body.to_string().contains("amount") && !r.body.to_string().contains("cents"), "{}", r.body);
+    assert_eq!((&r.body["currency"], &r.body["warn_percent"]), (&Value::Null, &json!(80)));
+    let r = e.org(&lead, "PATCH", &path, json!({ "minutes": 480 })).await;
+    assert_eq!((&r.body["hours"], r.body.get("amount")), (&hours(480, 8, 100, "exhausted"), None));
+    assert_eq!(line(&boss).await["amount"]["budget_cents"], json!(60_000));
+
+    // --- Rules of the organisation
+    for bad in [0, 100] {
+        check!(e.org(&boss, "PATCH", "settings", json!({ "budget_warn_percent": bad })).await, 422, "invalid_value");
+    }
+    let set = async |value: Value| assert_eq!(e.org(&boss, "PATCH", "settings", value).await.status, 200);
+    set(json!({ "budget_billable_only": true })).await;
+    assert_eq!(line(&lead).await["hours"], hours(480, 7, 87, "warning"));
+    set(json!({ "budget_warn_percent": null })).await;
+    assert_eq!(line(&lead).await["hours"], hours(480, 7, 87, "ok"));
+    set(json!({ "budget_billable_only": false, "budgets_public": true })).await;
+    let me = call(e.addr, "GET", "/api/v1/me", &anna, None).await;
+    assert_eq!(me.body["organizations"][0]["rights"], json!(["track_own", "view_budgets"]));
+    let seen = line(&anna).await;
+    assert_eq!((&seen["hours"], seen.get("amount")), (&hours(480, 8, 100, "exhausted"), None));
+    check!(e.org(&anna, "PATCH", &path, json!({ "minutes": 1 })).await, 403, "forbidden");
+    check!(e.org(&wall, "GET", "budgets", Value::Null).await, 403, "forbidden");
+
+    // --- From a day on, anew every month or year
+    let r = e.org(&lead, "PATCH", &path, json!({ "starts_on": "2026-03-03" })).await;
+    assert_eq!((&r.body["hours"]["used_seconds"], &r.body["since"]), (&json!(2 * 3600), &json!("2026-03-03")));
+    let r = e.org(&lead, "PATCH", &path, json!({ "starts_on": "2026-03-04" })).await;
+    assert_eq!(r.body["hours"]["used_seconds"], json!(3600));
+    let sql = "SELECT to_char(now() AT TIME ZONE 'Europe/Vienna', 'YYYY-MM-01')";
+    let month: String = e.o.query_one(sql, &[]).await.unwrap().get(0);
+    let r = e.org(&lead, "PATCH", &path, json!({ "period": "month" })).await;
+    assert_eq!((&r.body["hours"]["used_seconds"], &r.body["since"]), (&json!(0), &json!(month)), "a new month");
+    let first = json!({ "start_at": format!("{month}T00:00:00+01:00"), "end_at": format!("{month}T00:00:01+01:00"), "project_id": web });
+    e.create(&bert, "time-entries", first).await;
+    assert_eq!(line(&lead).await["hours"]["used_seconds"], json!(1), "the first day counts");
+    let r = e.org(&lead, "PATCH", &path, json!({ "period": "year", "starts_on": null })).await;
+    assert_eq!(r.body["since"], json!(format!("{}-01-01", &month[..4])));
+
+    // --- Taking them back
+    let r = e.org(&boss, "PATCH", &path, json!({ "minutes": null, "cents": null })).await;
+    assert_eq!((r.status, &r.body["hours"], &r.body["amount"]), (200, &Value::Null, &Value::Null));
+
+    // --- Other tenants get nothing
+    let other = admin::create_org(&mut e.o, "Fremd GmbH", "Europe/Vienna").await.unwrap();
+    admin::add_user(&mut e.o, other, "stranger@ppc.at", "Other", Role::Owner, Some(PW)).await.unwrap();
+    let stranger = e.login("stranger").await;
+    check!(e.org(&stranger, "GET", "budgets", Value::Null).await, 404, "not_found");
+    let foreign = format!("/api/v1/orgs/{other}/budgets/{web}");
+    check!(call(e.addr, "PATCH", &foreign, &stranger, Some(json!({ "minutes": 1 }))).await, 404, "not_found");
+
+    let last = e.audit("budget.update").await;
+    assert_eq!(last["changes"]["minutes"], json!({ "from": 480, "to": null }));
     e.audit_ok().await;
 }

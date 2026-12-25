@@ -9,6 +9,7 @@ import { h, icon, select, toast } from "./ui.js";
 import { absencesView } from "./views/absences.js";
 import { accountsView } from "./views/accounts.js";
 import { approvalView } from "./views/approval.js";
+import { budgetsView } from "./views/budgets.js";
 import { catalogView } from "./views/catalog.js";
 import { inviteView } from "./views/invite.js";
 import { loginView } from "./views/login.js";
@@ -37,6 +38,7 @@ const CAN = {
   manageHours: "manage_hours",
   manageMembers: "manage_members",
   manageOrg: "manage_org",
+  viewBudgets: "view_budgets",
   viewAmounts: "view_amounts",
   manageRates: "manage_rates",
 };
@@ -50,6 +52,7 @@ const ROUTES = [
   { hash: "#/approval", parent: "#/", label: "ui.approval.title", view: approvalView, can: "track" },
   { hash: "#/reports", icon: "chart", label: "ui.reports.title", view: reportsView, can: "track" },
   { hash: "#/record", parent: "#/reports", label: "ui.record.title", view: recordView, can: "track" },
+  { hash: "#/budgets", parent: "#/reports", label: "ui.budget.title", view: budgetsView, can: "viewBudgets" },
   { hash: "#/rates", parent: "#/reports", label: "ui.rates.title", view: ratesView, can: "viewAmounts" },
   { hash: "#/projects", icon: "folder", label: "ui.projects.title", view: catalogView("projects"), can: "manageProjects" },
   { hash: "#/clients", parent: "#/projects", label: "ui.clients.title", view: catalogView("clients"), can: "manageProjects" },

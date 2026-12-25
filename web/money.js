@@ -3,10 +3,10 @@
 
 /** Amounts and rates, without DOM. Amounts are whole cents. */
 
-/** `85`, `85,5` or `85.50` → cents; `null` if it is not an amount. Thousands separators are refused because they are ambiguous. */
-export function parseMoney(text) {
-  const match = text.trim().match(/^(\d{1,6})(?:[.,](\d{1,2}))?$/);
-  return match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : null;
+/** `85`, `85,5` or `85.50` with at most `digits` before the point → cents; `null` if it is not an amount. Thousands separators are refused because they are ambiguous. */
+export function parseMoney(text, digits = 6) {
+  const match = text.trim().match(/^(\d+)(?:[.,](\d{1,2}))?$/);
+  return match && match[1].length <= digits ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : null;
 }
 
 /** Cents → text for an input field in the notation of the language. */

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Settings of a tenant: mandatory fields, location stamps, timer reminder and the rules for working time,
-//! days off, absences, approval, records and rights. The defaults are in the migrations.
+//! days off, absences, approval, records, budgets and rights. The defaults are in the migrations.
 
 use tokio_postgres::types::ToSql;
 
@@ -98,6 +98,14 @@ settings! {
     record_signatures: bool,
     /// The working-time record names the kind of an absence.
     record_absence_kinds: bool,
+    /// Warn when this share of a budget is used up; `null` for only when all of it is.
+    budget_warn_percent: Option<i16>,
+    /// Only billable time uses up a budget in hours.
+    budget_billable_only: bool,
+    /// Members see the budgets in hours.
+    budgets_public: bool,
+    /// Tell whoever manages projects by email.
+    budget_mail: bool,
     /// See `Permission::GRANTABLE`.
     manager_rights: Vec<String>,
     accountant_rights: Vec<String>,

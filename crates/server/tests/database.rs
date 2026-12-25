@@ -59,9 +59,9 @@ async fn migrations_rls_and_immutability() {
     assert!(matches!(db::ensure_current(&a).await, Err(db::DbError::Pending(_))));
 
     let mut o = owner(&t).await;
-    assert_eq!(db::migrate(&mut o).await.unwrap(), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    assert_eq!(db::migrate(&mut o).await.unwrap(), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
     assert!(db::migrate(&mut o).await.unwrap().is_empty(), "a second run changes nothing");
-    assert_eq!(db::ensure_current(&a).await.unwrap(), 12);
+    assert_eq!(db::ensure_current(&a).await.unwrap(), 13);
 
     let (org_a, user_a) = seed_org(&mut o, "alpha").await;
     let (org_b, _user_b) = seed_org(&mut o, "beta").await;
@@ -87,6 +87,8 @@ async fn migrations_rls_and_immutability() {
         "leave_booking",
         "timesheet",
         "rate",
+        "project_budget",
+        "budget_notice",
     ] {
         let n: i64 = a.query_one(&format!("SELECT count(*) FROM {table}"), &[]).await.unwrap().get(0);
         assert_eq!(n, 0, "{table} visible without context");
@@ -252,10 +254,10 @@ async fn legacy_database_is_converted() {
         let a = app(&t).await;
         assert!(matches!(db::ensure_current(&a).await, Err(db::DbError::ChecksumMismatch { version: 1 })));
 
-        let pending: Vec<i32> = (1..=12).skip(applied).collect();
+        let pending: Vec<i32> = (1..=13).skip(applied).collect();
         assert_eq!(db::migrate(&mut o).await.unwrap(), pending);
         assert!(db::migrate(&mut o).await.unwrap().is_empty());
-        assert_eq!(db::ensure_current(&a).await.unwrap(), 12);
+        assert_eq!(db::ensure_current(&a).await.unwrap(), 13);
         assert_eq!(catalog(&o).await, want, "after {applied} old migrations");
         let tx = o.transaction().await.unwrap();
         db::set_tenant(&tx, org).await.unwrap();

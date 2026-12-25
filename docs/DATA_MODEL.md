@@ -21,6 +21,7 @@ user 1─* leave_booking
 user 1─* work_schedule
 user 1─* time_account_booking
 organization 1─* company_holiday
+project 1─0..1 project_budget 1─* budget_notice
 organization 1─* rate *─0..1 user/project/task
 user 1─* device 1─* sync_event
 organization 1─* api_token, webhook, webhook_delivery
@@ -31,13 +32,13 @@ global: session, webauthn_credential, totp_secret, audit_log, mail_outbox, passw
 
 | Table | Important fields | Notes |
 |-------|------------------|-------|
-| `organization` | name, status, time_zone, location_stamping, require_project, require_task, require_description, timer_reminder_hours, time_account_source, holidays, labour_rules and its limits, currency, the rules since schema 0012 | mandatory fields since schema 0005, reminder since 0006 (`NULL` = never), basis of the time accounts (`entries`/`clock`) since 0007, public holidays since 0008 (since 0012 a list of codes), working-time rules since 0009; `membership.labour_rules` switches them off for a person; currency of all rates since 0011; working week, rest days, rules for absences, accounts, approval and record, `manager_rights` and `accountant_rights` since 0012 ([API.md](API.md#settings)) |
+| `organization` | name, status, time_zone, location_stamping, require_project, require_task, require_description, timer_reminder_hours, time_account_source, holidays, labour_rules and its limits, currency, the rules since schema 0012 | mandatory fields since schema 0005, reminder since 0006 (`NULL` = never), basis of the time accounts (`entries`/`clock`) since 0007, public holidays since 0008 (since 0012 a list of codes), working-time rules since 0009; `membership.labour_rules` switches them off for a person; currency of all rates since 0011; working week, rest days, rules for absences, accounts, approval and record, `manager_rights` and `accountant_rights` since 0012; rules for budgets since 0013 ([API.md](API.md#settings)) |
 | `user` (`app_user`) | email (unique, case-insensitive), name, locale, tz, status | credentials separate in `user_credential` |
 | `user_credential` | password_hash (Argon2id PHC), failed_logins, locked_until, totp_secret_enc, totp_enabled_at, totp_last_step | RLS: visible only with the person's `ppc_time.user_id` (since 0.2.0) |
 | `user_session` | token_sha256, csrf_sha256 (browser only), kind (`web`/`app`), expires_at, idle_secs, last_seen_at, client_ip, user_agent, revoked_at | only hashes of the tokens; RLS by token hash or own person (since 0.2.0) |
 | `membership` | user_id, organization_id, role, labour_rules, pin_hash, nfc_tag_hash | role per organisation |
 | `invitation` | email, role, token_sha256, invited_by, expires_at, accepted_at, accepted_user_id, revoked_at | only the hash of the token; at most one open invitation per e-mail and tenant (since 0.2.3) |
-| `project` | client_id, name, color, billable, visibility, budget_hours, budget_amount, archived_at | |
+| `project` | client_id, name, color, billable, visibility, archived_at | |
 | `time_entry` | user_id, project_id, task_id, description, start_at, end_at, tz, billable, source (`web`/`app`/`kiosk`/`api`/`mcp`/`import`), voided_at, void_reason | end `NULL` = running timer (max. 1 per user) |
 | `clock_event` | user_id, type, server_time, client_time, device_id, location (optional: lat, lon, accuracy_m; only if the tenant allows it), sig | immutable; working time is calculated from it |
 | `timesheet` | user_id, month, status (`submitted`/`approved`/`rejected`/`withdrawn`/`reopened`), submitted_by, submitted_at, decided_by, decided_at, decision_reason | since schema 0010; one row per submission, at most one per month is `submitted` or `approved` and locks it (`submitted` only with `lock_on_submit`); a month without a row is open |
@@ -48,9 +49,11 @@ global: session, webauthn_credential, totp_secret, audit_log, mail_outbox, passw
 | `work_schedule` | user_id, valid_from, minutes (Monday to Sunday), removed_at | since schema 0007; applies until the next one; the first one opens the time account; replaced ones are kept |
 | `time_account_booking` | user_id, day, minutes, reason, created_by | since schema 0007; immutable, corrected by a counter-booking |
 | `rate` | kind (`hourly`/`cost`), scope (`organization`/`person`/`project`/`task`), user_id, project_id or task_id, valid_from, cents (`NULL` = no rate of its own), created_by, removed_at | since schema 0011; applies until the next one for the same subject; replaced ones are kept |
+| `project_budget` | project_id, minutes, cents (`NULL` = no budget of this kind), period (`total`/`month`/`year`), starts_on | since schema 0013; what is used is always calculated |
+| `budget_notice` | project_id, measure (`hours`/`amount`), budget, percent, since | since schema 0013; which emails about budgets are done |
 | `device` | user_id, public_key (SPKI), platform, attestation, last_seq, revoked_at | |
 | `audit_log` | seq, ts, actor, action, entity, entity_id, before_hash, after_hash, prev_hash, hash | append-only, a trigger prevents UPDATE/DELETE |
-| `mail_outbox` | kind (`invitation`/`password_reset`/`timer_reminder`), reference_id, body_enc, status, attempts, next_attempt_at, expires_at, mcon_id, last_error | since schema 0006; body encrypted and only present while queued; one message per occasion; deleted after 90 days |
+| `mail_outbox` | kind (`invitation`/`password_reset`/`timer_reminder`/`budget`), reference_id, body_enc, status, attempts, next_attempt_at, expires_at, mcon_id, last_error | since schema 0006; body encrypted and only present while queued; one message per occasion; deleted after 90 days |
 | `password_reset` | user_id, token_sha256, expires_at, used_at | since schema 0006; only the hash of the token |
 
 ## Rules

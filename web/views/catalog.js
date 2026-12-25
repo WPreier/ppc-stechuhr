@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { busy, check, field, formDialog, h, iconButton, select, toast } from "../ui.js";
+import { budgetDialog, budgetState, tightest } from "./budgets.js";
 
 const LABELS = {
   projects: { title: "ui.projects.title", add: "ui.projects.new", max: 200 },
@@ -17,15 +18,19 @@ export function catalogView(kind) {
     const labels = LABELS[kind];
     let archived = false;
     let clients = [];
+    let budgets = [];
+    let currency; // only for those who see amounts
     const body = h("div");
 
     async function load() {
       const query = { include_archived: archived || undefined };
-      const [list, all] = await Promise.all([
+      const [list, all, budget] = await Promise.all([
         api.get(app.path(`/${kind}`), query),
         kind === "projects" ? api.get(app.path("/clients"), { include_archived: true }) : { clients: [] },
+        kind === "projects" ? api.get(app.path("/budgets")) : { budgets: [] },
       ]);
       clients = all.clients;
+      ({ budgets, currency } = budget);
       const items = list[kind];
       body.replaceChildren(
         items.length ? h("ul.rows", {}, items.map(row)) : h("p.empty", {}, t("ui.common.empty")),
@@ -34,6 +39,8 @@ export function catalogView(kind) {
 
     function row(item) {
       const client = clients.find((c) => c.id === item.client_id);
+      const budget = budgets.find((b) => b.project_id === item.id);
+      const usage = budget && tightest(budget);
       return h(
         item.archived ? "li.row.muted" : "li.row",
         {},
@@ -47,10 +54,23 @@ export function catalogView(kind) {
             [client?.name, item.billable && t("ui.entries.billable"), item.archived && t("ui.common.archived")]
               .filter(Boolean)
               .join(" · "),
+            usage && h("span", {}, `${t("ui.budget.budget")}: `, budgetState(app, usage)),
           ),
           kind === "projects" && tasks(item),
         ),
-        actions(app, `/${kind}/${item.id}`, item, () => edit(item), load),
+        actions(
+          app,
+          `/${kind}/${item.id}`,
+          item,
+          () => edit(item),
+          load,
+          budget &&
+            h(
+              "button.quiet",
+              { type: "button", "aria-label": `${t("ui.budget.budget")}: ${item.name}`, onclick: () => budgetDialog(app, { budget, currency }, load) },
+              t("ui.budget.budget"),
+            ),
+        ),
       );
     }
 
@@ -167,11 +187,12 @@ export function dot(color) {
   return el;
 }
 
-function actions(app, path, item, edit, done) {
+function actions(app, path, item, edit, done, more) {
   const { t, api } = app;
   return h(
     "div.row-actions",
     {},
+    more,
     !item.archived && iconButton("edit", `${t("ui.common.edit")}: ${item.name}`, edit),
     h(
       "button.quiet",
