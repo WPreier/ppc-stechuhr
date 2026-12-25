@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Settings of a tenant: mandatory fields of time entries, location stamps, timer reminder, time account, public holidays,
-//! working-time rules.
+//! working-time rules, currency.
 
 use super::*;
 
 const COLUMNS: &str = "location_stamping, require_project, require_task, require_description,
      timer_reminder_hours, time_account_source, public_holidays, labour_rules, max_daily_hours, max_weekly_hours,
-     average_weeks, min_break_minutes, min_daily_rest_hours, min_weekly_rest_hours, warn_days_off";
+     average_weeks, min_break_minutes, min_daily_rest_hours, min_weekly_rest_hours, warn_days_off, currency";
 
 #[derive(Debug, Clone, Serialize)]
 pub(super) struct Settings {
@@ -35,6 +35,8 @@ pub(super) struct Settings {
     pub min_weekly_rest_hours: i16,
     /// Warn about work on Sundays and public holidays.
     pub warn_days_off: bool,
+    /// Of all rates and amounts. Changing it converts nothing.
+    pub currency: String,
 }
 
 /// With the information whether emails are sent at all: without M-Con the reminder has no effect.
@@ -62,6 +64,7 @@ impl Settings {
             min_daily_rest_hours: r.get(12),
             min_weekly_rest_hours: r.get(13),
             warn_days_off: r.get(14),
+            currency: r.get(15),
         }
     }
 
@@ -111,6 +114,8 @@ struct SettingsPatch {
     min_weekly_rest_hours: Option<i16>,
     #[serde(default, deserialize_with = "present")]
     warn_days_off: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    currency: Option<String>,
 }
 
 pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
@@ -135,7 +140,7 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
                         min_break_minutes = CASE WHEN $14 THEN $15 ELSE min_break_minutes END,
                         min_daily_rest_hours = coalesce($16, min_daily_rest_hours),
                         min_weekly_rest_hours = coalesce($17, min_weekly_rest_hours),
-                        warn_days_off = coalesce($18, warn_days_off), updated_at = now()
+                        warn_days_off = coalesce($18, warn_days_off), currency = coalesce($19, currency), updated_at = now()
                  WHERE id = $1 RETURNING {COLUMNS}"
             ),
             &[
@@ -157,6 +162,7 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
                 &req.min_daily_rest_hours,
                 &req.min_weekly_rest_hours,
                 &req.warn_days_off,
+                &req.currency,
             ],
         )
         .await?;

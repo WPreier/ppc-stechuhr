@@ -12,6 +12,20 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.21] - 2026-12-25
+
+### Added
+
+- Hourly rates on a tab next to the reports: a default for everyone and rates for people, projects and tasks, each from a day on. The most specific one counts. Entries that already exist get their amount as soon as a rate covers their day ([docs/WEB.md](docs/WEB.md)).
+- Cost rates for everyone or per person, and the surplus that is left over.
+- Reports show amounts, and on request costs and surplus, also in the PDF and CSV files. They name billable time without a rate and can be limited to billable or other entries.
+- Hourly rates and amounts are only visible to owners, administrators and accounting, cost rates only to owners and administrators ([docs/SECURITY.md](docs/SECURITY.md)).
+- `/orgs/{org}/rates`, `money` and `billable` in the reports, `currency` in the settings ([docs/API.md](docs/API.md)).
+
+### Changed
+
+- Schema 0011: rates and the currency of the organisation. Older versions do not start with it.
+
 ## [0.2.20] - 2026-12-25
 
 ### Added

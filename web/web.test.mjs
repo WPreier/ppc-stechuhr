@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 
+import { money, moneyInput, parseMoney, ratesOf } from "./money.js";
 import { qrMatrix } from "./qr.js";
 import { addDays, dayStart, duration, fromInput, period, presence, signed, snapStart, sum, toInput, weekStart } from "./time.js";
 import { gaps, parseHours, place, plan, total } from "./timesheet.js";
@@ -49,6 +50,24 @@ test("Duration", () => {
   assert.equal(duration(26 * 3_600_000), "26:00");
   assert.equal(duration(-5), "0:00");
   assert.deepEqual([5_400_000, -5_459_999, -59_999, 0].map(signed), ["+1:30", "−1:30", "0:00", "0:00"]);
+});
+
+test("Amounts", () => {
+  const i18n = { number: (value, options) => new Intl.NumberFormat("de-AT", options).format(value) };
+  assert.deepEqual([" 85 ", "85,5", "85.50", "0", "999999,99"].map(parseMoney), [8500, 8550, 8550, 0, 99_999_999]);
+  assert.deepEqual(["", "-1", "1.234", "1.234,50", "85 €", "1e3", "1000000", ","].map(parseMoney), Array(8).fill(null));
+  assert.equal(moneyInput(123_450, i18n), "1234,50");
+  assert.equal(parseMoney(moneyInput(123_450, i18n)), 123_450);
+  assert.match(money(-8505, "EUR", i18n), /85,05/);
+});
+
+test("The rate that applies and the next one", () => {
+  const rate = (valid_from, cents, kind = "hourly", subject_id = "a") => ({ kind, subject_id, valid_from, cents });
+  const rates = [rate("2027-06-01", 3), rate("2027-01-01", 2), rate("2026-12-25", null), rate("2026-01-01", 1), rate("2026-12-25", 9, "cost")];
+  const { all, current, next } = ratesOf(rates, "hourly", "a", "2026-12-25");
+  assert.deepEqual([all.length, current.cents, next.cents], [4, null, 2]);
+  assert.deepEqual(ratesOf(rates, "hourly", null, "2026-12-25"), { all: [], current: undefined, next: undefined });
+  assert.equal(ratesOf(rates, "hourly", "a", "2025-12-31").current, undefined);
 });
 
 test("Presence from stamps", () => {

@@ -3,6 +3,7 @@
 
 /** Reports: totals by person, client, project, task, week or day, single entries, export as PDF and CSV. */
 
+import { money } from "../money.js";
 import { addDays, dayKey, duration, period } from "../time.js";
 import { busy, field, h, save, select, toast } from "../ui.js";
 import { dot } from "./catalog.js";
@@ -29,9 +30,11 @@ const NONE = { client: "ui.clients.none", project: "ui.projects.none", task: "ui
 export async function reportsView(app, signal) {
   const { t, api } = app;
   const team = app.can("viewTeam");
-  const [catalog, members] = await Promise.all([
+  const amounts = app.can("viewAmounts");
+  const [catalog, members, { rates }] = await Promise.all([
     Catalog.load(app),
     team ? api.get(app.path("/members")).then((r) => r.members) : [],
+    amounts ? api.get(app.path("/rates")) : { rates: [] },
   ]);
   const named = (list) => list.map(([value, key]) => [value, t(key)]);
   const time = (secs) => duration(secs * 1000, true);
@@ -72,6 +75,17 @@ export async function reportsView(app, signal) {
     },
   });
   const project = select([], null, { onchange });
+  const billable = select([all, ["true", t("ui.entries.billable")], ["false", t("ui.rates.not_billable")]], null, { onchange });
+  // Costs are never preselected: a file with them must not reach a customer by accident.
+  const shown = select(
+    [
+      ["none", t("ui.rates.hide")],
+      ["amounts", t("ui.rates.amounts")],
+      ...(app.can("manageRates") ? [["costs", t("ui.rates.with_costs")]] : []),
+    ],
+    rates.some((r) => r.kind === "hourly") ? "amounts" : "none",
+    { onchange },
+  );
   const grouping = [field(t("ui.reports.group"), group), field(t("ui.reports.then"), then)];
 
   function fillProjects() {
@@ -95,6 +109,8 @@ export async function reportsView(app, signal) {
       user_id: person.value || undefined,
       client_id: client.value || undefined,
       project_id: project.value || undefined,
+      billable: billable.value || undefined,
+      money: shown.value === "none" ? undefined : shown.value,
     };
   }
 
@@ -120,6 +136,16 @@ export async function reportsView(app, signal) {
     }
   }
 
+  /** Titles and values for what was asked for: amount, costs, surplus. */
+  function figures(report) {
+    const text = (cents) => (cents === null ? "–" : money(cents, report.currency, app.i18n));
+    return [
+      "amount_cents" in report.total && ["ui.rates.amount", (x) => text(x.amount_cents)],
+      "cost_cents" in report.total && ["ui.rates.costs", (x) => text(x.cost_cents)],
+      "cost_cents" in report.total && ["ui.rates.profit", (x) => text(x.amount_cents - x.cost_cents)],
+    ].filter(Boolean);
+  }
+
   function draw(report) {
     const { total } = report;
     for (const b of exports) b.hidden = total.entries === 0;
@@ -130,7 +156,10 @@ export async function reportsView(app, signal) {
         h("strong", {}, time(total.seconds)),
         h("span", {}, app.i18n.plural("ui.entries.count", total.entries)),
         total.billable_seconds > 0 && h("span", {}, `${t("ui.entries.billable")} ${time(total.billable_seconds)}`),
+        total.entries > 0 && figures(report).map(([key, value]) => h("span", {}, `${t(key)} ${value(total)}`)),
       ),
+      total.unrated_seconds ? h("p.hint", {}, t("ui.rates.missing", { hours: time(total.unrated_seconds) })) : "",
+      total.uncosted_seconds ? h("p.hint", {}, t("ui.rates.missing_cost", { hours: time(total.uncosted_seconds) })) : "",
       report.running ? h("p.hint", {}, t("ui.reports.running")) : "",
       total.entries === 0 ? h("p.empty", {}, t("ui.entries.empty")) : report.groups ? summary(report) : detailed(report),
     );
@@ -146,6 +175,7 @@ export async function reportsView(app, signal) {
   }
 
   function summary(report) {
+    const extra = figures(report);
     const title = (dim) => t(GROUPS.find(([value]) => value === dim)[1]);
     const row = (dim, item, selector) =>
       h(
@@ -160,6 +190,7 @@ export async function reportsView(app, signal) {
         ),
         h("td", {}, time(item.seconds)),
         h("td", {}, item.billable_seconds ? time(item.billable_seconds) : "–"),
+        extra.map(([, value]) => h("td", {}, value(item))),
       );
     return h(
       "table",
@@ -173,6 +204,7 @@ export async function reportsView(app, signal) {
           h("th", { scope: "col" }, [report.group, report.then].filter(Boolean).map(title).join(" / ")),
           h("th", { scope: "col" }, t("ui.entries.duration")),
           h("th", { scope: "col" }, t("ui.entries.billable")),
+          extra.map(([key]) => h("th", { scope: "col" }, t(key))),
         ),
       ),
       report.groups.map((g) =>
@@ -188,6 +220,12 @@ export async function reportsView(app, signal) {
 
   function detailed(report) {
     const { entries, total } = report;
+    const text = (cents) => money(cents, report.currency, app.i18n);
+    const amountOf = (e) =>
+      [
+        e.billable && typeof e.amount_cents === "number" && `${text(e.rate_cents)}/h = ${text(e.amount_cents)}`,
+        typeof e.cost_cents === "number" && `${t("ui.rates.costs")} ${text(e.cost_cents)}`,
+      ].filter(Boolean);
     return h(
       "div",
       {},
@@ -209,6 +247,7 @@ export async function reportsView(app, signal) {
                 e.project && h("span", {}, dot(e.color), [e.client, e.project, e.task].filter(Boolean).join(" · ")),
                 e.tags.map((tag) => h("span.tag", {}, tag)),
                 e.billable && h("span.tag", {}, t("ui.entries.billable")),
+                amountOf(e).map((x) => h("span", {}, x)),
               ),
             ),
             h("span.row-times", {}, `${app.date(e.start_at)}, ${app.time(e.start_at)} – ${app.time(e.end_at)}`),
@@ -251,6 +290,8 @@ export async function reportsView(app, signal) {
       team && field(t("ui.entries.person"), person),
       catalog.clients.size > 0 && field(t("ui.clients.client"), client),
       field(t("ui.projects.project"), project),
+      field(t("ui.entries.billable"), billable),
+      amounts && field(t("ui.rates.amounts"), shown),
       field(t("ui.reports.view"), view),
       grouping,
     ),
