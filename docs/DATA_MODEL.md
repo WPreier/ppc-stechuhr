@@ -20,14 +20,14 @@ organization 1─* work_schedule 1─* user_schedule
 organization 1─* holiday_calendar 1─* holiday
 user 1─* device 1─* sync_event
 organization 1─* api_token, webhook, webhook_delivery
-global: session, webauthn_credential, totp_secret, audit_log, outbox, schema_migrations
+global: session, webauthn_credential, totp_secret, audit_log, mail_outbox, password_reset, schema_migrations
 ```
 
 ## Core tables
 
 | Table | Important fields | Notes |
 |-------|------------------|-------|
-| `organization` | name, status, time_zone, location_stamping, require_project, require_task, require_description | mandatory fields since schema 0005 |
+| `organization` | name, status, time_zone, location_stamping, require_project, require_task, require_description, timer_reminder_hours | mandatory fields since schema 0005, reminder since 0006 (`NULL` = never) |
 | `user` (`app_user`) | email (unique, case-insensitive), name, locale, tz, status | credentials separate in `user_credential` |
 | `user_credential` | password_hash (Argon2id PHC), failed_logins, locked_until, totp_secret_enc, totp_enabled_at, totp_last_step | RLS: visible only with the person's `ppc_time.user_id` (since 0.2.0) |
 | `user_session` | token_sha256, csrf_sha256 (browser only), kind (`web`/`app`), expires_at, idle_secs, last_seen_at, client_ip, user_agent, revoked_at | only hashes of the tokens; RLS by token hash or own person (since 0.2.0) |
@@ -41,7 +41,8 @@ global: session, webauthn_credential, totp_secret, audit_log, outbox, schema_mig
 | `work_schedule` | target per weekday, flexitime frame, break rule, overtime rule | |
 | `device` | user_id, public_key (SPKI), platform, attestation, last_seq, revoked_at | |
 | `audit_log` | seq, ts, actor, action, entity, entity_id, before_hash, after_hash, prev_hash, hash | append-only, a trigger prevents UPDATE/DELETE |
-| `outbox` | kind (`mail`/`webhook`), payload, attempts, next_at, state | |
+| `mail_outbox` | kind (`invitation`/`password_reset`/`timer_reminder`), reference_id, body_enc, status, attempts, next_attempt_at, expires_at, mcon_id, last_error | since schema 0006; body encrypted and only present while queued; one message per occasion; deleted after 90 days |
+| `password_reset` | user_id, token_sha256, expires_at, used_at | since schema 0006; only the hash of the token |
 
 ## Rules
 
@@ -49,6 +50,6 @@ global: session, webauthn_credential, totp_secret, audit_log, outbox, schema_mig
 - Overlapping entries of the same user are forbidden, checked in the service under a lock per person (since 0.2.3; an exception per tenant is planned).
 - The hourly rate is stored as `rate_snapshot` on saving; later rate changes do not alter old reports.
 - Amounts of money as `bigint` in cents + ISO 4217 currency.
-- Context per transaction (always `set_config(…, true)`, valid only until the end of the transaction): `ppc_time.org_id` (tenant), `ppc_time.user_id` (signed-in person), `ppc_time.login_email` (only during sign-in), `ppc_time.session_token` (hash of the presented token), `ppc_time.invite_token` (hash of the presented invitation token), `ppc_time.audit_system` (tenant-less audit chain).
+- Context per transaction (always `set_config(…, true)`, valid only until the end of the transaction): `ppc_time.org_id` (tenant), `ppc_time.user_id` (signed-in person), `ppc_time.login_email` (only during sign-in), `ppc_time.session_token` (hash of the presented token), `ppc_time.invite_token` (hash of the presented invitation token), `ppc_time.reset_token` (hash of the presented password reset token), `ppc_time.mail_worker` (only while the service works on the outbox), `ppc_time.audit_system` (tenant-less audit chain).
 - Audit chain: `hash = SHA-256(prev_hash ‖ canonical JSON)` per tenant and for sign-ins; check with `ppc-time-ctl audit verify`.
 - Every tenant table has row-level security on `organization_id` ([ADR-0006](adr/0006-multi-tenancy.md)); unique indexes start with `organization_id`.

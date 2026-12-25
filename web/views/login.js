@@ -60,11 +60,18 @@ export function gate(app, title, ...children) {
 }
 
 export function loginView(app) {
+  const forgot = h("p", { hidden: true }, h("a", { href: "#/reset" }, app.t("ui.reset.forgot")));
+  // Only if the server can send emails; without an answer the link stays away.
+  app.api
+    .get("/auth/options")
+    .then((o) => (forgot.hidden = !o.password_reset))
+    .catch(() => {});
   document.title = `${app.t("ui.login.title")} · PPC-Time`;
   return gate(
     app,
     app.t("ui.login.title"),
     app.notice && h("p.note", { role: "status" }, app.notice),
     loginForm(app, { done: () => app.enter() }),
+    forgot,
   );
 }

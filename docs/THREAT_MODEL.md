@@ -40,7 +40,7 @@ SPDX-License-Identifier: Apache-2.0
 | T13 | E | Privilege escalation through a role change | owner/admin only, MFA confirmation (step-up), audit, session rotation |
 | T14 | E | Breakout from the process | systemd sandbox, no root, seccomp filter, no capabilities |
 | T15 | T | Compromised dependency (supply chain) | minimal principle, `Cargo.lock`, `cargo deny` (crates.io only, no Git sources), `cargo audit`, register, `cargo vendor` + review of updates |
-| T16 | S | Forged webhook (M-Con, secure-acme-dns) | HMAC check, time window, deduplication, only from allowed source IPs |
+| T16 | S | Forged webhook (M-Con, secure-acme-dns) | HMAC check, time window, idempotent processing |
 | T17 | I | Sensitive data in logs | structured logs with a field allowlist, pseudonymisation |
 
 The model is reviewed for every new interface and before every minor release.

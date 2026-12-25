@@ -42,6 +42,37 @@ pub struct Config {
     pub auth: AuthConfig,
     #[serde(default)]
     pub log: LogConfig,
+    /// Without this section nothing is sent by email.
+    #[serde(default)]
+    pub mail: Option<MailConfig>,
+}
+
+/// Sending emails through M-Con (docs/INTEGRATIONS.md, section 3).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailConfig {
+    /// Public API of M-Con: `https://`, or `http://` with a literal loopback address.
+    pub base_url: String,
+    /// Sender; has to be in `allowed_from` of the client in M-Con.
+    pub from: String,
+    /// Address of the web interface, for the links in the messages.
+    pub public_url: String,
+    /// Name of the client in M-Con.
+    #[serde(default = "default_key_id")]
+    pub key_id: String,
+    /// Address for delivery reports exactly as in M-Con; default: `public_url` + `/api/v1/hooks/mcon`.
+    #[serde(default)]
+    pub webhook_url: Option<String>,
+    /// Trusted certificate authorities (PEM) for `https://`.
+    #[serde(default = "default_ca_file")]
+    pub ca_file: PathBuf,
+}
+
+fn default_key_id() -> String {
+    "ppc-time".to_owned()
+}
+fn default_ca_file() -> PathBuf {
+    PathBuf::from("/etc/ssl/certs/ca-certificates.crt")
 }
 
 /// Sign-in and sessions. All fields have safe defaults.
@@ -177,13 +208,19 @@ pub struct Secrets {
     /// 32 bytes as 64 hex characters: encrypts TOTP secrets in the database.
     /// Losing it means everyone has to set up TOTP again.
     data_key: String,
+    /// HMAC secret of the client in M-Con. Without it nothing is sent by email.
+    #[serde(default)]
+    mcon_secret: Option<String>,
+    /// Webhook secret of the client in M-Con. Without it there are no delivery reports.
+    #[serde(default)]
+    mcon_webhook_secret: Option<String>,
     #[serde(skip)]
     key: Option<crate::crypto::DataKey>,
 }
 
 impl std::fmt::Debug for Secrets {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Secrets { admin_token: <redacted>, data_key: <redacted> }")
+        f.write_str("Secrets { <redacted> }")
     }
 }
 
@@ -244,6 +281,10 @@ impl Config {
             return Err(invalid(op("cfg.totp_issuer", &[])));
         }
 
+        if let Some(m) = &self.mail {
+            m.validate().map_err(|key| invalid(op(key, &[])))?;
+        }
+
         if self.trust.allowed_peers.is_empty() {
             return Err(invalid(op("cfg.no_peers", &[])));
         }
@@ -269,6 +310,27 @@ impl Config {
             return Err(invalid(op("cfg.same_roles", &[])));
         }
         Ok(Validated { peers: Allowlist::new(cidrs), config: self })
+    }
+}
+
+impl MailConfig {
+    /// Returns the key of the message if something is wrong.
+    fn validate(&self) -> Result<(), &'static str> {
+        if crate::mcon::Endpoint::parse(&self.base_url).is_none() {
+            return Err("cfg.mail_base_url");
+        }
+        if !crate::mail::valid_address(&self.from) {
+            return Err("cfg.mail_from");
+        }
+        // The links carry tokens: only TLS, except on the computer itself.
+        if crate::mcon::Endpoint::parse(&self.public_url).is_none() {
+            return Err("cfg.mail_public_url");
+        }
+        let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);
+        if self.key_id.is_empty() || self.key_id.len() > 100 || !self.key_id.bytes().all(allowed) {
+            return Err("cfg.mail_key_id");
+        }
+        Ok(())
     }
 }
 
@@ -327,6 +389,18 @@ impl Secrets {
         if key.iter().all(|&b| b == key[0]) {
             return Err(invalid(op("cfg.data_key_random", &[])));
         }
+        // One secret per purpose: whoever knows one of them must not gain anything else with it.
+        let mut known = vec![s.admin_token.as_str(), s.data_key.as_str()];
+        for (field, secret) in [("mcon_secret", &s.mcon_secret), ("mcon_webhook_secret", &s.mcon_webhook_secret)] {
+            let Some(secret) = secret else { continue };
+            if secret.len() < MIN_SECRET_LEN || secret.trim() != secret {
+                return Err(invalid(op("cfg.secret_length", &[("field", &field), ("min", &MIN_SECRET_LEN)])));
+            }
+            if known.contains(&secret.as_str()) {
+                return Err(invalid(op("cfg.secret_reused", &[("field", &field)])));
+            }
+            known.push(secret);
+        }
         s.data_key.clear();
         s.key = Some(crate::crypto::DataKey::new(key));
         Ok(s)
@@ -336,6 +410,16 @@ impl Secrets {
     #[must_use]
     pub fn data_key(&self) -> Option<&crate::crypto::DataKey> {
         self.key.as_ref()
+    }
+
+    #[must_use]
+    pub fn mcon_secret(&self) -> Option<&str> {
+        self.mcon_secret.as_deref()
+    }
+
+    #[must_use]
+    pub fn mcon_webhook_secret(&self) -> Option<&str> {
+        self.mcon_webhook_secret.as_deref()
     }
 }
 
@@ -419,5 +503,31 @@ mod tests {
         let ok = Secrets::parse(&format!("admin_token = \"{tok}\"\ndata_key = \"{key}\""), p).unwrap();
         assert!(!format!("{ok:?}").contains("aaaa"));
         assert!(ok.data_key().is_some());
+        assert!(ok.mcon_secret().is_none());
+
+        let with = |extra: &str| Secrets::parse(&format!("admin_token = \"{tok}\"\ndata_key = \"{key}\"\n{extra}"), p);
+        let secret = "m".repeat(32);
+        assert_eq!(with(&format!("mcon_secret = \"{secret}\"")).unwrap().mcon_secret(), Some(secret.as_str()));
+        assert!(with("mcon_secret = \"short\"").is_err());
+        assert!(with(&format!("mcon_secret = \"{tok}\"")).is_err(), "same as admin_token");
+        let twice = with(&format!("mcon_secret = \"{secret}\"\nmcon_webhook_secret = \"{secret}\""));
+        assert!(!twice.unwrap_err().to_string().contains(&secret));
+    }
+
+    #[test]
+    fn mail_section_is_checked() {
+        let with = |base: &str, from: &str, public: &str, extra: &str| {
+            parse(&format!(
+                "{DEFAULT_CONFIG}\n[mail]\nbase_url = \"{base}\"\nfrom = \"{from}\"\npublic_url = \"{public}\"\n{extra}"
+            ))
+        };
+        let (base, from, public) = ("https://mcon.ppc.at:8687", "time@ppc.at", "https://time.ppc.at");
+        assert!(parse(DEFAULT_CONFIG).unwrap().config.mail.is_none());
+        assert_eq!(with(base, from, public, "").unwrap().config.mail.unwrap().key_id, "ppc-time");
+        assert!(with("http://mcon.ppc.at", from, public, "").unwrap_err().to_string().contains("mail.base_url"));
+        assert!(with(base, "PPC <time@ppc.at>", public, "").unwrap_err().to_string().contains("mail.from"));
+        assert!(with(base, from, "http://time.ppc.at", "").unwrap_err().to_string().contains("mail.public_url"));
+        assert!(with(base, from, public, "key_id = \"a b\"").unwrap_err().to_string().contains("mail.key_id"));
+        assert!(with(base, from, public, "secret = \"x\"").is_err(), "secrets do not belong here");
     }
 }

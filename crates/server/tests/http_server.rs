@@ -34,7 +34,7 @@ async fn start(config_text: &str, pool: Option<deadpool_postgres::Pool>) -> Serv
         Path::new("s.toml"),
     )
     .unwrap();
-    let state = Arc::new(AppState::new(Runtime { config, secrets }, pool));
+    let state = Arc::new(AppState::new(Runtime::new(config, secrets).unwrap(), pool));
     let (tx, rx) = watch::channel(false);
     let p = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let a = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -72,7 +72,7 @@ async fn routes_headers_proxy_and_auth() {
     assert!(r.contains("cache-control: no-store"));
 
     let r = raw(srv.admin, &get("/readyz", "")).await;
-    assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"db_schema\":5"), "{r}");
+    assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"db_schema\":6"), "{r}");
 
     // Plain HTTP (auto) with a valid request ID from SeDat.
     let r = raw(srv.public, &get("/api/v1/version", "x-request-id: abc-123\r\n")).await;

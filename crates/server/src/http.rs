@@ -28,6 +28,7 @@ use tokio::sync::{Semaphore, watch};
 use crate::auth::RateLimiter;
 use crate::config::{ProxyMode, Secrets, Validated};
 use crate::i18n::{self, Lang, op};
+use crate::mcon::Mailer;
 use crate::proxy_protocol::{self, Outcome};
 use crate::version::VersionInfo;
 
@@ -52,6 +53,15 @@ impl Listener {
 pub struct Runtime {
     pub config: Validated,
     pub secrets: Secrets,
+    /// `None` as long as M-Con is not configured.
+    pub mail: Option<Mailer>,
+}
+
+impl Runtime {
+    pub fn new(config: Validated, secrets: Secrets) -> Result<Self, String> {
+        let mail = Mailer::new(config.config.mail.as_ref(), &secrets)?;
+        Ok(Self { config, secrets, mail })
+    }
 }
 
 /// State shared by all connections.
@@ -86,13 +96,23 @@ pub struct Metrics {
     requests: [[AtomicU64; 5]; 2],
     rejected_peers: AtomicU64,
     proxy_errors: AtomicU64,
+    // Attempts to hand a message to M-Con, see `MAIL_RESULTS`
+    mails: [AtomicU64; 3],
 }
+
+const MAIL_RESULTS: [&str; 3] = ["accepted", "retry", "failed"];
 
 impl Metrics {
     fn record(&self, l: Listener, status: StatusCode) {
         let li = usize::from(l == Listener::Admin);
         let ci = usize::from(status.as_u16() / 100).saturating_sub(1).min(4);
         self.requests[li][ci].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_mail(&self, result: &str) {
+        if let Some(i) = MAIL_RESULTS.iter().position(|r| *r == result) {
+            self.mails[i].fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     fn render(&self) -> String {
@@ -114,6 +134,10 @@ impl Metrics {
         out.push_str(&format!("ppc_time_rejected_peers_total {}\n", self.rejected_peers.load(Ordering::Relaxed)));
         out.push_str("# TYPE ppc_time_proxy_protocol_errors_total counter\n");
         out.push_str(&format!("ppc_time_proxy_protocol_errors_total {}\n", self.proxy_errors.load(Ordering::Relaxed)));
+        out.push_str("# TYPE ppc_time_mails_total counter\n");
+        for (result, n) in MAIL_RESULTS.iter().zip(&self.mails) {
+            out.push_str(&format!("ppc_time_mails_total{{result=\"{result}\"}} {}\n", n.load(Ordering::Relaxed)));
+        }
         out
     }
 }
@@ -349,7 +373,8 @@ fn request_id(req: &Request<Incoming>) -> String {
 
 /// Public endpoints without sign-in and without tenant data.
 fn is_static_api(path: &str) -> bool {
-    matches!(path, "/api/v1/version" | "/api/v1/languages") || path.starts_with("/api/v1/i18n/")
+    matches!(path, "/api/v1/version" | "/api/v1/languages" | "/api/v1/auth/options")
+        || path.starts_with("/api/v1/i18n/")
 }
 
 async fn route(req: Request<Incoming>, kind: Listener, client: SocketAddr, state: &AppState) -> Resp {
@@ -377,6 +402,10 @@ async fn route(req: Request<Incoming>, kind: Listener, client: SocketAddr, state
             json_resp(StatusCode::OK, &json!(VersionInfo::new(db)))
         }
         "/api/v1/languages" => json_resp(StatusCode::OK, &i18n::languages_json()),
+        // What the sign-in page may offer.
+        "/api/v1/auth/options" => {
+            json_resp(StatusCode::OK, &json!({ "password_reset": state.runtime.load().mail.is_some() }))
+        }
         "/metrics" => {
             if !authorized(&req, &state.runtime.load().secrets.admin_token) {
                 let mut r = problem(StatusCode::UNAUTHORIZED, "unauthorized", "error.bearer_required");

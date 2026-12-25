@@ -4,13 +4,15 @@
 //! Members and invitations.
 //!
 //! An invitation is a token that is valid once. New people create their account with it,
-//! existing ones accept while signed in. Sending by email (M-Con) follows; until then
-//! the inviting person passes on the token themselves.
+//! existing ones accept while signed in. It is sent by email through M-Con; without M-Con, or if
+//! the inviting person wants it that way, they pass on the token themselves.
 
 use super::*;
 
 /// Validity of an invitation in days.
 const INVITE_DAYS: i32 = 7;
+/// How long sending is attempted: M-Con recognises repetitions for 24 hours by default.
+const MAIL_MINUTES: i32 = 23 * 60;
 
 const MEMBER_SQL: &str = "SELECT u.id, u.name, u.email, m.role, m.status, u.status = 'disabled' FROM membership m
      JOIN app_user u ON u.id = m.user_id WHERE m.organization_id = $1";
@@ -86,7 +88,8 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
 // ---------------------------------------------------------------- Invitations
 
 const INVITE_COLUMNS: &str =
-    "id, email, role, invited_by, ppc_time_rfc3339(created_at), ppc_time_rfc3339(expires_at), expires_at <= now()";
+    "id, email, role, invited_by, ppc_time_rfc3339(created_at), ppc_time_rfc3339(expires_at), expires_at <= now(),
+     (SELECT o.status FROM mail_outbox o WHERE o.kind = 'invitation' AND o.reference_id = invitation.id)";
 
 fn invite_json(r: &tokio_postgres::Row) -> Value {
     json!({
@@ -97,11 +100,13 @@ fn invite_json(r: &tokio_postgres::Row) -> Value {
         "created_at": r.get::<_, String>(4),
         "expires_at": r.get::<_, String>(5),
         "expired": r.get::<_, bool>(6),
+        // null: the link was passed on personally
+        "mail": r.get::<_, Option<String>>(7),
     })
 }
 
 /// Open invitations (neither accepted nor revoked).
-pub(super) async fn invitations(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
+pub(super) async fn invitations(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
     let m = enter_org(tx, s, org, Permission::ManageMembers).await?;
     let rows = tx
         .query(
@@ -114,7 +119,10 @@ pub(super) async fn invitations(tx: &Transaction<'_>, s: &Session, org: Uuid) ->
         )
         .await?;
     let list: Vec<Value> = rows.iter().map(invite_json).collect();
-    Ok(json_resp(StatusCode::OK, &json!({ "invitations": list })))
+    Ok(json_resp(
+        StatusCode::OK,
+        &json!({ "invitations": list, "mail_enabled": ctx.state.runtime.load().mail.is_some() }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -122,13 +130,9 @@ pub(super) async fn invitations(tx: &Transaction<'_>, s: &Session, org: Uuid) ->
 struct InviteReq {
     email: String,
     role: String,
-}
-
-/// Rough check; only delivery shows whether the address exists.
-fn valid_email(e: &str) -> bool {
-    e.len() <= 254
-        && !e.chars().any(|c| c.is_whitespace() || c.is_control())
-        && e.split_once('@').is_some_and(|(l, d)| !l.is_empty() && !d.is_empty() && !d.contains('@'))
+    /// `email` or `link`; default: by email if M-Con is configured.
+    #[serde(default)]
+    delivery: Option<String>,
 }
 
 /// Invites a person. An earlier open invitation to the same address lapses.
@@ -140,7 +144,16 @@ pub(super) async fn invite(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
         return Err(ApiError::forbidden());
     }
     let email = req.email.trim().to_lowercase();
-    if !valid_email(&email) {
+    let rt = ctx.state.runtime.load_full();
+    let mailer = match req.delivery.as_deref() {
+        None => rt.mail.as_ref(),
+        Some("link") => None,
+        Some("email") => {
+            Some(rt.mail.as_ref().ok_or_else(|| ApiError::unprocessable("mail_disabled", "error.mail_disabled"))?)
+        }
+        Some(_) => return Err(ApiError::unprocessable("invalid_value", "error.invalid_value")),
+    };
+    if !valid_address(&email) {
         return Err(ApiError::unprocessable("invalid_email", "error.invalid_email"));
     }
     // Row-level security only shows members of this tenant here; accounts of other
@@ -176,9 +189,28 @@ pub(super) async fn invite(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
             &[&m.org, &id, &email, &role.as_str(), &crypto::sha256_hex(token.as_bytes()), &s.user_id, &INVITE_DAYS],
         )
         .await?;
-    org_audit(tx, &m, s, "invitation.create", "invitation", id, json!({ "role": role.as_str() })).await?;
+    let delivery = if mailer.is_some() { "email" } else { "link" };
+    let payload = json!({ "role": role.as_str(), "delivery": delivery });
+    org_audit(tx, &m, s, "invitation.create", "invitation", id, payload).await?;
     let mut body = invite_json(&row);
-    body["token"] = json!(token);
+    if let Some(mailer) = mailer {
+        // The token only goes to the invited address, not to the inviting person.
+        let names = tx
+            .query_one(
+                "SELECT u.name, u.locale, o.name FROM app_user u, organization o WHERE u.id = $1 AND o.id = $2",
+                &[&s.user_id, &m.org],
+            )
+            .await?;
+        // The language of the invited person is unknown; the inviting person's is the best guess.
+        let lang = Lang::from_tag(names.get(1)).unwrap_or_else(Lang::fallback);
+        let link = format!("{}/#/invite/{token}", mailer.public_url);
+        let msg = mail::invitation(lang, names.get(0), names.get(2), &link, INVITE_DAYS);
+        let key = rt.secrets.data_key().ok_or(mail::MailError::NoKey)?;
+        mail::enqueue(tx, key, mailer, Some(m.org), id, &email, &msg, MAIL_MINUTES).await?;
+        body["mail"] = json!("queued");
+    } else {
+        body["token"] = json!(token);
+    }
     Ok(json_resp(StatusCode::CREATED, &body))
 }
 
@@ -189,6 +221,7 @@ async fn revoke(tx: &Transaction<'_>, m: &Member, s: &Session, id: Uuid, role: &
     }
     tx.execute("UPDATE invitation SET revoked_at = now() WHERE organization_id = $1 AND id = $2", &[&m.org, &id])
         .await?;
+    mail::cancel(tx, mail::Kind::Invitation, id).await?;
     org_audit(tx, m, s, "invitation.revoke", "invitation", id, json!({})).await
 }
 
@@ -334,19 +367,4 @@ pub(super) async fn accept(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> 
         return Err(ApiError::new(StatusCode::FORBIDDEN, "invitation_email", "error.invitation_email"));
     }
     join(tx, &c, s.user_id, false).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::valid_email;
-
-    #[test]
-    fn emails() {
-        for ok in ["a@b", "anna.b+c@ppc.at"] {
-            assert!(valid_email(ok), "{ok}");
-        }
-        for bad in ["", "@", "a@", "@b", "a", "a@b@c", "a b@c", "a@b\n"] {
-            assert!(!valid_email(bad), "{bad:?}");
-        }
-    }
 }

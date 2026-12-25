@@ -10,10 +10,11 @@ use std::process::ExitCode;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use ppc_time_server::admin;
 use ppc_time_server::audit::Verdict;
-use ppc_time_server::config::Config;
+use ppc_time_server::config::{Config, Secrets};
 use ppc_time_server::i18n::{self, op};
+use ppc_time_server::mcon::Mailer;
 use ppc_time_server::rbac::Role;
-use ppc_time_server::{db, version};
+use ppc_time_server::{db, mail, version};
 use uuid::Uuid;
 
 #[derive(Debug, Parser)]
@@ -68,6 +69,22 @@ enum Command {
     /// Check the audit hash chain
     #[command(subcommand)]
     Audit(AuditCommand),
+    /// Email through M-Con
+    #[command(subcommand)]
+    Mail(MailCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum MailCommand {
+    /// Hand a test message over to M-Con with the settings from the configuration
+    Test {
+        /// Recipient
+        #[arg(long)]
+        to: String,
+        /// Secrets file (TOML)
+        #[arg(long, default_value = "/etc/ppc-time/secrets.toml")]
+        secrets: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -169,6 +186,21 @@ fn read_password() -> Result<String, String> {
     Ok(pw)
 }
 
+/// Sends a message directly, without outbox and database, so that every error is visible at once.
+async fn test_mail(cfg: &Config, secrets: &std::path::Path, to: &str) -> Result<(), String> {
+    if !mail::valid_address(to) {
+        return Err(op("err.email", &[]));
+    }
+    let secrets = Secrets::load(secrets).map_err(|e| e.to_string())?;
+    let mailer = Mailer::new(cfg.mail.as_ref(), &secrets)?.ok_or_else(|| op("cli.mail_off", &[]))?;
+    let body =
+        mail::request_body(&mailer.from, to, "test", "PPC-Time", &op("cli.mail_text", &[("url", &mailer.public_url)]));
+    let key = format!("ppc-time:test:{}", Uuid::now_v7());
+    let accepted = mailer.send(&key, body).await.map_err(|e| op("cli.mail_refused", &[("error", &e)]))?;
+    println!("{}", op("cli.mail_accepted", &[("id", &accepted.id), ("state", &accepted.state)]));
+    Ok(())
+}
+
 /// Aligned columns with a heading. Control characters in stored texts must not reach the terminal.
 fn table(head: &[&str], rows: &[Vec<String>]) -> String {
     let clean = |s: &str| s.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect::<String>();
@@ -212,6 +244,9 @@ fn main() -> ExitCode {
         }
     };
     let result = rt.block_on(async {
+        if let Command::Mail(MailCommand::Test { to, secrets }) = &args.command {
+            return test_mail(&cfg, secrets, to).await;
+        }
         let mut client = db::connect(&cfg.database, &cfg.database.owner_role).await.map_err(|e| e.to_string())?;
         match args.command {
             Command::Migrate => {
@@ -299,6 +334,7 @@ fn main() -> ExitCode {
                     }
                 }
             }
+            Command::Mail(_) => {} // handled above
             Command::Audit(AuditCommand::Verify { org, system: _ }) => {
                 match admin::verify_audit(&mut client, org).await.map_err(|e| e.to_string())? {
                     Verdict::Ok { entries } => println!("{}", op("cli.audit_ok", &[("entries", &entries)])),

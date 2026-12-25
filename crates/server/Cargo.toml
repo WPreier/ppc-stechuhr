@@ -27,6 +27,8 @@ tracing.workspace = true
 thiserror.workspace = true
 arc-swap.workspace = true
 ring.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
 uuid.workspace = true
 argon2.workspace = true
 

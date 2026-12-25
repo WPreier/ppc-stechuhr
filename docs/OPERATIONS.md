@@ -123,6 +123,7 @@ Log evaluations should rely on fields, not on message texts.
 
 - `/healthz`, `/readyz`, `/version` without a token (loopback/admin port only), `/metrics` with a bearer token.
 - Important metrics: requests by status, latency histogram, open timers, sync backlog, DB connections and latency, DB size, last successful backup, M-Con outbox, time deviation.
+- Emails: `ppc_time_mails_total{result="accepted|retry|failed"}`; a growing `retry` means that M-Con is not reachable or refuses the signature. The reason is in the log and in `mail_outbox.last_error`. Test: `ppc-time-ctl mail test --to …`.
 - Alerts: backup older than 2 h, `/readyz` red, error rate > 1 %, certificate valid < 14 days, disk > 80 %.
 - Logs: journald (JSON), retention according to the data protection concept.
 

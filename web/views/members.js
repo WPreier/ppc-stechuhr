@@ -11,6 +11,7 @@ export async function membersView(app) {
   const assignable = ROLES.filter((r) => r !== "owner" || app.org.role === "owner");
   const members = h("ul.rows");
   const invitations = h("div");
+  let mailEnabled = false;
   const roleSelect = (value) => select(assignable.map((r) => [r, t(`ui.role.${r}`)]), value);
 
   async function load() {
@@ -18,6 +19,7 @@ export async function membersView(app) {
       api.get(app.path("/members")),
       manage ? api.get(app.path("/invitations")) : { invitations: [] },
     ]);
+    mailEnabled = Boolean(open.mail_enabled);
     members.replaceChildren(...list.members.map(memberRow));
     invitations.replaceChildren(
       open.invitations.length
@@ -79,6 +81,7 @@ export async function membersView(app) {
           {},
           `${t(`ui.role.${i.role}`)} · `,
           i.expired ? t("ui.invitations.expired") : t("ui.invitations.expires", { date: app.date(i.expires_at) }),
+          i.mail && ` · ${t(`ui.mail.${i.mail}`)}`,
         ),
       ),
       assignable.includes(i.role) &&
@@ -104,21 +107,30 @@ export async function membersView(app) {
   function invite() {
     const email = h("input", { type: "email", required: true, maxlength: "254" });
     const role = roleSelect("member");
+    const delivery = select([["email", t("ui.invitations.by_email")], ["link", t("ui.invitations.by_link")]], "email");
     let created;
     const el = formDialog(
       t,
       { title: t("ui.invitations.new"), label: t("ui.invitations.new") },
       async () => {
-        created = await api.post(app.path("/invitations"), { email: email.value, role: role.value });
+        created = await api.post(app.path("/invitations"), {
+          email: email.value,
+          role: role.value,
+          delivery: mailEnabled ? delivery.value : "link",
+        });
         await load();
       },
       field(t("ui.login.email"), email),
       field(t("ui.members.role"), role),
+      mailEnabled && field(t("ui.invitations.delivery"), delivery),
     );
-    el.addEventListener("close", () => created && showLink(created));
+    el.addEventListener("close", () => {
+      if (created?.token) showLink(created);
+      else if (created) toast(t("ui.invitations.sent", { email: created.email }));
+    });
   }
 
-  /** The token is shown only once; until it is sent by email, the link itself is passed on. */
+  /** The token is shown only once; the inviting person passes on the link. */
   function showLink({ email, token, expires_at: expires }) {
     const link = `${location.origin}/#/invite/${token}`;
     const input = h("input", { type: "text", readonly: true, value: link, onfocus: (e) => e.target.select() });

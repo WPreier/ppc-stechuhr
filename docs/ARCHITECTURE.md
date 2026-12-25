@@ -58,7 +58,8 @@ crates/server/
   store                 PostgreSQL (tokio-postgres), migrations, tenant context (RLS)
   audit                 hash chain, export, verification
   report, pdf           CSV and PDF files for reports; own PDF writer, embedded font Roboto
-  mcon                  M-Con client (HMAC v2) + webhook receiver (webhook v2)
+  mcon                  M-Con client (HMAC v2, TLS) + check of incoming webhooks (webhook v2)
+  mail                  texts, outbox with retries, reminders of running timers
   altcha                ALTCHA verification (compatible with tannbru)
   acmehook              receiver for the secure-acme-dns webhook (X-Signature-256)
   mcp                   MCP server (Streamable HTTP), tools with user rights
