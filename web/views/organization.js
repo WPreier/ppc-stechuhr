@@ -1,9 +1,9 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-/** Settings of the organisation: mandatory fields of time entries and location stamps. */
+/** Settings of the organisation: mandatory fields of time entries, location stamps, reminder of a running timer. */
 
-import { check, form, h, toast } from "../ui.js";
+import { check, field, form, h, select, toast } from "../ui.js";
 
 export async function organizationView(app) {
   const { t, api } = app;
@@ -15,6 +15,9 @@ export async function organizationView(app) {
     box("require_description", t("ui.timer.description")),
   ];
   const location = box("location_stamping", t("ui.org.location"));
+  const hours = Array.from({ length: 24 }, (_, i) => [i + 1, `${i + 1} h`]);
+  const reminder = select([[null, t("ui.org.reminder_off")], ...hours], saved.timer_reminder_hours);
+  const reminderHours = () => (reminder.value ? Number(reminder.value) : null);
   const [project, task, description] = required.map(([, c]) => c.el);
   task.append(h("span.hint", {}, t("ui.org.task_hint")));
 
@@ -29,8 +32,10 @@ export async function organizationView(app) {
         const changed = [...required, location]
           .filter(([name, c]) => c.input.checked !== saved[name])
           .map(([name, c]) => [name, c.input.checked]);
+        if (reminderHours() !== saved.timer_reminder_hours) changed.push(["timer_reminder_hours", reminderHours()]);
         if (changed.length) saved = await api.patch(app.path("/settings"), Object.fromEntries(changed));
         for (const [name, c] of [...required, location]) c.input.checked = saved[name];
+        reminder.value = saved.timer_reminder_hours ?? "";
         toast(t("ui.common.saved"));
       },
       h(
@@ -49,6 +54,15 @@ export async function organizationView(app) {
         h("p", {}, t("ui.org.location_hint")),
         location[1].el,
       ),
+      // Without M-Con nothing is sent, so there is nothing to set.
+      saved.mail_enabled &&
+        h(
+          "section.card",
+          { role: "group", "aria-labelledby": "org-reminder" },
+          h("h2", { id: "org-reminder" }, t("ui.org.reminder")),
+          h("p", {}, t("ui.org.reminder_hint")),
+          field(t("ui.org.reminder_after"), reminder),
+        ),
     ),
   );
 }

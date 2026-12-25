@@ -78,10 +78,18 @@ membership, so every tenant always keeps an owner.
 **Invitations (0.2.3):** 256-bit token, stored only as SHA-256, valid for 7 days and once. If the
 inviting person loses the necessary rights, the invitation lapses. An existing account joins only
 while signed in and with the same e-mail address; a password is never overwritten.
-**Residual risk until sending through M-Con:** the token is in the response to the inviting person.
-The e-mail address therefore counts as unconfirmed, and anyone who may invite can create the account
-for a new address themselves or find out whether an address already has an account. With M-Con the
-token goes only to the invited address.
+By email (since 0.2.15, needs M-Con) the token goes only to the invited address, not to the inviting person.
+**Residual risk with `delivery: "link"`**, which is the only way without M-Con: the inviting person sees the token, so the address
+counts as unconfirmed and they can create the account for a new address themselves. Whoever may invite can also find out whether an
+address already has an account.
+
+**Password reset (0.2.15):** 256-bit token, stored only as SHA-256, valid for 60 minutes and once. The answer does not reveal whether
+an account exists (same content, fixed duration); at most three links per account and hour, plus the rate limit per IP. Success ends
+all sessions; the second factor stays necessary, so a mailbox alone is not enough where TOTP is set up.
+**Residual risk:** without TOTP whoever reads the mailbox, or the message archive of M-Con, can take over the account.
+
+**Emails (0.2.15):** plain text without tracking. Until M-Con has accepted a message its body is encrypted in the outbox
+(ChaCha20-Poly1305 with `data_key`), afterwards it is deleted; the status is kept for 90 days.
 
 - Every query is bound to `organization_id` (tenant separation in the store, not only in the handler) and additionally enforced by PostgreSQL row-level security; tests check every endpoint for foreign access (IDOR).
 - Database access only through the Unix socket with peer auth; the operating role `ppc_time_app` may not use DDL, `TRUNCATE`, or `DELETE` on `audit_log`, and does not bypass RLS.
@@ -102,8 +110,8 @@ token goes only to the invited address.
 |-------|------------|
 | Client → SeDat | TLS 1.3 (1.2 only with AEAD), hybrid PQ KEX `X25519MLKEM768`, HSTS preload, certificate via ACME DNS-01 |
 | SeDat → ppc-timed / Seda | loopback + PROXY v2, peer allowlist; on separate hosts: mTLS (certificates via secure-acme-dns / internal CA) |
-| ppc-timed → M-Con | HMAC v2 (`mcon-request-v2`), nonce, Idempotency-Key, HTTPS or literal loopback |
-| M-Con / secure-acme-dns → ppc-timed (webhooks) | HMAC-SHA256 signature, time window, deduplication |
+| ppc-timed → M-Con | HMAC v2 (`mcon-request-v2`), nonce, Idempotency-Key, TLS 1.3 with a checked certificate or literal loopback |
+| M-Con / secure-acme-dns → ppc-timed (webhooks) | HMAC-SHA256 signature, time window, idempotent processing |
 | Apps → server | TLS, optional public-key pinning (SPKI, with a backup key), signed sync events |
 | Data at rest | file-system encryption (LUKS) recommended; backups with AES-256-GCM through the crypto provider, keys offline |
 

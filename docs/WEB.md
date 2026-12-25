@@ -13,16 +13,17 @@ needs no third-party libraries and no build step, and is served by Seda in produ
 | Page | Content | Visible to |
 |------|---------|------------|
 | Sign-in | email, password, one-time code (only if set up), language selection | everyone |
+| Forgotten password `#/reset`, `#/reset/{token}` | request a link by email, choose a new password; only if email is set up | everyone |
 | Invitation `#/invite/{token}` | create a new account or join with an existing one | whoever has the link |
 | Time tracking | clock in, break, clock out; day strip; timer; time entries per week: add, change, void, continue | everyone except kiosk |
 | – other people's times | choose the person; add, change and void with a reason | owner, admin, manager; accounting read-only |
 | Timesheet `#/timesheet` | hours of a week per project, task and day in one table; add rows; description and exact times per cell | everyone except kiosk; own times only |
 | Reports | hours by person, client, project, task, week or day, or single entries; filter by period, person, client, project; save as PDF or CSV | everyone except kiosk; other people's times only for owner, admin, manager, accounting |
 | Projects, clients, tags | create, change, archive; tasks per project | owner, admin, manager |
-| Members | role and status; create and revoke invitation links | owner, admin; manager and accounting read-only |
+| Members | role and status; invite by email or with a link to pass on, delivery status, revoke | owner, admin; manager and accounting read-only |
 | Header of every page | switch the language (globe); when signed in, the choice is stored in the account | everyone |
 | Settings | language, password, second factor with QR code | everyone |
-| Organisation `#/organization` | mandatory fields (project, task, description), allow location stamps | owner, admin |
+| Organisation `#/organization` | mandatory fields (project, task, description), allow location stamps, reminder of running timers (only if email is set up) | owner, admin |
 
 The interface only hides what a role may not do; the server always checks.
 
@@ -47,7 +48,7 @@ The interface only hides what a role may not do; the server always checks.
 - The session cookie is `HttpOnly` and invisible to scripts. `localStorage` holds only the CSRF token (worthless without the cookie), the language, the chosen organisation and the location choice.
 - Input reaches the page only as text nodes; `innerHTML` and `eval` are ruled out by a test, inline scripts and inline styles by the Content Security Policy ([SECURITY.md](SECURITY.md)).
 - The QR code for the second factor is created in the browser (`web/qr.js`); the secret goes to no third-party service.
-- The invitation token is in the fragment of the address and therefore appears in no server log.
+- The tokens for invitations and password resets are in the fragment of the address and therefore appear in no server log.
 - Expired or ended sessions lead back to the sign-in page.
 
 ## 4. Without a network

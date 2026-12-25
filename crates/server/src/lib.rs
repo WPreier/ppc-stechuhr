@@ -14,6 +14,8 @@ pub mod crypto;
 pub mod db;
 pub mod http;
 pub mod i18n;
+pub mod mail;
+pub mod mcon;
 pub mod net;
 pub mod password;
 pub mod pdf;

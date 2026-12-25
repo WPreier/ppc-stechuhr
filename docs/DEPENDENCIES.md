@@ -58,7 +58,7 @@ Status: **planned** = not in the code yet; the K1–K8 review is completed in th
 |-------|---------|---------|------------|------|
 | `tokio` (rt-multi-thread, net, time, sync, signal) | MIT | async runtime | ✔ SeDat | – (platform standard) |
 | `hyper` + `hyper-util` + `http` + `http-body-util` + `bytes` | MIT | HTTP/1.1 server behind SeDat | ✔ SeDat | Seda pattern (synchronous server) |
-| `rustls` + `tokio-rustls` | Apache-2.0/MIT/ISC | internal mTLS endpoints only (admin) | ✔ SeDat | – |
+| `rustls` 0.23 + `tokio-rustls` 0.26 — **in use since 0.2.15** | Apache-2.0/MIT/ISC | TLS client for M-Con; later internal mTLS endpoints. Without default features, only `ring` and `std`, TLS 1.3 only; review below | ✔ SeDat | M-Con on loopback of the same host needs no TLS |
 | Crypto provider: **`ring`** (decided) | Apache-2.0 + ISC | SHA-256, HMAC, ECDSA P256 verify, Ed25519, AES-256-GCM, randomness; also as the `rustls` provider (feature `ring`) | – (SeDat uses aws-lc-rs) | `aws-lc-rs`, if its licence review turns out positive |
 | `argon2` 0.6 (RustCrypto) — **in use since 0.2.0** | MIT/Apache-2.0 | password hashing Argon2id; without default features (no `password-hash`, no `rand`), only `alloc` + `zeroize`. Transitive: `blake2`, `digest`, `base64ct`, `cpufeatures`, `zeroize` (all RustCrypto, MIT/Apache-2.0). PHC string format implemented in-house | – | `scrypt` (RustCrypto) |
 | `tokio-postgres` + `postgres-types` | MIT/Apache-2.0 | PostgreSQL client (Unix socket, without the TLS feature) | – | `sqlx` (MIT/Apache-2.0) |
@@ -83,6 +83,23 @@ public TLS connection and does not need SeDat's PQ key exchange.
 comes in transitively (`rustls` with `default-features = false`, feature `ring`).
 The review of SeDat/`aws-lc-rs` runs separately and only changes this decision if it
 gives a reason for a uniform provider.
+
+**Review of `rustls`/`tokio-rustls` (2026-12-25, for 0.2.15):**
+
+| # | Result |
+|---|--------|
+| K1 | Apache-2.0 OR ISC OR MIT. Transitive: `rustls-webpki` (ISC), `rustls-pki-types` (MIT OR Apache-2.0), `untrusted` (ISC), `subtle` (BSD-3-Clause), `once_cell`, `zeroize`, `log` (MIT OR Apache-2.0) |
+| K2 | TLS must not be written in-house; M-Con demands it as soon as it does not listen on loopback |
+| K3 | rustls project with several maintainers, regular releases |
+| K4 | `cargo deny` clean. `rustls` forbids `unsafe` in its own code; the cryptography is in `ring`, which was already in use |
+| K5 | 0.23 has been the stable version line for years; the API in use is limited to `crates/server/src/mcon.rs` |
+| K6 | no default features, so no `aws-lc-rs`, no TLS 1.2, no logging |
+| K7 | crates.io, `Cargo.lock` |
+| K8 | operate M-Con on loopback, or a TLS proxy on the same host |
+
+Note: `rustls` marks its built-in `ring` provider as deprecated since 0.23.48 because it has no post-quantum key exchange. It still
+works and stays in use because of the decision above; the next major version of `rustls` needs a new look at the provider. The
+trusted CAs come from the operating system (`mail.ca_file`), not from a crate.
 
 Deliberately **implemented in-house** (small, testable, fuzzed): PROXY v1/v2 parser, router,
 UUIDv7 generation, TOTP (RFC 6238, since 0.2.0), Base32/Base64/hex, PHC format for Argon2id, ALTCHA verification, HMAC v2 signatures for M-Con, Prometheus text format,

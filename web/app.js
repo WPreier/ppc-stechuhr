@@ -12,6 +12,7 @@ import { loginView } from "./views/login.js";
 import { membersView } from "./views/members.js";
 import { organizationView } from "./views/organization.js";
 import { reportsView } from "./views/reports.js";
+import { resetView } from "./views/reset.js";
 import { settingsView } from "./views/settings.js";
 import { timeView } from "./views/time.js";
 import { timesheetView } from "./views/timesheet.js";
@@ -219,6 +220,12 @@ class App {
     const invite = location.hash.match(/^#\/invite\/([0-9a-f]{64})$/);
     if (invite) {
       this.#root.replaceChildren(inviteView(this, invite[1]));
+      return;
+    }
+    // As with the invitation, the token in the fragment reaches neither server logs nor referrers.
+    const reset = location.hash.match(/^#\/reset(?:\/([0-9a-f]{64}))?$/);
+    if (reset) {
+      this.#root.replaceChildren(resetView(this, reset[1]));
       return;
     }
     if (!this.me) {

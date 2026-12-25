@@ -106,7 +106,7 @@ async fn serve(t: &common::TestDb) -> (SocketAddr, watch::Sender<bool>) {
     let key = crypto::hex_encode(&crypto::random::<32>().unwrap());
     let secrets =
         Secrets::parse(&format!("admin_token = \"{}\"\ndata_key = \"{key}\"", "x".repeat(40)), Path::new("s")).unwrap();
-    let state = Arc::new(AppState::new(Runtime { config, secrets }, Some(db::app_pool(&t.cfg).unwrap())));
+    let state = Arc::new(AppState::new(Runtime::new(config, secrets).unwrap(), Some(db::app_pool(&t.cfg).unwrap())));
     let (stop, rx) = watch::channel(false);
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
@@ -1037,7 +1037,8 @@ async fn settings() {
 
     // --- Reading and changing
     let r = e.org(&anna, "GET", "settings", Value::Null).await;
-    let off = json!({ "location_stamping": false, "require_project": false, "require_task": false, "require_description": false });
+    let off = json!({ "location_stamping": false, "require_project": false, "require_task": false, "require_description": false,
+                      "timer_reminder_hours": 10, "mail_enabled": false });
     assert_eq!((r.status, &r.body), (200, &off));
     for who in [&anna, &lead] {
         check!(e.org(who, "PATCH", "settings", json!({ "require_project": true })).await, 403, "forbidden");

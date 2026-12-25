@@ -34,6 +34,9 @@ Base `/api/v1`, reachable only through SeDat. Errors as RFC 9457 with a stable `
 | `GET` | `/i18n/{code}` | – | text catalogue of one language |
 | `POST` | `/auth/login` | – | `{email, password, totp?, client: "web"\|"app"}`. Browser: cookie + `csrf_token`; app: `token` |
 | `POST` | `/auth/logout` | session | end the session (browser: the cookie is deleted) |
+| `GET` | `/auth/options` | – | `{password_reset}`: whether a forgotten password can be reset by email |
+| `POST` | `/auth/password-reset` | – | `{email}`: send a link; always 202, 404 if email is not set up |
+| `POST` | `/auth/password-reset/confirm` | – | `{token, password}`: set the new password; ends all sessions |
 | `GET` | `/me` | session | profile, `mfa_enabled`, memberships |
 | `PATCH` | `/me` | session | `{locale}`, e.g. `sl` or `de-AT`; returns the profile. Not supported: 422 `invalid_locale` |
 | `POST` | `/me/password` | session | `{current_password, new_password}`; ends all other sessions |
@@ -60,14 +63,15 @@ Base `/api/v1`, reachable only through SeDat. Errors as RFC 9457 with a stable `
 | `PATCH` | `/orgs/{org}/clients/{id}`, `/tags/{id}` | `ManageProjects` | `{name?, archived?}` |
 | `GET` | `/orgs/{org}/reports/summary?from=&to=&group=&then=` | `TrackOwn`, other people `ViewTeam` | hours grouped by `person`, `client`, `project` (default), `task`, `week` or `day`, optionally with a second level `then` |
 | `GET` | `/orgs/{org}/reports/detailed?from=&to=` | `TrackOwn`, other people `ViewTeam` | single entries with names |
-| `GET` | `/orgs/{org}/settings` | `TrackOwn` | settings of the tenant: `location_stamping`, `require_project`, `require_task`, `require_description` |
+| `GET` | `/orgs/{org}/settings` | `TrackOwn` | settings of the tenant: `location_stamping`, `require_project`, `require_task`, `require_description`, `timer_reminder_hours` (1 to 24 or `null`); read-only: `mail_enabled` |
 | `PATCH` | `/orgs/{org}/settings` | `ManageOrg` | the same fields, all optional; returns the settings |
 | `GET` | `/orgs/{org}/members` | `ViewTeam` | members with role, status and `account_disabled` (disabled by operations for all tenants) |
 | `PATCH` | `/orgs/{org}/members/{user_id}` | `ManageMembers` | `{role?, status?: "active"\|"disabled"}` |
-| `GET` | `/orgs/{org}/invitations` | `ManageMembers` | open invitations |
-| `POST` | `/orgs/{org}/invitations` | `ManageMembers` | `{email, role}`; the response contains `token` once |
+| `GET` | `/orgs/{org}/invitations` | `ManageMembers` | open invitations with the delivery status `mail` (`queued`, `accepted`, `sent`, `blocked`, `failed` or `null`); `mail_enabled` |
+| `POST` | `/orgs/{org}/invitations` | `ManageMembers` | `{email, role, delivery?: "email"\|"link"}`; with `link` the response contains `token` once |
 | `POST` | `/orgs/{org}/invitations/{id}/revoke` | `ManageMembers` | revoke an invitation |
 | `POST` | `/invitations/accept` | – | `{token, name, password}`: create a new account and join |
+| `POST` | `/hooks/mcon` | HMAC signature | delivery reports from M-Con ([INTEGRATIONS.md](INTEGRATIONS.md)) |
 | `POST` | `/me/invitations/accept` | session | `{token}`: join with an existing account |
 
 Rules:
@@ -79,7 +83,7 @@ Rules:
 - **Stamp transitions:** `in` only when absent, `break_start` only while working, `break_end` only during a break, `out` from work or break; otherwise 409 `invalid_transition`. Location only with `in`/`out` and only if the tenant allows location stamping (otherwise 422 `location_disabled`).
 - **Times** as RFC 3339; responses always in UTC with microseconds. Encode `+` as `%2B` in query parameters.
 - **Foreign tenants** and tenants without a membership answer with 404.
-- **PATCH:** fields that are not named stay unchanged. `null` is only allowed for `project_id`, `task_id` and `client_id` and removes the reference. If the project changes without a new `task_id`, the task is dropped. `billable` stays unchanged when the project changes.
+- **PATCH:** fields that are not named stay unchanged. `null` is only allowed for `project_id`, `task_id` and `client_id`, where it removes the reference, and for `timer_reminder_hours`, where it switches the reminder off. If the project changes without a new `task_id`, the task is dropped. `billable` stays unchanged when the project changes.
 - **Time entries:** end after start (422 `invalid_range`), not in the future (422 `in_future`, one minute of tolerance), no overlap with other entries or the running timer of the person the time belongs to (409 `time_entry_overlap`). Setting `end_at` on the running timer stops it. `user_id` must be a member of the tenant (otherwise 422 `invalid_reference`); disabled members are allowed so that their last hours can be entered.
 - **Mandatory fields:** if the tenant demands project, task or description, an entry without them can neither be added nor changed and a timer cannot be stopped (422 `missing_field`). The task is only demanded if the project has tasks that are not archived. A timer may be started and changed without them; they are checked as soon as the entry has an end. Existing entries stay as they are until someone changes them; voiding is always possible.
 - **Reason:** 3 to 500 characters, mandatory when voiding and when adding, changing or voiding for other people (422 `reason_required`); it is recorded in the audit chain together with whoever made the change. Voided entries can no longer be changed (409 `voided`). The old and new value of every changed field are in the audit chain.
@@ -88,6 +92,8 @@ Rules:
 - **Archiving:** `archived: true` hides master data and blocks it for new references (422 `archived` for projects, otherwise `invalid_reference`); existing entries keep it, `false` brings it back. Projects of an archived client stay active. Nothing is deleted.
 - **Members:** nobody can change their own membership (409 `own_membership`); only an owner changes an owner. Role and status take effect with the next request. A running timer keeps running when a member is disabled and has to be ended with `PATCH`.
 - **Invitations:** valid for 7 days and once; a new invitation to the same address replaces the open one. It is only valid while the inviting person may still assign the role (otherwise 422 `invitation_invalid`). If the address already has an account: 409 `account_exists`, then sign in and use `/me/invitations/accept`; the address has to match (403 `invitation_email`). Accepting counts towards the sign-in rate limit.
+- **Delivery of invitations:** `email` is the default if email is set up, otherwise `link`. With `email` the token goes only to the invited address and is not in the response. `email` without M-Con: 422 `mail_disabled`. Revoking cancels a message that has not been sent yet.
+- **Password reset:** the answer is the same and takes the same time whether or not the account exists. At most three links per account and hour, each valid for 60 minutes; using one invalidates the others. Expired, used or unknown: 422 `reset_invalid`; a password that is too weak (422 `weak_password`) does not use up the link. A lock after failed attempts is removed, the second factor stays. Both calls count towards the sign-in rate limit.
 - Body at most 64 KiB, only `application/json`.
 
 ## Resources (plan, excerpt)
@@ -105,7 +111,6 @@ Rules:
 | `POST` | `/devices/register` | device registration (public key, attestation) |
 | `POST` | `/sync/events` | offline events (batch, signed) |
 | `GET` | `/sync/changes?since=…` | changes for apps |
-| `POST` | `/hooks/mcon` | incoming M-Con webhook |
 | `POST` | `/hooks/acme` | incoming secure-acme-dns webhook (internal only) |
 
 Admin port (loopback): `/healthz`, `/readyz`, `/version`, `/metrics`, `/admin/v1/…`.

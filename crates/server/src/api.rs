@@ -26,7 +26,8 @@ use crate::config::AuthConfig;
 use crate::crypto;
 use crate::db;
 use crate::http::{AppState, json_resp, problem, problem_with};
-use crate::i18n::{self, op};
+use crate::i18n::{self, Lang, op};
+use crate::mail::{self, valid_address};
 use crate::password::{self, PasswordError};
 use crate::rbac::{Permission, Role};
 use crate::totp;
@@ -35,6 +36,7 @@ mod catalog;
 mod entries;
 mod members;
 mod reports;
+mod reset;
 mod settings;
 
 use catalog::Kind as Catalog;
@@ -43,6 +45,8 @@ type Resp = Response<Full<Bytes>>;
 
 /// Largest allowed request body.
 pub const MAX_BODY: usize = 64 * 1024;
+/// How long the answer to a password reset request takes, well above the work behind it.
+const RESET_ANSWER_TIME: std::time::Duration = std::time::Duration::from_millis(500);
 /// Maximum number of rows in lists.
 const LIST_LIMIT: i64 = 1000;
 
@@ -151,11 +155,23 @@ impl From<crypto::CryptoError> for ApiError {
     }
 }
 
+impl From<mail::MailError> for ApiError {
+    fn from(e: mail::MailError) -> Self {
+        match e {
+            mail::MailError::Db(e) => e.into(),
+            e => Self::internal("log.what.mail", &e),
+        }
+    }
+}
+
 type ApiResult = Result<Resp, ApiError>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Route {
     Login,
+    ResetRequest,
+    ResetConfirm,
+    MconHook,
     Logout,
     Me,
     Password,
@@ -194,6 +210,9 @@ impl Route {
         Some(match segs.as_slice() {
             ["auth", "login"] => Self::Login,
             ["auth", "logout"] => Self::Logout,
+            ["auth", "password-reset"] => Self::ResetRequest,
+            ["auth", "password-reset", "confirm"] => Self::ResetConfirm,
+            ["hooks", "mcon"] => Self::MconHook,
             ["me"] => Self::Me,
             ["me", "password"] => Self::Password,
             ["me", "totp", "setup"] => Self::TotpSetup,
@@ -287,7 +306,13 @@ pub async fn handle(req: Request<Incoming>, client: SocketAddr, state: &AppState
         body,
         ip: client.ip(),
     };
-    match dispatch(route, &ctx).await {
+    let started = tokio::time::Instant::now();
+    let result = dispatch(route, &ctx).await;
+    if route == Route::ResetRequest {
+        // Existing accounts need more work; the time taken must not give them away.
+        tokio::time::sleep_until(started + RESET_ANSWER_TIME).await;
+    }
+    match result {
         Ok(r) => r,
         Err(e) => e.into_response(),
     }
@@ -427,15 +452,23 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         }
         return result;
     }
-    if route == Route::AcceptNew {
-        let resp = members::accept_new(ctx, &tx).await?;
+    let without_session = match route {
+        Route::AcceptNew => Some(members::accept_new(ctx, &tx).await?),
+        Route::ResetRequest => Some(reset::request(ctx, &tx).await?),
+        Route::ResetConfirm => Some(reset::confirm(ctx, &tx).await?),
+        Route::MconHook => Some(reset::hook(ctx, &tx).await?),
+        _ => None,
+    };
+    if let Some(resp) = without_session {
         tx.commit().await?;
         return Ok(resp);
     }
     let session = authenticate(ctx, &tx).await?;
     let get = ctx.method == Method::GET;
     let resp = match route {
-        Route::Login | Route::AcceptNew => unreachable_route(),
+        Route::Login | Route::AcceptNew | Route::ResetRequest | Route::ResetConfirm | Route::MconHook => {
+            unreachable_route()
+        }
         Route::Logout => logout(ctx, &tx, &session).await,
         Route::Me if ctx.method == Method::PATCH => me_update(ctx, &tx, &session).await,
         Route::Me => me(&tx, &session).await,
@@ -466,11 +499,11 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::Tag(org, id) => catalog::update(ctx, &tx, &session, org, Catalog::Tag, id).await,
         Route::Members(org) => members::list(&tx, &session, org).await,
         Route::Member(org, user) => members::update(ctx, &tx, &session, org, user).await,
-        Route::Invitations(org) if get => members::invitations(&tx, &session, org).await,
+        Route::Invitations(org) if get => members::invitations(ctx, &tx, &session, org).await,
         Route::Invitations(org) => members::invite(ctx, &tx, &session, org).await,
         Route::InvitationRevoke(org, id) => members::invitation_revoke(&tx, &session, org, id).await,
         Route::Report(org, view) => reports::get(ctx, &tx, &session, org, view).await,
-        Route::Settings(org) if get => settings::get(&tx, &session, org).await,
+        Route::Settings(org) if get => settings::get(ctx, &tx, &session, org).await,
         Route::Settings(org) => settings::update(ctx, &tx, &session, org).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;

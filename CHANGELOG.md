@@ -12,6 +12,22 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.15] - 2026-12-25
+
+### Added
+
+- Emails through M-Con, off until `[mail]` and `mcon_secret` are configured ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md), section 3):
+  - Invitations go directly to the invited address; the list shows whether they arrived. Passing on a link remains possible.
+  - "Forgotten password?" on the sign-in page sends a link that is valid for one hour.
+  - One reminder per timer that runs longer than 10 hours; the organisation settings change the limit or switch it off.
+- `ppc-time-ctl mail test --to …` checks the connection to M-Con.
+- `/auth/options`, `/auth/password-reset`, `/auth/password-reset/confirm`, `/hooks/mcon` ([docs/API.md](docs/API.md)).
+
+### Changed
+
+- Schema 0006: outbox, password resets and the limit for the reminder. Older versions do not start with it.
+- New dependencies `rustls` and `tokio-rustls` with `ring`, only for the connection to M-Con ([docs/DEPENDENCIES.md](docs/DEPENDENCIES.md)).
+
 ## [0.2.14] - 2026-12-25
 
 ### Added

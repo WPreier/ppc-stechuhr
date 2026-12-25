@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/server", "crates/ppc-timed", "crates/ppc-time-ctl"]
 
 [workspace.package]
-version = "0.2.14"
+version = "0.2.15"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
@@ -15,7 +15,7 @@ repository = "https://github.com/WPreier/ppc-time"
 [workspace.dependencies]
 ppc-time-server = { path = "crates/server" }
 tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal"] }
-hyper = { version = "1.13", default-features = false, features = ["server", "http1"] }
+hyper = { version = "1.13", default-features = false, features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
 http-body-util = "0.1.5"
 http = "1.6"
@@ -32,6 +32,8 @@ thiserror = "2.0"
 arc-swap = "1.9"
 ring = { version = "0.17", default-features = false, features = ["std"] }
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 uuid = { version = "1.29", default-features = false, features = ["std", "v4", "v7", "serde"] }
 
 [workspace.lints.rust]

@@ -344,3 +344,22 @@ python3 /opt/ppc-time/deploy/setup-web --apply
   older copy of the script does not do that yet: replace it with the block in part B.
 - `systemctl reload seda` is not enough on kmbhelp: `/var/lib/seda` belongs to root, Seda runs as `seda` and cannot
   store the active configuration there. It then keeps the old files, and systemd still reports success.
+
+## Part G — email through M-Con (optional, from 0.2.15)
+
+Until this is set up, nothing is sent and everything works as before. Values and files: [INTEGRATIONS.md, section 3](INTEGRATIONS.md#3-m-con-email).
+Enter the secrets directly on the server, never in a chat or in Git.
+
+```bash
+head -c 32 /dev/urandom | base64      # once for hmac_secret = mcon_secret
+head -c 32 /dev/urandom | base64      # once for webhook_secret = mcon_webhook_secret
+# M-Con: client ppc-time in mcon.yaml and secrets.yaml, then restart M-Con
+# PPC-Time: [mail] in /etc/ppc-time/ppc-time.toml, both secrets in /etc/ppc-time/secrets.toml
+ppc-timed --validate
+ppc-time-ctl mail test --to you@example.at
+systemctl reload ppc-time
+journalctl -u ppc-time -n 5 --no-pager
+```
+
+Versions before 0.2.15 do not know `[mail]`, `mcon_secret` and `mcon_webhook_secret` and refuse to start with them; remove them when
+going back to an older version together with the database backup.

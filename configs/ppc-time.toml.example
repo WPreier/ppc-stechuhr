@@ -43,3 +43,15 @@ totp_issuer = "PPC-Time"
 [log]
 level = "info"    # error | warn | info | debug
 format = "json"   # json | text
+
+# Emails through M-Con: invitations, forgotten passwords, reminders of running timers.
+# Without this section, or without mcon_secret in secrets.toml, nothing is sent.
+# Setup: docs/INTEGRATIONS.md, section 3.
+#[mail]
+#base_url = "https://mcon.example.at:8687"  # https, or http with a literal loopback address
+#from = "time@example.at"                   # has to be in allowed_from in M-Con
+#public_url = "https://time.example.at"     # address of the web interface, for the links
+#key_id = "ppc-time"                        # name of the client in M-Con
+# Exactly the webhook_url in M-Con; default: public_url + "/api/v1/hooks/mcon"
+#webhook_url = "http://127.0.0.1:8720/api/v1/hooks/mcon"
+#ca_file = "/etc/ssl/certs/ca-certificates.crt"  # trusted CAs for base_url

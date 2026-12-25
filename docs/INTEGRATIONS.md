@@ -68,9 +68,13 @@ response_headers = [
 
 ## 3. M-Con (email)
 
+In use since 0.2.15, checked against M-Con 0.2.9. Without the section `[mail]` in `ppc-time.toml` or without
+`mcon_secret` in `secrets.toml` nothing is sent and PPC-Time works as before: invitations are passed on as a link,
+and there is no "Forgotten password?" on the sign-in page.
+
 **Outgoing** `ppc-timed → M-Con POST /v1/messages`:
 
-- Headers `X-MCon-Key`, `X-MCon-Timestamp`, `X-MCon-Nonce`, `X-MCon-Signature`, `Idempotency-Key`.
+- Headers `X-MCon-Key`, `X-MCon-Timestamp`, `X-MCon-Nonce`, `X-MCon-Signature-Version: 2`, `X-MCon-Signature`, `Idempotency-Key`.
 - Canonical string (without a trailing LF):
 
   ```text
@@ -84,16 +88,21 @@ response_headers = [
   hex(sha256(body))
   ```
 
-- HMAC-SHA256, secret ≥ 32 bytes, own client key `ppc-time` in M-Con, `from` out of `allowed_from`.
-- Idempotency-Key = `ppc-time:<event-type>:<uuid>` → retries after network errors do not create duplicate mails.
-- `mcon.base_url` only `https://` or literal loopback `http://`, no redirects (like tannbru).
-- Local outbox in PostgreSQL with retries (exponential backoff), status visible in the admin area.
+- HMAC-SHA256, secret ≥ 32 characters, own client key `ppc-time` in M-Con, `from` out of `allowed_from`.
+- Idempotency-Key = `ppc-time:<kind>:<uuid>`; a retry sends exactly the same body → no duplicate mails after network errors.
+- `mail.base_url` only `https://` (TLS 1.3, certificate checked against `ca_file`) or literal loopback `http://`, no redirects.
+- Outbox in PostgreSQL (`mail_outbox`), worked off every 5 seconds. 400, 409 and 413 are final; everything else is tried again after
+  10 seconds, doubling up to 15 minutes, until the message expires. The body is encrypted and removed once M-Con has it.
 
-Use: invitations, password/passkey recovery, reminders
-(timer running, hours missing, approval outstanding), weekly/monthly reports,
-time-off requests, daily audit anchor.
+| Message | When | Sending is attempted for |
+|---------|------|--------------------------|
+| `invitation` | a person is invited by email; language of the inviting person | 23 hours |
+| `password_reset` | "Forgotten password?" with the address of an active account; at most three per hour and account | 60 minutes |
+| `timer_reminder` | a timer runs longer than the organisation allows (10 hours by default); once per timer | 2 hours |
 
-**Incoming** `M-Con → ppc-timed POST /api/v1/hooks/mcon` (webhook v2):
+Later: reminders of missing hours and approvals, weekly/monthly reports, time-off requests, daily audit anchor.
+
+**Incoming** `M-Con → ppc-timed POST /api/v1/hooks/mcon` (webhook v2, optional):
 
 ```text
 mcon-webhook-v2
@@ -105,8 +114,40 @@ ENDPOINT
 hex(sha256(body))
 ```
 
-Check: `X-MCon-Signature: sha256=<hex>`, time window ± 300 s, `EVENT_ID` deduplicated.
-The events `sent`, `blocked`, `dead` update the delivery status (e.g. invitation undeliverable).
+Check: `X-MCon-Signature: sha256=<hex>`, time window ± 300 s. `ENDPOINT` is `mail.webhook_url` and must match `webhook_url` in
+M-Con character by character. The events `sent`, `blocked` and `dead` update the delivery status, which is shown next to the
+invitation. Applying an event twice changes nothing and `sent` is final, so event IDs are not stored. An unknown message ID is
+answered with 404 so that M-Con tries again if it was faster than the outbox; after `ppc-time-ctl mail test` this is normal.
+Without the webhook the status stays at "handed over".
+
+**Setup**
+
+1. In M-Con, `mcon.yaml`: a client for PPC-Time. `webhook_url` may stay empty.
+
+   ```yaml
+   clients:
+     ppc-time:
+       allowed_from: [time@example.at]
+       max_recipients: 1
+       rate_limit: { rps: 2, burst: 10 }
+       webhook_url: "http://127.0.0.1:8720/api/v1/hooks/mcon"   # same host; otherwise https://time.example.at/api/v1/hooks/mcon
+   ```
+
+2. In M-Con, `secrets.yaml`: `clients.ppc-time.hmac_secret` and, for the webhook, `clients.ppc-time.webhook_secret`,
+   each generated with `head -c 32 /dev/urandom | base64`. Then restart M-Con.
+3. In `/etc/ppc-time/ppc-time.toml` the section `[mail]` (template: [`configs/ppc-time.toml.example`](../configs/ppc-time.toml.example)).
+   If M-Con listens on anything but loopback it requires TLS; the host name in `base_url` must then be in its certificate.
+4. In `/etc/ppc-time/secrets.toml` the same two values as `mcon_secret` and `mcon_webhook_secret`.
+5. Check, test and switch on:
+
+   ```bash
+   ppc-timed --validate
+   ppc-time-ctl mail test --to you@example.at
+   systemctl reload ppc-time
+   ```
+
+Messages contain links that are valid once. M-Con keeps every message in its archive, and its spam check hands the text to
+the configured model. With `mode: openrouter` that is an outside service: switch the check off or use `ollama`.
 
 ## 4. tannbru / ALTCHA (bot protection)
 
