@@ -961,6 +961,28 @@ dialog .tag-list {
   padding-inline-start: 1.25rem;
 }
 
+.report .muted > * {
+  color: var(--soft);
+}
+
+.report .link {
+  min-block-size: 2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.weekdays {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(3.4rem, 1fr));
+  gap: 0.5rem;
+}
+
 .stack > section > .timesheet {
   display: grid;
   gap: 1rem;

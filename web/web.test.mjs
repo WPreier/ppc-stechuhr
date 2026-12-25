@@ -7,7 +7,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 
 import { qrMatrix } from "./qr.js";
-import { addDays, dayStart, duration, fromInput, period, presence, snapStart, sum, toInput, weekStart } from "./time.js";
+import { addDays, dayStart, duration, fromInput, period, presence, signed, snapStart, sum, toInput, weekStart } from "./time.js";
 import { gaps, parseHours, place, plan, total } from "./timesheet.js";
 
 const VIENNA = "Europe/Vienna";
@@ -48,6 +48,7 @@ test("Duration", () => {
   assert.equal(duration(3_661_999, true), "1:01:01");
   assert.equal(duration(26 * 3_600_000), "26:00");
   assert.equal(duration(-5), "0:00");
+  assert.deepEqual([5_400_000, -5_459_999, -59_999, 0].map(signed), ["+1:30", "−1:30", "0:00", "0:00"]);
 });
 
 test("Presence from stamps", () => {
@@ -89,6 +90,7 @@ test("Timesheet reads hours in several notations", () => {
   assert.equal(parseHours(",25"), 0.25 * HOUR);
   assert.equal(parseHours(""), 0);
   assert.equal(parseHours("24"), 24 * HOUR);
+  assert.equal(parseHours("120:30", 9999 * HOUR), 120.5 * HOUR);
   for (const text of ["24:01", "25", "7:5", "7:60", "x", "-1", "1e1", ":", ",", "7,5h", "100"]) assert.equal(parseHours(text), null, text);
 });
 

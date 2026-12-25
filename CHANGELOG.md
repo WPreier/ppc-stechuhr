@@ -12,6 +12,19 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.16] - 2026-12-25
+
+### Added
+
+- Time account on a tab next to the timesheet: agreed hours per weekday and person, target and actual hours per day, and the balance with overtime or missing hours. Owners, administrators, managers and accounting see the balances of everyone, members their own ([docs/WEB.md](docs/WEB.md)).
+- Owners and administrators set the target hours, valid from a day on, and book hours by hand with a reason, for example an opening balance or overtime paid out. Both are recorded in the audit log.
+- Organisation setting: target hours are compared with the time entries (default) or with the stamps.
+- `/orgs/{org}/time-accounts` and `time_account_source` in the settings ([docs/API.md](docs/API.md)).
+
+### Changed
+
+- Schema 0007: target hours, bookings and the basis of the time accounts. Nothing changes for people without target hours. Older versions do not start with it.
+
 ## [0.2.15] - 2026-12-25
 
 ### Added

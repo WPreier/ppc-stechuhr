@@ -1,14 +1,14 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Settings of a tenant: mandatory fields of time entries, location stamps, timer reminder.
+//! Settings of a tenant: mandatory fields of time entries, location stamps, timer reminder, time account.
 
 use super::*;
 
 const COLUMNS: &str = "location_stamping, require_project, require_task, require_description,
-     timer_reminder_hours";
+     timer_reminder_hours, time_account_source";
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(super) struct Settings {
     pub location_stamping: bool,
     pub require_project: bool,
@@ -17,6 +17,8 @@ pub(super) struct Settings {
     pub require_description: bool,
     /// Remind people by email after this many hours; `null` for never.
     pub timer_reminder_hours: Option<i16>,
+    /// What target hours are compared with: `entries` or `clock`.
+    pub time_account_source: String,
 }
 
 /// With the information whether emails are sent at all: without M-Con the reminder has no effect.
@@ -34,6 +36,7 @@ impl Settings {
             require_task: r.get(2),
             require_description: r.get(3),
             timer_reminder_hours: r.get(4),
+            time_account_source: r.get(5),
         }
     }
 
@@ -63,6 +66,8 @@ struct SettingsPatch {
     require_description: Option<bool>,
     #[serde(default, deserialize_with = "present")]
     timer_reminder_hours: Option<Option<i16>>,
+    #[serde(default, deserialize_with = "present")]
+    time_account_source: Option<String>,
 }
 
 pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
@@ -77,7 +82,8 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
                 "UPDATE organization SET location_stamping = coalesce($2, location_stamping),
                         require_project = coalesce($3, require_project), require_task = coalesce($4, require_task),
                         require_description = coalesce($5, require_description),
-                        timer_reminder_hours = CASE WHEN $6 THEN $7 ELSE timer_reminder_hours END, updated_at = now()
+                        timer_reminder_hours = CASE WHEN $6 THEN $7 ELSE timer_reminder_hours END,
+                        time_account_source = coalesce($8, time_account_source), updated_at = now()
                  WHERE id = $1 RETURNING {COLUMNS}"
             ),
             &[
@@ -88,6 +94,7 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
                 &req.require_description,
                 &req.timer_reminder_hours.is_some(),
                 &req.timer_reminder_hours.flatten(),
+                &req.time_account_source,
             ],
         )
         .await?;

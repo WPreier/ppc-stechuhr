@@ -206,7 +206,7 @@ fn too_large() -> ApiError {
 
 /// `YYYY-MM-DD`; PostgreSQL checks whether the day exists.
 fn day(ctx: &Ctx<'_>, key: &str) -> Result<String, ApiError> {
-    ctx.query(key).filter(|d| is_rfc3339(&format!("{d}T00:00:00Z")) && !d.starts_with("0000")).ok_or_else(invalid)
+    ctx.query(key).filter(|d| is_day(d)).ok_or_else(invalid)
 }
 
 fn id(ctx: &Ctx<'_>, key: &str) -> Result<Option<Uuid>, ApiError> {

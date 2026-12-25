@@ -57,6 +57,7 @@ crates/server/
   rbac                  roles, rights, tenant boundaries
   store                 PostgreSQL (tokio-postgres), migrations, tenant context (RLS)
   audit                 hash chain, export, verification
+  worktime              target hours and time account, calculated day by day
   report, pdf           CSV and PDF files for reports; own PDF writer, embedded font Roboto
   mcon                  M-Con client (HMAC v2, TLS) + check of incoming webhooks (webhook v2)
   mail                  texts, outbox with retries, reminders of running timers

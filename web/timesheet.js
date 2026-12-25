@@ -15,16 +15,16 @@ const start = (entry) => Date.parse(entry.start_at);
 const end = (entry) => (entry.end_at ? Date.parse(entry.end_at) : Infinity);
 const byStart = (a, b) => start(a) - start(b);
 
-/** Hours as `7:30`, `7,5`, `7.5` or `7`; empty means 0. `null` if it is something else or more than 24 hours. */
-export function parseHours(text) {
+/** Hours as `7:30`, `7,5`, `7.5` or `7`; empty means 0. `null` if it is something else or more than `max`. */
+export function parseHours(text, max = DAY) {
   const value = text.trim();
   if (!value) return 0;
-  const clock = value.match(/^(\d{0,2}):([0-5]\d)$/);
+  const clock = value.match(/^(\d{0,4}):([0-5]\d)$/);
   let minutes;
   if (clock) minutes = Number(clock[1]) * 60 + Number(clock[2]);
-  else if (/^(\d{1,2}([.,]\d{0,2})?|[.,]\d{1,2})$/.test(value)) minutes = Math.round(Number(value.replace(",", ".")) * 60);
+  else if (/^(\d{1,4}([.,]\d{0,2})?|[.,]\d{1,2})$/.test(value)) minutes = Math.round(Number(value.replace(",", ".")) * 60);
   else return null;
-  return minutes * MINUTE <= DAY ? minutes * MINUTE : null;
+  return minutes * MINUTE <= max ? minutes * MINUTE : null;
 }
 
 /** Sum of the entries; a running timer counts up to `now`. */

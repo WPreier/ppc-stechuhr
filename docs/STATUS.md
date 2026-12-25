@@ -38,6 +38,7 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 | Reports | grouped totals and single entries as JSON, CSV and PDF; own PDF writer with embedded Roboto glyphs; exports in the audit chain | unit + E2E + Node; files checked with `qpdf` and `pdftotext` outside CI |
 | Weekly timesheet | table project/task × day in the web interface on top of the existing API; hours become entries in free time | Node; browser flows checked with a script outside CI |
 | Email through M-Con | invitation, forgotten password, reminder of a running timer; encrypted outbox with retries, delivery reports; off until configured; schema 0006 | unit + E2E against a replica (also TLS); checked with M-Con 0.2.9 without sending outside CI |
+| Target hours and time account | schedules per person from a day on, balance, immutable bookings, overview for managers; from time entries or stamps; schema 0007 | unit + E2E + Node; browser flows checked with a script outside CI |
 | Organisation settings | mandatory fields for time entries, location stamps; page for owner and admin; schema 0005 | E2E; browser flows checked with a script outside CI |
 
 ## Open in phase 1
