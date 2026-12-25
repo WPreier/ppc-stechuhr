@@ -1,9 +1,9 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Stammdaten: Kunden, Projekte, Tätigkeiten und Tags.
+//! Master data: clients, projects, tasks and tags.
 //!
-//! Gelöscht wird nichts: `archived` blendet aus und sperrt für neue Verweise.
+//! Nothing is deleted: `archived` hides an item and blocks it for new references.
 
 use super::*;
 
@@ -23,7 +23,7 @@ fn check_color(color: &str) -> Result<String, ApiError> {
     hex.map(|_| color.to_lowercase()).ok_or_else(|| ApiError::unprocessable("invalid_value", "error.invalid_color"))
 }
 
-/// Verweist auf einen vorhandenen, nicht archivierten Kunden.
+/// References an existing client that is not archived.
 async fn check_client(tx: &Transaction<'_>, org: Uuid, client: Uuid) -> Result<(), ApiError> {
     tx.query_opt(
         "SELECT 1 FROM client WHERE organization_id = $1 AND id = $2 AND archived_at IS NULL",
@@ -34,9 +34,9 @@ async fn check_client(tx: &Transaction<'_>, org: Uuid, client: Uuid) -> Result<(
     .ok_or_else(|| ApiError::unprocessable("invalid_reference", "error.invalid_reference"))
 }
 
-// ---------------------------------------------------------------- Kunden, Tätigkeiten, Tags
+// ---------------------------------------------------------------- Clients, tasks, tags
 
-/// Stammdaten, die nur aus einem Namen bestehen.
+/// Master data that consists only of a name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Client,
@@ -45,7 +45,7 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    /// Tabelle, zugleich `entity` im Audit.
+    /// Table, also `entity` in the audit.
     fn table(self) -> &'static str {
         match self {
             Self::Client => "client",
@@ -93,7 +93,7 @@ async fn project_archived(tx: &Transaction<'_>, org: Uuid, project: Uuid) -> Res
         .get(0))
 }
 
-/// `project` ist nur bei Tätigkeiten gesetzt.
+/// `project` is only set for tasks.
 pub(super) async fn list(
     ctx: &Ctx<'_>,
     tx: &Transaction<'_>,
@@ -203,11 +203,11 @@ pub(super) async fn update(
     Ok(json_resp(StatusCode::OK, &after))
 }
 
-/// Neuer Wert für `archived_at`; `$4` ist `archived` oder NULL (unverändert).
+/// New value for `archived_at`; `$4` is `archived` or NULL (unchanged).
 const ARCHIVE_SQL: &str = "CASE WHEN $4::boolean IS NULL THEN archived_at
                                 WHEN $4 THEN coalesce(archived_at, now()) END";
 
-// ---------------------------------------------------------------- Projekte
+// ---------------------------------------------------------------- Projects
 
 const PROJECT_COLUMNS: &str = "id, name, color, billable, client_id, archived_at IS NOT NULL";
 

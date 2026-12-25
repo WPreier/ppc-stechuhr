@@ -2,128 +2,126 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Abhängigkeitsrichtlinie und Register
+# Dependency policy and register
 
-**Deutsch** · [English](en/DEPENDENCIES.md)
+## 1. Principle
 
-## 1. Grundsatz
+> As few crates as possible, each one justified, vetted and with an exit plan.
+> Whatever can safely be done in a few lines is done in-house.
 
-> So wenig Crates wie möglich, jede begründet, geprüft und mit Ausstiegsplan.
-> Was mit wenigen Zeilen sicher selbst geht, wird selbst gemacht.
+An external library or piece of software is only accepted if **all** criteria are met
+and the review is documented in this register. Where SeDat or Seda already use a vetted
+crate, the same crate in the same major version is preferred.
 
-Eine externe Bibliothek oder Software wird nur aufgenommen, wenn **alle** Kriterien erfüllt sind
-und die Prüfung in diesem Register dokumentiert ist. Wo SeDat oder Seda eine Crate bereits
-geprüft einsetzen, wird dieselbe Crate in derselben Major-Version bevorzugt.
+## 2. Review criteria
 
-## 2. Prüfkriterien
+| # | Criterion | Minimum requirement |
+|---|-----------|---------------------|
+| K1 | **Licence** | compatible with Apache-2.0 (section 3), including all transitive dependencies |
+| K2 | **Necessity** | an own implementation would be less safe or > 500 lines of security-critical code |
+| K3 | **Maintenance** | release or security fix within the last 12 months, ≥ 2 active maintainers or an organisation behind it |
+| K4 | **Security** | no open RustSec advisories, `cargo deny`/`cargo audit` clean, security policy present, `unsafe` justified and limited |
+| K5 | **Stability** | version ≥ 1.0 or a demonstrably stable API; SemVer |
+| K6 | **Size** | `default-features = false`, only needed features; few transitive dependencies |
+| K7 | **Origin** | crates.io only (no Git sources), `Cargo.lock` checked in, checksums |
+| K8 | **Exit plan** | documented how the dependency can be replaced |
 
-| # | Kriterium | Mindestanforderung |
-|---|-----------|--------------------|
-| K1 | **Lizenz** | mit Apache-2.0 kompatibel (Abschnitt 3), auch für alle transitiven Abhängigkeiten |
-| K2 | **Notwendigkeit** | Eigenimplementierung wäre unsicherer oder > 500 Zeilen sicherheitskritischer Code |
-| K3 | **Wartung** | Release oder Sicherheitsfix in den letzten 12 Monaten, ≥ 2 aktive Maintainer oder Organisation dahinter |
-| K4 | **Sicherheit** | keine offenen RustSec-Advisories, `cargo deny`/`cargo audit` sauber, Sicherheitsrichtlinie vorhanden, `unsafe` begründet und begrenzt |
-| K5 | **Stabilität** | Version ≥ 1.0 oder nachweislich stabile API; SemVer |
-| K6 | **Umfang** | `default-features = false`, nur benötigte Features; geringe transitive Abhängigkeiten |
-| K7 | **Herkunft** | nur crates.io (keine Git-Quellen), `Cargo.lock` eingecheckt, Prüfsummen |
-| K8 | **Ausstiegsplan** | dokumentiert, wie die Abhängigkeit ersetzt werden kann |
+Updates are not adopted automatically: Dependabot opens PRs, a human
+checks the changelog and diff (`cargo vet`-style note in the PR), CI must be green.
 
-Updates werden nicht automatisch übernommen: Dependabot öffnet PRs, ein Mensch
-prüft Changelog und Diff (`cargo vet`-artige Notiz im PR), CI muss grün sein.
+## 3. Licences
 
-## 3. Lizenzen
+**Decision by Wolfgang Preier (2026-12-19): all licences compatible with Apache-2.0 are allowed.**
 
-**Entscheidung Wolfgang Preier (2026-12-19): Alle mit Apache-2.0 kompatiblen Lizenzen sind erlaubt.**
+The yardstick for "compatible" is the classification of the Apache Software Foundation
+(category A: may be included in Apache-2.0 products).
 
-Maßstab für „kompatibel“ ist die Einordnung der Apache Software Foundation
-(Kategorie A: darf in Apache-2.0-Produkte eingebunden werden).
-
-**Erlaubt** (Allowlist für `cargo deny`):
+**Allowed** (allowlist for `cargo deny`):
 `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `MIT`, `MIT-0`, `BSD-2-Clause`, `BSD-3-Clause`,
 `ISC`, `0BSD`, `Zlib`, `Unicode-3.0`, `Unicode-DFS-2016`, `Unlicense`, `CC0-1.0`, `BSL-1.0`.
 
-**Einzelfallprüfung:** `OpenSSL`/`SSLeay` (Altlizenz mit Werbeklausel, Einordnung als
-Apache-2.0-kompatibel nicht eindeutig) — betrifft nur `aws-lc-sys`, siehe Register.
+**Case-by-case review:** `OpenSSL`/`SSLeay` (legacy licence with an advertising clause, classification as
+Apache-2.0-compatible not clear) — only concerns `aws-lc-sys`, see register.
 
-**Erlaubt mit Auflage** (ASF Kategorie B, nur unverändert eingebunden, im Register vermerkt):
+**Allowed with conditions** (ASF category B, included unmodified only, noted in the register):
 `MPL-2.0`.
 
-**Nicht erlaubt** (nicht kompatibel): `GPL-*`, `AGPL-*`, `LGPL-*`, `SSPL`, `BUSL`,
-`Commons Clause`, „Elastic License“, `CC-BY-NC-*`, proprietär, ohne Lizenzangabe.
+**Not allowed** (not compatible): `GPL-*`, `AGPL-*`, `LGPL-*`, `SSPL`, `BUSL`,
+`Commons Clause`, "Elastic License", `CC-BY-NC-*`, proprietary, no licence stated.
 
-## 4. Register Server (geplant)
+## 4. Server register (planned)
 
-Status: **geplant** = noch nicht im Code; die Prüfung K1–K8 wird beim Einbau im PR vervollständigt.
-✔ = in SeDat/Seda bereits eingesetzt und dort geprüft.
+Status: **planned** = not in the code yet; the K1–K8 review is completed in the PR that adds the crate.
+✔ = already used and vetted in SeDat/Seda.
 
-| Crate | Lizenz | Zweck | SeDat/Seda | Ausstieg |
-|-------|--------|-------|------------|----------|
-| `tokio` (rt-multi-thread, net, time, sync, signal) | MIT | Async-Laufzeit | ✔ SeDat | – (Plattform-Standard) |
-| `hyper` + `hyper-util` + `http` + `http-body-util` + `bytes` | MIT | HTTP/1.1-Server hinter SeDat | ✔ SeDat | Seda-Muster (synchroner Server) |
-| `rustls` + `tokio-rustls` | Apache-2.0/MIT/ISC | nur interne mTLS-Endpunkte (Kiosk, Admin) | ✔ SeDat | – |
-| Krypto-Provider: **`ring`** (entschieden) | Apache-2.0 + ISC | SHA-256, HMAC, ECDSA-P256-Verify, Ed25519, AES-256-GCM, Zufall; auch als `rustls`-Provider (Feature `ring`) | – (SeDat nutzt aws-lc-rs) | `aws-lc-rs`, falls dessen Lizenzprüfung positiv ausfällt |
-| `argon2` 0.6 (RustCrypto) — **im Einsatz seit 0.2.0** | MIT/Apache-2.0 | Passwort-Hashing Argon2id; ohne Default-Features (kein `password-hash`, kein `rand`), nur `alloc` + `zeroize`. Transitiv: `blake2`, `digest`, `base64ct`, `cpufeatures`, `zeroize` (alle RustCrypto, MIT/Apache-2.0). PHC-String-Format selbst implementiert | – | `scrypt` (RustCrypto) |
-| `tokio-postgres` + `postgres-types` | MIT/Apache-2.0 | PostgreSQL-Client (Unix-Socket, ohne TLS-Feature) | – | `sqlx` (MIT/Apache-2.0) |
-| `deadpool-postgres` | MIT/Apache-2.0 | Verbindungspool | – | eigener kleiner Pool |
-| `serde` + `serde_json` | MIT/Apache-2.0 | (De-)Serialisierung | ✔ beide | – |
-| `toml` | MIT/Apache-2.0 | Konfiguration | ✔ beide | – |
-| `tracing` + `tracing-subscriber` | MIT | strukturiertes Logging | ✔ beide | eigener JSON-Logger |
-| `jiff` | MIT/Unlicense | Zeitzonen (IANA, System-tzdb), Kalenderarithmetik, Sommerzeit | ✔ SeDat | eigene tzdb-Auswertung |
-| `clap` (derive) | MIT/Apache-2.0 | CLI-Argumente | ✔ beide | `std::env::args` |
-| `thiserror` | MIT/Apache-2.0 | Fehlertypen | ✔ beide | manuell |
-| `base64`, `hex` | MIT/Apache-2.0 | Kodierung | ✔ SeDat | eigen |
-| `arc-swap` | MIT/Apache-2.0 | atomarer Konfigurations-Reload | ✔ SeDat | `RwLock` |
-| `nix`, `libc` (unix) | MIT | Privilege-Drop, Sockets | ✔ beide | `libc` direkt |
-| `seccompiler` (Linux) | Apache-2.0/BSD-3 | Seccomp-BPF | ✔ SeDat | – (optional) |
-| `landlock` (Linux) | MIT/Apache-2.0 | Dateisystem-Sandbox | – | – (optional) |
-| WebAuthn-Verifikation | – | Passkeys | – | **Prüfung ausstehend**: `webauthn-rs` (MPL-2.0, Auflage) vs. schlanke Eigenimplementierung nur für ES256/EdDSA mit „none“-Attestierung über den Krypto-Provider |
+| Crate | Licence | Purpose | SeDat/Seda | Exit |
+|-------|---------|---------|------------|------|
+| `tokio` (rt-multi-thread, net, time, sync, signal) | MIT | async runtime | ✔ SeDat | – (platform standard) |
+| `hyper` + `hyper-util` + `http` + `http-body-util` + `bytes` | MIT | HTTP/1.1 server behind SeDat | ✔ SeDat | Seda pattern (synchronous server) |
+| `rustls` + `tokio-rustls` | Apache-2.0/MIT/ISC | internal mTLS endpoints only (kiosk, admin) | ✔ SeDat | – |
+| Crypto provider: **`ring`** (decided) | Apache-2.0 + ISC | SHA-256, HMAC, ECDSA P256 verify, Ed25519, AES-256-GCM, randomness; also as the `rustls` provider (feature `ring`) | – (SeDat uses aws-lc-rs) | `aws-lc-rs`, if its licence review turns out positive |
+| `argon2` 0.6 (RustCrypto) — **in use since 0.2.0** | MIT/Apache-2.0 | password hashing Argon2id; without default features (no `password-hash`, no `rand`), only `alloc` + `zeroize`. Transitive: `blake2`, `digest`, `base64ct`, `cpufeatures`, `zeroize` (all RustCrypto, MIT/Apache-2.0). PHC string format implemented in-house | – | `scrypt` (RustCrypto) |
+| `tokio-postgres` + `postgres-types` | MIT/Apache-2.0 | PostgreSQL client (Unix socket, without the TLS feature) | – | `sqlx` (MIT/Apache-2.0) |
+| `deadpool-postgres` | MIT/Apache-2.0 | connection pool | – | own small pool |
+| `serde` + `serde_json` | MIT/Apache-2.0 | (de)serialisation | ✔ both | – |
+| `toml` | MIT/Apache-2.0 | configuration | ✔ both | – |
+| `tracing` + `tracing-subscriber` | MIT | structured logging | ✔ both | own JSON logger |
+| `jiff` | MIT/Unlicense | time zones (IANA, system tzdb), calendar arithmetic, daylight saving | ✔ SeDat | own tzdb evaluation |
+| `clap` (derive) | MIT/Apache-2.0 | CLI arguments | ✔ both | `std::env::args` |
+| `thiserror` | MIT/Apache-2.0 | error types | ✔ both | manual |
+| `base64`, `hex` | MIT/Apache-2.0 | encoding | ✔ SeDat | own |
+| `arc-swap` | MIT/Apache-2.0 | atomic configuration reload | ✔ SeDat | `RwLock` |
+| `nix`, `libc` (unix) | MIT | privilege drop, sockets | ✔ both | `libc` directly |
+| `seccompiler` (Linux) | Apache-2.0/BSD-3 | seccomp BPF | ✔ SeDat | – (optional) |
+| `landlock` (Linux) | MIT/Apache-2.0 | file-system sandbox | – | – (optional) |
+| WebAuthn verification | – | passkeys | – | **review pending**: `webauthn-rs` (MPL-2.0, conditions) vs. a slim own implementation only for ES256/EdDSA with "none" attestation through the crypto provider |
 
-**Entschieden (Wolfgang Preier, 2026-12-19): Krypto-Provider ist `ring`**, weil die Lizenzlage
-eindeutig Apache-2.0-kompatibel ist und der Build kleiner ist. `stechuhrd` terminiert keine
-öffentliche TLS-Verbindung und braucht den PQ-Schlüsselaustausch von SeDat nicht.
-`aws-lc-rs` und `aws-lc-sys` werden in `deny.toml` verboten, damit kein zweiter Provider
-transitiv hereinkommt (`rustls` mit `default-features = false`, Feature `ring`).
-Die Prüfung von SeDat/`aws-lc-rs` läuft getrennt und ändert diese Entscheidung nur, wenn sie
-einen Grund für einen einheitlichen Provider liefert.
+**Decided (Wolfgang Preier, 2026-12-19): the crypto provider is `ring`**, because the licence situation
+is clearly Apache-2.0-compatible and the build is smaller. `ppc-timed` does not terminate any
+public TLS connection and does not need SeDat's PQ key exchange.
+`aws-lc-rs` and `aws-lc-sys` are banned in `deny.toml` so that no second provider
+comes in transitively (`rustls` with `default-features = false`, feature `ring`).
+The review of SeDat/`aws-lc-rs` runs separately and only changes this decision if it
+gives a reason for a uniform provider.
 
-Bewusst **selbst implementiert** (klein, testbar, gefuzzt): PROXY-v1/v2-Parser, Router,
-UUIDv7-Erzeugung, TOTP (RFC 6238, seit 0.2.0), Base32/Base64/Hex, PHC-Format für Argon2id, ALTCHA-Verifikation, HMAC-v2-Signaturen für M-Con, Prometheus-Textformat,
-sd_notify/Watchdog, minimaler PDF-Generator für Tabellenberichte, CSV.
+Deliberately **implemented in-house** (small, testable, fuzzed): PROXY v1/v2 parser, router,
+UUIDv7 generation, TOTP (RFC 6238, since 0.2.0), Base32/Base64/hex, PHC format for Argon2id, ALTCHA verification, HMAC v2 signatures for M-Con, Prometheus text format,
+sd_notify/watchdog, minimal PDF generator for tabular reports, CSV.
 
-Nicht verwendet: ORMs, JWT-Bibliotheken, OpenSSL-Bindings (`openssl`, `openssl-sys` in `deny.toml` verboten), `chrono`, MD5/SHA-1/RC4/DES-Crates (Verbotsliste wie Seda).
+Not used: ORMs, JWT libraries, OpenSSL bindings (`openssl`, `openssl-sys` banned in `deny.toml`), `chrono`, MD5/SHA-1/RC4/DES crates (ban list like Seda).
 
-### Systemsoftware auf dem Host
+### System software on the host
 
-| Software | Lizenz | Quelle | Wartung |
-|----------|--------|--------|---------|
-| PostgreSQL (Debian 13: Version 17) | PostgreSQL License (permissiv, Apache-2.0-kompatibel) | Debian-Sicherheitsupdates | Major-Upgrade geplant mit `pg_upgradecluster` |
-| systemd, OpenSSH | Debian-Pakete | Debian-Sicherheitsupdates | `unattended-upgrades` für Sicherheitsupdates |
+| Software | Licence | Source | Maintenance |
+|----------|---------|--------|-------------|
+| PostgreSQL (Debian 13: version 17) | PostgreSQL License (permissive, Apache-2.0-compatible) | Debian security updates | major upgrade planned with `pg_upgradecluster` |
+| systemd, OpenSSH | Debian packages | Debian security updates | `unattended-upgrades` for security updates |
 
-## 5. Register Web-Oberfläche
+## 5. Web interface register
 
-Keine Laufzeit-Abhängigkeiten: HTML, CSS, JavaScript-Module (ES2022), Web Components.
-Kein npm-Abhängigkeitsbaum im Build. Einzige Fremddatei: ALTCHA-Widget
-(MIT, aus tannbru `examples/static-form/assets/js/altcha.min.js`, Version gepinnt, SHA-256 im Register).
+No runtime dependencies: HTML, CSS, JavaScript modules (ES2022), web components.
+No npm dependency tree in the build. The only third-party file: the ALTCHA widget
+(MIT, from tannbru `examples/static-form/assets/js/altcha.min.js`, pinned version, SHA-256 in the register).
 
-## 6. Register Mobile
+## 6. Mobile register
 
-Android und iOS werden getrennt geführt (siehe [MOBILE.md](MOBILE.md)); jede App führt ihr eigenes Register nach denselben Kriterien.
+Android and iOS are maintained separately (see [MOBILE.md](MOBILE.md)); each app keeps its own register using the same criteria.
 
-| Plattform | Abhängigkeit | Lizenz |
-|-----------|--------------|--------|
+| Platform | Dependency | Licence |
+|----------|------------|---------|
 | Android | Android SDK, AndroidX (Compose, Room, WorkManager, Biometric) | Apache-2.0 |
-| Android | Kotlin-Standardbibliothek, kotlinx.serialization | Apache-2.0 |
-| iOS | Apple-SDKs (SwiftUI, CryptoKit, Security, SwiftData/SQLite) | Plattform |
+| Android | Kotlin standard library, kotlinx.serialization | Apache-2.0 |
+| iOS | Apple SDKs (SwiftUI, CryptoKit, Security, SwiftData/SQLite) | platform |
 
-## 7. Werkzeuge (nur Build/CI, nicht im Produkt)
+## 7. Tools (build/CI only, not in the product)
 
 `cargo-deny` (MIT/Apache-2.0), `cargo-audit` (MIT/Apache-2.0), `cargo-fuzz` (MIT/Apache-2.0),
-`cargo-cyclonedx` (Apache-2.0) für die SBOM, `clippy`/`rustfmt` (Toolchain).
-Werkzeuge werden mit fester Version installiert.
+`cargo-cyclonedx` (Apache-2.0) for the SBOM, `clippy`/`rustfmt` (toolchain).
+Tools are installed with a fixed version.
 
-## 8. Prüfprozess
+## 8. Review process
 
-1. Antrag als Pull Request mit ausgefülltem Registereintrag (K1–K8).
-2. `scripts/security-report.sh` (ab Phase 1, Muster Seda) erzeugt Abhängigkeits- und Lizenzbericht.
-3. Zweitprüfung, dann Merge.
-4. Wöchentlicher CI-Lauf: `cargo deny check`, `cargo audit`, Prüfung auf „unmaintained“ (letzte Aktivität > 12 Monate → Warnung).
+1. Request as a pull request with a completed register entry (K1–K8).
+2. `scripts/security-report.sh` (from phase 1, pattern Seda) creates the dependency and licence report.
+3. Second review, then merge.
+4. Weekly CI run: `cargo deny check`, `cargo audit`, check for "unmaintained" (last activity > 12 months → warning).

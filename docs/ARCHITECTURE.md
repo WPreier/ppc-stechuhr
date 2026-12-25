@@ -2,25 +2,23 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Architektur
+# Architecture
 
-**Deutsch** · [English](en/ARCHITECTURE.md)
+## 1. Components
 
-## 1. Komponenten
+| Component | Kind | Task | Port (default) |
+|-----------|------|------|----------------|
+| `ppc-timed` | Rust daemon | API, MCP, rules, jobs, persistence | `127.0.0.1:8720` (public API behind SeDat), `127.0.0.1:8721` (admin) |
+| `ppc-time-ctl` | Rust CLI | admin tasks: users, backup, restore, migration, health | – |
+| Web UI | static PWA | interface, served from RAM by **Seda** | via Seda |
+| Android app | Kotlin | mobile tracking, offline | – |
+| iOS app | Swift | mobile tracking, offline | – |
+| Kiosk | Android app in kiosk mode or PWA | stamping terminal | – |
 
-| Komponente | Art | Aufgabe | Port (Standard) |
-|------------|-----|---------|-----------------|
-| `stechuhrd` | Rust-Daemon | API, MCP, Regeln, Jobs, Persistenz | `127.0.0.1:8720` (öffentliche API hinter SeDat), `127.0.0.1:8721` (Admin) |
-| `stechuhr-ctl` | Rust-CLI | Admin-Aufgaben: Benutzer, Backup, Restore, Migration, Health | – |
-| Web-UI | statische PWA | Oberfläche, wird von **Seda** aus dem RAM ausgeliefert | via Seda |
-| Android-App | Kotlin | Mobile Erfassung, offline | – |
-| iOS-App | Swift | Mobile Erfassung, offline | – |
-| Kiosk | Android-App im Kiosk-Modus oder PWA | Stempelterminal | – |
+External components from the PPC ecosystem: SeDat, Seda, M-Con, tannbru/ALTCHA,
+secure-acme-dns. See [INTEGRATIONS.md](INTEGRATIONS.md).
 
-Fremdkomponenten aus dem PPC-Ökosystem: SeDat, Seda, M-Con, tannbru/ALTCHA,
-secure-acme-dns. Siehe [INTEGRATIONS.md](INTEGRATIONS.md).
-
-## 2. Verteilungssicht
+## 2. Deployment view
 
 ```text
                     Internet
@@ -28,83 +26,83 @@ secure-acme-dns. Siehe [INTEGRATIONS.md](INTEGRATIONS.md).
 ┌───────────────────────▼──────────────────────────────────────────┐
 │ Debian 13 Host kmbhelp                                           │
 │                                                                  │
-│  SeDat ──PROXY v2──► stechuhrd :8720  ──HMAC v2──► M-Con :8687   │
-│    │                    │  └── PostgreSQL (Unix-Socket, lokal)   │
-│    └──PROXY v2──► Seda :8004 (PWA + /stechuhr-Doku)              │
+│  SeDat ──PROXY v2──► ppc-timed :8720  ──HMAC v2──► M-Con :8687   │
+│    │                    │  └── PostgreSQL (Unix socket, local)   │
+│    └──PROXY v2──► Seda :8004 (PWA + /ppc-time docs)              │
 │                                                                  │
-│  stechuhrd Admin :8721 (nur Loopback / WireGuard)                │
-│  Backup-Timer ─► /var/backups/stechuhr ─► verschlüsselt offsite  │
+│  ppc-timed Admin :8721 (loopback / WireGuard only)               │
+│  Backup timer ─► /var/backups/ppc-time ─► encrypted, off-site    │
 └──────────────────────────────────────────────────────────────────┘
-          ▲ DNS-01 / Zertifikate
-   secure-acme-dns (separater Host, Port 53 öffentlich, API intern)
+          ▲ DNS-01 / certificates
+   secure-acme-dns (separate host, port 53 public, API internal)
 ```
 
-## 3. Bausteinsicht `stechuhrd`
+## 3. Building blocks of `ppc-timed`
 
-Umgesetzt ist der Stand aus [STATUS.md](STATUS.md); der Rest ist Zielbild.
+What is implemented is listed in [STATUS.md](STATUS.md); the rest is the target picture.
 
 ```text
-Cargo-Workspace, `#![forbid(unsafe_code)]` in allen eigenen Crates außer `hardening`:
+Cargo workspace, `#![forbid(unsafe_code)]` in all own crates except `hardening`:
 
-crates/stechuhrd/       main, Argumente, Signale, sd_notify, Watchdog
-crates/stechuhr-ctl/    CLI (Admin-Socket, Backup, Restore, Audit-Prüfung)
-crates/core/            Domäne: Organisation, Benutzer, Projekt, Zeiteintrag,
-                        Abwesenheit, Freigabe; keine I/O-Abhängigkeiten
-  rules                 AZG/ARG-Prüfungen, Arbeitszeitmodelle, Zeitkonten, Feiertage
+crates/ppc-timed/       main, arguments, signals, sd_notify, watchdog
+crates/ppc-time-ctl/    CLI (admin socket, backup, restore, audit check)
+crates/core/            domain: organisation, user, project, time entry,
+                        time off, approval; no I/O dependencies
+  rules                 AZG/ARG checks, working-time models, time accounts, public holidays
 crates/server/
-  config                TOML-Schema, Validierung (fail-closed, Zeilennummer), Reload
-  http                  hyper-Service, Router, Middleware: Request-ID, Limits, Auth, CSRF
-  i18n                  Sprachkataloge, Sprachwahl, Texte für Konsole und Protokoll
-  proxy_protocol        PROXY v1/v2-Parser (eigen, gefuzzt, Testvektoren aus SeDat)
-  auth                  Argon2id, TOTP, WebAuthn/Passkeys, Sitzungen, API-Tokens
-  rbac                  Rollen, Rechte, Mandantengrenzen
-  store                 PostgreSQL (tokio-postgres), Migrationen, Mandanten-Kontext (RLS)
-  audit                 Hash-Kette, Export, Verifikation
-  report                Aggregation, CSV/JSON/PDF-Erzeugung
-  mcon                  M-Con-Client (HMAC v2) + Webhook-Empfänger (webhook v2)
-  altcha                ALTCHA-Verifikation (kompatibel zu tannbru)
-  acmehook              Empfänger für secure-acme-dns-Webhook (X-Signature-256)
-  mcp                   MCP-Server (Streamable HTTP), Werkzeuge mit Benutzerrechten
-  sync                  Offline-Sync-Protokoll für Apps (signierte Ereignisse)
-  jobs                  Zeitgesteuerte Aufgaben (Erinnerungen, Berichte, Backups)
-  metrics               Prometheus-Textformat ohne Fremdbibliothek
-crates/hardening/       Privilege-Drop, Landlock, Seccomp-BPF (Muster SeDat)
-fuzz/                   cargo-fuzz-Ziele (PROXY, HTTP-Header, Sync-Ereignisse, CSV-Import)
-i18n/                   Sprachregister und Textkataloge für Server, Web und Apps
-web/                    PWA (HTML, CSS, JS-Module), Auslieferung durch Seda
+  config                TOML schema, validation (fail-closed, line numbers), reload
+  http                  hyper service, router, middleware: request ID, limits, auth, CSRF
+  i18n                  language catalogues, choice of language, texts for console and log
+  proxy_protocol        PROXY v1/v2 parser (own, fuzzed, test vectors from SeDat)
+  auth                  Argon2id, TOTP, WebAuthn/passkeys, sessions, API tokens
+  rbac                  roles, rights, tenant boundaries
+  store                 PostgreSQL (tokio-postgres), migrations, tenant context (RLS)
+  audit                 hash chain, export, verification
+  report                aggregation, CSV/JSON/PDF generation
+  mcon                  M-Con client (HMAC v2) + webhook receiver (webhook v2)
+  altcha                ALTCHA verification (compatible with tannbru)
+  acmehook              receiver for the secure-acme-dns webhook (X-Signature-256)
+  mcp                   MCP server (Streamable HTTP), tools with user rights
+  sync                  offline sync protocol for apps (signed events)
+  jobs                  scheduled tasks (reminders, reports, backups)
+  metrics               Prometheus text format without a third-party library
+crates/hardening/       privilege drop, Landlock, seccomp BPF (pattern SeDat)
+fuzz/                   cargo-fuzz targets (PROXY, HTTP headers, sync events, CSV import)
+i18n/                   language register and text catalogues for server, web and apps
+web/                    PWA (HTML, CSS, JS modules), served by Seda
 ```
 
-## 4. Datenhaltung
+## 4. Data storage
 
-- **PostgreSQL** lokal (Debian-Paket), Verbindung nur über Unix-Socket mit Peer-Authentifizierung, kein Passwort, kein TCP.
-- Zwei Rollen: `stechuhr_owner` (Eigentümer, nur für Migrationen über `stechuhr-ctl migrate` als root) und `stechuhr_app` (Dienst, nur DML, kein `BYPASSRLS`). Der Dienst startet nicht, wenn Migrationen ausstehen (fail-closed).
-- **Mandantentrennung doppelt:** jede Abfrage im Code mit `organization_id` und zusätzlich Row-Level-Security; jede Transaktion setzt `SET LOCAL stechuhr.org_id` ([ADR-0006](adr/0006-mandantenfaehigkeit.md)).
-- Migrationen nummeriert (`0001_init.sql` …), Tabelle `schema_migrations`, nur vorwärts, jeweils in einer Transaktion; vor jeder Migration automatisches Backup.
-- Zeitstempel als `timestamptz` (UTC) plus IANA-Zeitzone des Erfassungsorts.
-- Zeiteinträge werden **nie physisch gelöscht**, sondern storniert (`voided_at`, `void_reason`). Physische Löschung nur über das DSGVO-Löschkonzept nach Ablauf der Aufbewahrungsfrist.
-- Datenmodell: [DATA_MODEL.md](DATA_MODEL.md).
+- **PostgreSQL** local (Debian package), connection over the Unix socket with peer authentication only, no password, no TCP.
+- Two roles: `ppc_time_owner` (owner, only for migrations through `ppc-time-ctl migrate` as root) and `ppc_time_app` (service, DML only, no `BYPASSRLS`). The service does not start while migrations are pending (fail-closed).
+- **Double tenant separation:** every query in code uses `organization_id`, plus row-level security; every transaction sets `SET LOCAL ppc_time.org_id` ([ADR-0006](adr/0006-multi-tenancy.md)).
+- Numbered migrations (`0001_init.sql` …), table `schema_migrations`, forward only, each in one transaction; automatic backup before each migration.
+- Timestamps as `timestamptz` (UTC) plus the IANA time zone of the place of recording.
+- Time entries are **never physically deleted** but voided (`voided_at`, `void_reason`). Physical deletion happens only through the GDPR deletion concept after the retention period.
+- Data model: [DATA_MODEL.md](DATA_MODEL.md).
 
-## 5. Laufzeitverhalten
+## 5. Runtime behaviour
 
-### 5.1 Stempeln (Web)
-1. Browser → SeDat (TLS) → `stechuhrd` mit PROXY-v2-Header (echte Client-IP).
-2. Middleware: Peer-Allowlist prüfen, Request-ID, Größenlimit, Sitzung, CSRF-Token, RBAC.
-3. Domain-Logik: Überschneidungen, Regeln (Pausen, Ruhezeit), Ergebnis + Warnungen.
-4. Schreib-Worker: Transaktion mit Eintrag + Audit-Glied (Hash der vorherigen Zeile).
-5. Antwort 201 mit Warnungen; Ereignis in Webhook-Outbox.
+### 5.1 Stamping (web)
+1. Browser → SeDat (TLS) → `ppc-timed` with a PROXY v2 header (real client IP).
+2. Middleware: check peer allowlist, request ID, size limit, session, CSRF token, RBAC.
+3. Domain logic: overlaps, rules (breaks, rest period), result + warnings.
+4. Write worker: transaction with entry + audit link (hash of the previous row).
+5. Response 201 with warnings; event in the webhook outbox.
 
-### 5.2 Stempeln (Mobile offline)
-1. App erzeugt Ereignis `{device_id, seq, type, client_time, monotonic, payload}` und signiert es mit dem Geräte-Schlüssel (Android Keystore / Secure Enclave, ECDSA P-256).
-2. Ereignis landet in lokaler Warteschlange.
-3. Bei Netz: `POST /api/v1/sync/events` (Batch, idempotent über `device_id+seq`).
-4. Server prüft Signatur, Sequenz, Zeitplausibilität (Abweichung Client-/Serverzeit wird gespeichert und markiert).
-5. Konflikte (z. B. bereits manuell erfasster Zeitraum) → Eintrag „zur Klärung“, nie stilles Überschreiben.
+### 5.2 Stamping (mobile, offline)
+1. The app creates an event `{device_id, seq, type, client_time, monotonic, payload}` and signs it with the device key (Android Keystore / Secure Enclave, ECDSA P-256).
+2. The event goes into the local queue.
+3. When online: `POST /api/v1/sync/events` (batch, idempotent through `device_id+seq`).
+4. The server checks signature, sequence and time plausibility (the difference between client and server time is stored and flagged).
+5. Conflicts (e.g. a period already entered manually) → entry "to be clarified", never a silent overwrite.
 
-## 6. Querschnittsthemen
+## 6. Cross-cutting topics
 
-- **Konfiguration:** TOML wie SeDat/Seda ([ADR-0003](adr/0003-konfigurationsformat.md)), versteckte aktive Kopie, `--validate`, `--resetconfig`. Secrets getrennt in `secrets.toml` (Modus 0640, `root:stechuhr`).
-- **Logging:** strukturiert (`tracing`, JSON, nicht-blockierend wie SeDat), nie Passwörter/Tokens/Secrets; personenbezogene Daten nur pseudonymisiert.
-- **Metriken:** `/metrics` (Admin-Port, Bearer-Token).
-- **Health:** `/healthz` (lebt), `/readyz` (DB beschreibbar, Migrationen aktuell), `/version`.
-- **Zeit:** Server synchronisiert per `systemd-timesyncd`/chrony; Abweichung > 2 s → Warnung in `/readyz`.
-- **Internationalisierung:** Texte in eingebetteten JSON-Katalogen (`i18n/`), 22 Sprachen; der Server liefert stabile Fehlercodes und dazu den Text nach `Accept-Language` ([I18N.md](I18N.md)).
+- **Configuration:** TOML like SeDat/Seda ([ADR-0003](adr/0003-configuration-format.md)), hidden active copy, `--validate`, `--resetconfig`. Secrets separate in `secrets.toml` (mode 0640, `root:ppc-time`).
+- **Logging:** structured (`tracing`, JSON, non-blocking like SeDat), never passwords/tokens/secrets; personal data only pseudonymised.
+- **Metrics:** `/metrics` (admin port, bearer token).
+- **Health:** `/healthz` (alive), `/readyz` (DB writable, migrations current), `/version`.
+- **Time:** the server synchronises through `systemd-timesyncd`/chrony; deviation > 2 s → warning in `/readyz`.
+- **Internationalisation:** texts in embedded JSON catalogues (`i18n/`), 22 languages; the server returns stable error codes together with the text chosen by `Accept-Language` ([I18N.md](I18N.md)).

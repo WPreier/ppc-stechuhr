@@ -425,15 +425,15 @@ FodyWeavers.xsd
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
 
-# --- PPC-Stechuhr ---
+# --- PPC-Time ---
 # Go
-/stechuhrd
-/stechuhr-ctl
+/ppc-timed
+/ppc-time-ctl
 /dist/
 /reports/
 *.test
 *.out
-# Laufzeitdaten und Secrets
+# Runtime data and secrets
 *.db
 *.db-wal
 *.db-shm

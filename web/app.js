@@ -1,7 +1,7 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-/** Einstieg der Web-Oberfläche: Anmeldung, Navigation und gemeinsamer Zustand. */
+/** Entry point of the web interface: sign-in, navigation and shared state. */
 
 import { Api } from "./api.js";
 import { I18n, negotiate } from "./i18n.js";
@@ -13,9 +13,9 @@ import { membersView } from "./views/members.js";
 import { settingsView } from "./views/settings.js";
 import { timeView } from "./views/time.js";
 
-const ORG_KEY = "stechuhr.org";
+const ORG_KEY = "ppc-time.org";
 
-/** Rechte je Rolle wie in crates/server/src/rbac.rs; sie blenden nur aus, prüfen tut der Server. */
+/** Rights per role as in crates/server/src/rbac.rs; they only hide things, the server does the checking. */
 const CAN = {
   track: ["owner", "admin", "manager", "member", "accountant"],
   viewTeam: ["owner", "admin", "manager", "accountant"],
@@ -36,7 +36,7 @@ const ROUTES = [
 class App {
   me = null;
   org = null;
-  /** Hinweis für die Anmeldeseite, z. B. "Sitzung abgelaufen". */
+  /** Notice for the sign-in page, e.g. "Session expired". */
   notice = "";
   #root = document.getElementById("app");
   #leave = new AbortController();
@@ -67,7 +67,7 @@ class App {
     return Boolean(this.org) && CAN[what].includes(this.org.role);
   }
 
-  /** Pfad innerhalb der gewählten Organisation. */
+  /** Path within the chosen organisation. */
   path(rest) {
     return `/orgs/${this.org.id}${rest}`;
   }
@@ -80,7 +80,7 @@ class App {
     return this.i18n.date(new Date(value), { ...options, timeZone: this.zone });
   }
 
-  /** Tag `JJJJ-MM-TT` ohne Umrechnung in eine Zeitzone. */
+  /** Day `YYYY-MM-DD` without conversion to a time zone. */
   day(key, options) {
     return this.i18n.date(new Date(`${key}T00:00:00Z`), { ...options, timeZone: "UTC" });
   }
@@ -100,18 +100,18 @@ class App {
     this.render();
   }
 
-  /** Lädt das Profil nach der Anmeldung und zeigt die Oberfläche. */
+  /** Loads the profile after sign-in and shows the interface. */
   async enter() {
     let me = await this.api.get("/me");
     if (this.#languageChosen) {
-      // Vor der Anmeldung bewusst gewählt: gilt ab jetzt auch für das Konto.
+      // Deliberately chosen before sign-in: from now on it applies to the account too.
       me = await this.api.patch("/me", { locale: this.#locale() });
       this.#languageChosen = false;
     }
     this.notice = "";
     this.#setMe(me);
     const wanted = [me.locale, ...navigator.languages];
-    await this.i18n.use(negotiate(this.i18n.registry, wanted), wanted); // zeichnet über "change"
+    await this.i18n.use(negotiate(this.i18n.registry, wanted), wanted); // draws through "change"
   }
 
   async reloadMe() {
@@ -124,7 +124,7 @@ class App {
     try {
       stored = localStorage.getItem(ORG_KEY);
     } catch {
-      // ohne Speicher gilt die erste Organisation
+      // without storage the first organisation applies
     }
     this.org = me.organizations.find((o) => o.id === (this.org?.id ?? stored)) ?? me.organizations[0] ?? null;
   }
@@ -134,7 +134,7 @@ class App {
     try {
       localStorage.setItem(ORG_KEY, this.org.id);
     } catch {
-      // gilt nur bis zum Neuladen
+      // only valid until the page is reloaded
     }
     this.render();
   }
@@ -160,14 +160,14 @@ class App {
     return /^[a-z]{2}(-[A-Z]{2})?$/.test(this.i18n.locale) ? this.i18n.locale : this.i18n.language;
   }
 
-  /** Übernimmt die Sprache dieser Seite in ein neu angelegtes Konto. */
+  /** Takes the language of this page over into a newly created account. */
   keepLanguage() {
     this.#languageChosen = true;
   }
 
-  /** Auswahlliste der Sprachen; angemeldet wird die Wahl im Konto gespeichert. */
+  /** Language selection list; when signed in, the choice is stored in the account. */
   languageSelect() {
-    const el = document.createElement("stechuhr-language");
+    const el = document.createElement("ppc-time-language");
     el.i18n = this.i18n;
     el.addEventListener("change", () => {
       const saved = async () => {
@@ -199,8 +199,8 @@ class App {
   }
 
   /**
-   * Zeichnet die Ansicht zur Adresse. Ansichten sind `async (app, signal) => Element`;
-   * `signal` endet, sobald die Ansicht verlassen wird.
+   * Draws the view for the address. Views are `async (app, signal) => Element`;
+   * `signal` ends as soon as the view is left.
    */
   async render() {
     this.#leave.abort();
@@ -222,7 +222,7 @@ class App {
     const route = allowed.find((r) => r.hash === location.hash) ?? allowed[0];
     const main = h("main", { id: "main", tabindex: "-1" }, h("p.loading", {}, this.t("ui.common.loading")));
     this.#root.replaceChildren(this.#shell(allowed, route, main));
-    document.title = `${this.t(route.label)} · PPC-Stechuhr`;
+    document.title = `${this.t(route.label)} · PPC-Time`;
     try {
       const content = await route.view(this, signal);
       if (signal.aborted) return;
@@ -261,7 +261,7 @@ class App {
       h(
         "header.bar",
         {},
-        h("span.brand", {}, "PPC-Stechuhr"),
+        h("span.brand", {}, "PPC-Time"),
         orgs.length > 1
           ? select(orgs.map((o) => [o.id, o.name]), this.org.id, {
               "aria-label": this.t("ui.org.title"),
@@ -277,7 +277,7 @@ class App {
   }
 }
 
-/** Neue Fassung erst auf Wunsch aktivieren, damit niemand mitten in einer Eingabe neu lädt. */
+/** Activate a new version only on request, so that nobody gets a reload in the middle of typing. */
 async function registerWorker(app) {
   if (!navigator.serviceWorker) return;
   let reloading = false;
@@ -302,7 +302,7 @@ async function registerWorker(app) {
       });
     });
   } catch {
-    // ohne Service Worker fehlt nur der Start ohne Netz
+    // without a service worker only the start without a network is missing
   }
 }
 

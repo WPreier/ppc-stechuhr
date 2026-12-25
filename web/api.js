@@ -1,11 +1,11 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-/** Zugriff auf die REST-API (docs/API.md). Das Sitzungs-Cookie ist HttpOnly und hier nicht sichtbar. */
+/** Access to the REST API (docs/API.md). The session cookie is HttpOnly and not visible here. */
 
 const BASE = "/api/v1";
-// Das CSRF-Token ist ohne das Cookie wertlos; im localStorage teilen es sich alle Tabs.
-const CSRF_KEY = "stechuhr.csrf";
+// The CSRF token is worthless without the cookie; in localStorage all tabs share it.
+const CSRF_KEY = "ppc-time.csrf";
 
 export class ApiError extends Error {
   constructor(status, code, title) {
@@ -16,13 +16,13 @@ export class ApiError extends Error {
 }
 
 export class Api extends EventTarget {
-  /** Spracheinstellung für Fehlertexte, von der Oberfläche gesetzt. */
+  /** Language setting for error texts, set by the interface. */
   language = "de";
   #csrf = null;
   #skew = 0;
   #offlineText;
 
-  /** `offlineText`: liefert den Text, wenn der Server nicht erreichbar ist. */
+  /** `offlineText`: returns the text shown when the server cannot be reached. */
   constructor(offlineText) {
     super();
     this.#offlineText = offlineText;
@@ -42,11 +42,11 @@ export class Api extends EventTarget {
       if (value) localStorage.setItem(CSRF_KEY, value);
       else localStorage.removeItem(CSRF_KEY);
     } catch {
-      // Speicher gesperrt: gilt nur bis zum Neuladen
+      // storage blocked: only valid until the page is reloaded
     }
   }
 
-  /** Aktuelle Zeit nach der Uhr des Servers; die Uhr des Geräts kann falsch gehen. */
+  /** Current time by the server's clock; the clock of the device may be wrong. */
   now() {
     return Date.now() + this.#skew;
   }
@@ -82,12 +82,12 @@ export class Api extends EventTarget {
       throw new ApiError(0, "offline", this.#offlineText());
     }
     const date = Date.parse(response.headers.get("date"));
-    // Der Date-Header hat nur Sekunden; kleine Abweichungen sind keine.
+    // The Date header only has seconds; small deviations do not count.
     if (date) this.#skew = Math.abs(date - Date.now()) > 2000 ? date - Date.now() : 0;
     if (response.status === 204) return null;
     const data = await response.json().catch(() => null);
     if (response.ok && data) return data;
-    // Antwortet nicht stechuhrd, sondern ein Proxy davor, gibt es keinen Problemtext.
+    // If a proxy in front answers instead of ppc-timed, there is no problem text.
     const error = new ApiError(response.status, data?.code ?? "unavailable", data?.title ?? this.#offlineText());
     if (csrf && (error.code === "csrf" || (error.status === 401 && path !== "/auth/login"))) {
       this.csrf = null;

@@ -1,13 +1,13 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Audit-Log als Hash-Kette (ADR-0005).
+//! Audit log as a hash chain (ADR-0005).
 //!
-//! Je Mandant gibt es eine Kette, dazu eine mandantenlose „System“-Kette (Anmeldungen).
-//! `hash = SHA-256(prev_hash ‖ kanonisches JSON)`, das erste Glied hat `prev_hash = 0³²`.
-//! Das kanonische JSON enthält alle Spalten außer `seq` und `hash`, Schlüssel sortiert,
-//! Zeitstempel als RFC 3339 (UTC, Mikrosekunden). Ein Advisory-Lock je Kette sorgt
-//! dafür, dass parallele Transaktionen die Kette nicht verzweigen.
+//! There is one chain per tenant, plus a "system" chain without a tenant (sign-ins).
+//! `hash = SHA-256(prev_hash ‖ canonical JSON)`, the first link has `prev_hash = 0³²`.
+//! The canonical JSON contains all columns except `seq` and `hash`, keys sorted,
+//! timestamps as RFC 3339 (UTC, microseconds). One advisory lock per chain makes sure
+//! that parallel transactions do not fork the chain.
 
 use serde_json::{Value, json};
 use tokio_postgres::GenericClient;
@@ -24,8 +24,8 @@ pub struct Event<'a> {
     pub action: &'a str,
     pub entity: &'a str,
     pub entity_id: Option<Uuid>,
-    /// Nur Strings, ganze Zahlen, Booleans, Arrays und Objekte (keine Gleitkommazahlen),
-    /// damit die Darstellung nach dem Umweg über `jsonb` identisch bleibt.
+    /// Only strings, integers, booleans, arrays and objects (no floating-point numbers),
+    /// so that the representation stays identical after the round trip through `jsonb`.
     pub payload: Value,
 }
 
@@ -33,7 +33,7 @@ fn chain_key(org: Option<Uuid>) -> String {
     org.map_or_else(|| "audit:system".to_owned(), |o| format!("audit:{o}"))
 }
 
-/// Kanonische Bytes eines Eintrags (Grundlage des Hashes).
+/// Canonical bytes of an entry (basis of the hash).
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn canonical(
@@ -46,7 +46,7 @@ pub fn canonical(
     payload: &Value,
     prev_hash: &[u8],
 ) -> Vec<u8> {
-    // serde_json::Map ist ein BTreeMap: Schlüssel werden sortiert ausgegeben.
+    // serde_json::Map is a BTreeMap: keys are written in sorted order.
     json!({
         "action": action,
         "actor_user_id": actor.map(|u| u.to_string()),
@@ -69,11 +69,11 @@ pub fn chain_hash(prev_hash: &[u8], canonical: &[u8]) -> [u8; 32] {
     crypto::sha256(&buf)
 }
 
-/// Hängt einen Eintrag an die passende Kette an. Muss innerhalb einer Transaktion laufen;
-/// bei mandantenbezogenen Einträgen muss der Mandanten-Kontext gesetzt sein.
+/// Appends an entry to the matching chain. Must run inside a transaction;
+/// for tenant entries the tenant context must be set.
 pub async fn append<C: GenericClient>(tx: &C, ev: &Event<'_>) -> Result<i64, tokio_postgres::Error> {
     if ev.organization_id.is_none() {
-        tx.execute("SELECT set_config('stechuhr.audit_system', 'on', true)", &[]).await?;
+        tx.execute("SELECT set_config('ppc_time.audit_system', 'on', true)", &[]).await?;
     }
     tx.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&chain_key(ev.organization_id)]).await?;
     let prev: Vec<u8> = tx
@@ -83,7 +83,7 @@ pub async fn append<C: GenericClient>(tx: &C, ev: &Event<'_>) -> Result<i64, tok
         )
         .await?
         .map_or_else(|| GENESIS.to_vec(), |r| r.get(0));
-    let ts: String = tx.query_one("SELECT stechuhr_rfc3339(clock_timestamp())", &[]).await?.get(0);
+    let ts: String = tx.query_one("SELECT ppc_time_rfc3339(clock_timestamp())", &[]).await?.get(0);
     let bytes =
         canonical(ev.organization_id, &ts, ev.actor_user_id, ev.action, ev.entity, ev.entity_id, &ev.payload, &prev);
     let hash = chain_hash(&prev, &bytes);
@@ -106,30 +106,30 @@ pub async fn append<C: GenericClient>(tx: &C, ev: &Event<'_>) -> Result<i64, tok
         )
         .await?;
     if ev.organization_id.is_none() {
-        tx.execute("SELECT set_config('stechuhr.audit_system', '', true)", &[]).await?;
+        tx.execute("SELECT set_config('ppc_time.audit_system', '', true)", &[]).await?;
     }
     Ok(row.get(0))
 }
 
-/// Ergebnis einer Kettenprüfung.
+/// Result of a chain check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     Ok {
         entries: u64,
     },
-    /// `reason` ist ein Schlüssel im Betriebskatalog (`i18n/ops`).
+    /// `reason` is a key in the operations catalogue (`i18n/ops`).
     Broken {
         seq: i64,
         reason: &'static str,
     },
 }
 
-/// Prüft eine Kette vollständig. Für Mandanten muss der Mandanten-Kontext gesetzt sein,
-/// für die System-Kette `stechuhr.audit_system = 'on'`.
+/// Checks a chain completely. For tenants the tenant context must be set,
+/// for the system chain `ppc_time.audit_system = 'on'`.
 pub async fn verify<C: GenericClient>(c: &C, org: Option<Uuid>) -> Result<Verdict, tokio_postgres::Error> {
     let rows = c
         .query(
-            "SELECT seq, organization_id, stechuhr_rfc3339(ts), actor_user_id, action, entity, entity_id,
+            "SELECT seq, organization_id, ppc_time_rfc3339(ts), actor_user_id, action, entity, entity_id,
                     payload::text, prev_hash, hash
              FROM audit_log WHERE organization_id IS NOT DISTINCT FROM $1 ORDER BY seq",
             &[&org],

@@ -1,10 +1,10 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Hilfen für Anmeldung und Sessions: Tokens, Cookies, Sperrdauer, Ratenbegrenzung.
+//! Helpers for sign-in and sessions: tokens, cookies, lock duration, rate limiting.
 //!
-//! Die eigentlichen Abläufe (Anmeldung, Prüfung der Session) stehen in `api.rs`,
-//! weil sie Datenbank und HTTP verbinden.
+//! The actual flows (sign-in, session check) are in `api.rs`
+//! because they connect database and HTTP.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -15,17 +15,17 @@ use http::{HeaderMap, HeaderValue, header};
 
 use crate::crypto::{self, CryptoError};
 
-/// Cookie für Browser-Sessions. Das Präfix `__Host-` erzwingt im Browser `Secure`,
-/// `Path=/` und keinen `Domain`-Wert (kein Teilen mit Subdomains).
-pub const COOKIE: &str = "__Host-stechuhr_session";
-/// Header, in dem Browser-Clients das CSRF-Token mitschicken.
+/// Cookie for browser sessions. The prefix `__Host-` makes the browser enforce `Secure`,
+/// `Path=/` and no `Domain` value (no sharing with subdomains).
+pub const COOKIE: &str = "__Host-ppc_time_session";
+/// Header in which browser clients send the CSRF token.
 pub const CSRF_HEADER: &str = "x-csrf-token";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// Browser: Token im Cookie, zusätzlich CSRF-Token bei ändernden Anfragen.
+    /// Browser: token in the cookie, plus a CSRF token for changing requests.
     Web,
-    /// Mobile App: Token im `Authorization: Bearer`-Header.
+    /// Mobile app: token in the `Authorization: Bearer` header.
     App,
 }
 
@@ -48,18 +48,18 @@ impl Kind {
     }
 }
 
-/// Neues zufälliges Token (256 Bit, hex).
+/// New random token (256 bits, hex).
 pub fn new_token() -> Result<String, CryptoError> {
     Ok(crypto::hex_encode(&crypto::random::<32>()?))
 }
 
-/// Gültiges Token-Format: genau 64 Hex-Zeichen (Kleinbuchstaben).
+/// Valid token format: exactly 64 hex characters (lower case).
 #[must_use]
 pub fn is_token(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// Liefert das vorgelegte Token und woher es kam. Bearer hat Vorrang vor dem Cookie.
+/// Returns the presented token and where it came from. Bearer takes precedence over the cookie.
 #[must_use]
 pub fn presented_token(headers: &HeaderMap) -> Option<(String, Kind)> {
     if let Some(v) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
@@ -86,11 +86,11 @@ pub fn set_cookie(token: &str, max_age_secs: i64) -> Option<HeaderValue> {
 
 #[must_use]
 pub fn clear_cookie() -> HeaderValue {
-    HeaderValue::from_static("__Host-stechuhr_session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0")
+    HeaderValue::from_static("__Host-ppc_time_session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0")
 }
 
-/// Sperrdauer in Sekunden nach `failures` Fehlversuchen, oder `None` (noch keine Sperre).
-/// Ab `max` Fehlversuchen `base_minutes`, danach je Fehlversuch doppelt, höchstens 24 h.
+/// Lock duration in seconds after `failures` failed attempts, or `None` (no lock yet).
+/// `base_minutes` from `max` failures on, then doubled per further failure, 24 h at most.
 #[must_use]
 pub fn lockout_secs(failures: u32, max: u32, base_minutes: u32) -> Option<i64> {
     let over = failures.checked_sub(max)?;
@@ -98,7 +98,7 @@ pub fn lockout_secs(failures: u32, max: u32, base_minutes: u32) -> Option<i64> {
     Some(base.saturating_mul(1i64 << over.min(16)).min(86_400))
 }
 
-/// Einfache Ratenbegrenzung je Client-IP mit festem Minutenfenster (im Speicher).
+/// Simple rate limit per client IP with a fixed one-minute window (in memory).
 #[derive(Debug, Default)]
 pub struct RateLimiter {
     slots: Mutex<HashMap<IpAddr, (Instant, u32)>>,
@@ -108,14 +108,14 @@ const WINDOW: Duration = Duration::from_secs(60);
 const MAX_TRACKED: usize = 100_000;
 
 impl RateLimiter {
-    /// `true`, wenn der Versuch erlaubt ist (und zählt ihn).
+    /// `true` if the attempt is allowed (and counts it).
     pub fn check(&self, ip: IpAddr, limit: u32) -> bool {
         let now = Instant::now();
         let Ok(mut map) = self.slots.lock() else { return false };
         if map.len() >= MAX_TRACKED {
             map.retain(|_, (start, _)| now.duration_since(*start) < WINDOW);
             if map.len() >= MAX_TRACKED {
-                // Überlauf (z. B. verteilter Angriff): fail-closed für neue Adressen.
+                // Overflow (e.g. distributed attack): fail-closed for new addresses.
                 return map.get(&ip).is_some_and(|(_, n)| *n < limit);
             }
         }
@@ -147,14 +147,14 @@ mod tests {
     #[test]
     fn token_sources() {
         let mut h = HeaderMap::new();
-        h.insert(header::COOKIE, HeaderValue::from_static("a=b; __Host-stechuhr_session=abc; c=d"));
+        h.insert(header::COOKIE, HeaderValue::from_static("a=b; __Host-ppc_time_session=abc; c=d"));
         assert_eq!(presented_token(&h), Some(("abc".into(), Kind::Web)));
         h.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer xyz"));
         assert_eq!(presented_token(&h), Some(("xyz".into(), Kind::App)));
         h.insert(header::AUTHORIZATION, HeaderValue::from_static("Basic xyz"));
-        assert_eq!(presented_token(&h), None, "falsches Schema wird nicht auf das Cookie umgelenkt");
+        assert_eq!(presented_token(&h), None, "a wrong scheme is not redirected to the cookie");
         let mut h = HeaderMap::new();
-        h.insert(header::COOKIE, HeaderValue::from_static("stechuhr_session=abc"));
+        h.insert(header::COOKIE, HeaderValue::from_static("ppc_time_session=abc"));
         assert_eq!(presented_token(&h), None);
     }
 

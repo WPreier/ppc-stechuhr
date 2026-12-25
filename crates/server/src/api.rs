@@ -1,11 +1,11 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Öffentliche REST-API `/api/v1` (docs/API.md).
+//! Public REST API `/api/v1` (docs/API.md).
 //!
-//! Jede Anfrage läuft in genau einer Datenbank-Transaktion. Darin werden nacheinander
-//! Session (`stechuhr.user_id`), Mandant (`stechuhr.org_id`) und Berechtigung geprüft;
-//! Row-Level-Security ist die zweite Schutzschicht dahinter (ADR-0006).
+//! Every request runs in exactly one database transaction. It checks, one after the other,
+//! session (`ppc_time.user_id`), tenant (`ppc_time.org_id`) and permission;
+//! row-level security is the second layer of protection behind that (ADR-0006).
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -39,17 +39,17 @@ use catalog::Kind as Catalog;
 
 type Resp = Response<Full<Bytes>>;
 
-/// Größte erlaubte Request-Body-Größe.
+/// Largest allowed request body.
 pub const MAX_BODY: usize = 64 * 1024;
-/// Höchstzahl Zeilen in Listen.
+/// Maximum number of rows in lists.
 const LIST_LIMIT: i64 = 1000;
 
-/// Fehler mit HTTP-Status und stabilem Code (RFC 9457 `code`-Erweiterung).
+/// Error with HTTP status and stable code (RFC 9457 `code` extension).
 #[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
     code: &'static str,
-    /// Schlüssel im Benutzerkatalog (`i18n/messages`) und Werte für dessen Platzhalter.
+    /// Key in the user catalogue (`i18n/messages`) and values for its placeholders.
     key: &'static str,
     args: Vec<(&'static str, String)>,
     retry_after: Option<u32>,
@@ -254,7 +254,7 @@ impl Route {
     }
 }
 
-/// Bearbeitet eine Anfrage unter `/api/v1/` (außer `/api/v1/version`).
+/// Handles a request below `/api/v1/` (except `/api/v1/version`).
 pub async fn handle(req: Request<Incoming>, client: SocketAddr, state: &AppState) -> Resp {
     let Some(route) = Route::parse(req.uri().path()) else {
         return ApiError::not_found().into_response();
@@ -320,10 +320,10 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    /// Body als JSON; leerer Body gilt als `{}`.
+    /// Body as JSON; an empty body counts as `{}`.
     fn json<T: DeserializeOwned>(&self) -> Result<T, ApiError> {
         let body: &[u8] = if self.body.is_empty() { b"{}" } else { &self.body };
-        // Keine Details aus serde: Fehlermeldungen könnten Teile der Eingabe (Passwörter) enthalten.
+        // No details from serde: error messages could contain parts of the input (passwords).
         serde_json::from_slice(body).map_err(|_| ApiError::bad_request("invalid_json", "error.invalid_json"))
     }
 
@@ -335,7 +335,7 @@ impl Ctx<'_> {
             .and_then(|(_, v)| pct_decode(v))
     }
 
-    /// Schalter in der Query: `true`, `false` oder nicht angegeben (`false`).
+    /// Switch in the query: `true`, `false` or not given (`false`).
     fn flag(&self, key: &str) -> Result<bool, ApiError> {
         match self.query(key).as_deref() {
             None | Some("false") => Ok(false),
@@ -344,7 +344,7 @@ impl Ctx<'_> {
         }
     }
 
-    /// Zählt einen Versuch mit Zugangsdaten (Passwort, Einladung) gegen das Limit der Client-IP.
+    /// Counts an attempt with credentials (password, invitation) against the limit of the client IP.
     fn rate_limit(&self) -> Result<(), ApiError> {
         if self.state.login_limiter.check(self.ip, self.auth_cfg().login_attempts_per_minute) {
             return Ok(());
@@ -363,14 +363,14 @@ impl Ctx<'_> {
     }
 }
 
-/// Für PATCH: unterscheidet „nicht genannt“ (`None`) von einem genannten Wert. `null` ist nur
-/// erlaubt, wenn der innere Typ selbst eine `Option` ist.
+/// For PATCH: distinguishes "not named" (`None`) from a named value. `null` is only
+/// allowed if the inner type itself is an `Option`.
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
 }
 
-/// Prüft die Form nach RFC 3339 mit Sekunden und Offset. PostgreSQL nähme sonst auch `now`,
-/// `infinity` oder Zeiten ohne Zone an; Wertebereiche prüft PostgreSQL.
+/// Checks the form according to RFC 3339 with seconds and offset. PostgreSQL would otherwise also
+/// accept `now`, `infinity` or times without a zone; PostgreSQL checks the value ranges.
 fn is_rfc3339(s: &str) -> bool {
     let shape = |s: &str, pattern: &str| {
         s.len() == pattern.len()
@@ -386,7 +386,7 @@ fn is_rfc3339(s: &str) -> bool {
     shape(time, "0000-00-00T00:00:00") && (zone == "Z" || shape(zone, "+00:00") || shape(zone, "-00:00"))
 }
 
-/// Prozent-Dekodierung für Query-Werte (`+` bleibt `+`, damit Zeitzonen-Offsets funktionieren).
+/// Percent-decoding for query values (`+` stays `+` so that time zone offsets work).
 fn pct_decode(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -414,7 +414,7 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
     let client: &mut tokio_postgres::Client = &mut conn;
     let tx = client.transaction().await?;
     if route == Route::Login {
-        // Fehlversuche müssen gespeichert werden, auch wenn die Antwort ein Fehler ist.
+        // Failed attempts must be stored even if the response is an error.
         let (result, commit) = login(ctx, &tx).await;
         if commit {
             tx.commit().await?;
@@ -478,7 +478,7 @@ async fn set_ctx(tx: &Transaction<'_>, key: &str, value: &str) -> Result<(), Api
     Ok(())
 }
 
-/// Argon2-Prüfung außerhalb der async-Threads, begrenzt parallel (Schutz vor Überlast).
+/// Argon2 check outside the async threads, limited parallelism (protection against overload).
 async fn verify_password(state: &AppState, password: &str, phc: &str) -> Result<bool, ApiError> {
     let _permit = state.hash_slots.acquire().await.map_err(|e| ApiError::internal("log.what.hash_slots", &e))?;
     let (pw, phc) = (password.to_owned(), phc.to_owned());
@@ -503,7 +503,7 @@ fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-// ---------------------------------------------------------------- Anmeldung
+// ---------------------------------------------------------------- Sign-in
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -529,7 +529,7 @@ async fn system_audit(tx: &Transaction<'_>, actor: Option<Uuid>, action: &str, p
     Ok(())
 }
 
-/// Liefert die Antwort und ob die Transaktion festgeschrieben werden soll.
+/// Returns the response and whether the transaction should be committed.
 async fn login(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> (ApiResult, bool) {
     match login_inner(ctx, tx).await {
         Ok(LoginOutcome::Done(r)) => (Ok(r), true),
@@ -540,7 +540,7 @@ async fn login(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> (ApiResult, bool) {
 
 enum LoginOutcome {
     Done(Resp),
-    /// Abgelehnt, aber Zähler/Audit sollen gespeichert werden.
+    /// Rejected, but counters/audit should be stored.
     Rejected(ApiError),
 }
 
@@ -556,9 +556,9 @@ async fn login_inner(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<LoginOutcome
     }
     let ip = ctx.ip.to_string();
 
-    set_ctx(tx, "stechuhr.login_email", &email).await?;
+    set_ctx(tx, "ppc_time.login_email", &email).await?;
     let user = tx.query_opt("SELECT id, status FROM app_user WHERE lower(email) = $1", &[&email]).await?;
-    set_ctx(tx, "stechuhr.login_email", "").await?;
+    set_ctx(tx, "ppc_time.login_email", "").await?;
 
     let Some(user) = user else {
         let _ = verify_password(ctx.state, &req.password, password::DUMMY_HASH).await;
@@ -567,7 +567,7 @@ async fn login_inner(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<LoginOutcome
     };
     let user_id: Uuid = user.get(0);
     let status: String = user.get(1);
-    set_ctx(tx, "stechuhr.user_id", &user_id.to_string()).await?;
+    set_ctx(tx, "ppc_time.user_id", &user_id.to_string()).await?;
     let cred = tx
         .query_opt(
             "SELECT password_hash, failed_logins, coalesce(locked_until > now(), false),
@@ -597,7 +597,7 @@ async fn login_inner(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<LoginOutcome
     let totp_enabled: bool = cred.get(4);
     if ok && totp_enabled {
         let Some(code) = req.totp.as_deref() else {
-            // Passwort stimmt, zweiter Faktor fehlt: kein Fehlversuch, Client fragt nach dem Code.
+            // Password correct, second factor missing: not a failed attempt, the client asks for the code.
             return Ok(LoginOutcome::Rejected(ApiError::unauthorized("mfa_required", "error.mfa_required")));
         };
         let sealed: Option<Vec<u8>> = cred.get(3);
@@ -657,7 +657,7 @@ async fn login_inner(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<LoginOutcome
         .query_one(
             "INSERT INTO user_session (id, token_sha256, csrf_sha256, user_id, kind, expires_at, idle_secs, client_ip, user_agent)
              VALUES ($1, $2, $3, $4, $5, now() + $6::bigint * interval '1 second', $7, $8, $9)
-             RETURNING stechuhr_rfc3339(expires_at)",
+             RETURNING ppc_time_rfc3339(expires_at)",
             &[
                 &session_id,
                 &crypto::sha256_hex(token.as_bytes()),
@@ -694,7 +694,7 @@ async fn login_inner(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<LoginOutcome
     Ok(LoginOutcome::Done(resp))
 }
 
-/// Angemeldete Session innerhalb der laufenden Transaktion.
+/// Signed-in session within the running transaction.
 #[derive(Debug, Clone)]
 struct Session {
     id: Uuid,
@@ -715,7 +715,7 @@ async fn authenticate(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<Session, Ap
         return Err(missing());
     }
     let hash = crypto::sha256_hex(token.as_bytes());
-    set_ctx(tx, "stechuhr.session_token", &hash).await?;
+    set_ctx(tx, "ppc_time.session_token", &hash).await?;
     let row = tx
         .query_opt(
             "SELECT id, user_id, kind, csrf_sha256,
@@ -735,7 +735,7 @@ async fn authenticate(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> Result<Session, Ap
         return Err(ApiError::unauthorized("session_expired", "error.session_expired"));
     }
     let session = Session { id: row.get(0), user_id: row.get(1), kind: source };
-    set_ctx(tx, "stechuhr.user_id", &session.user_id.to_string()).await?;
+    set_ctx(tx, "ppc_time.user_id", &session.user_id.to_string()).await?;
     let status: Option<String> =
         tx.query_opt("SELECT status FROM app_user WHERE id = $1", &[&session.user_id]).await?.map(|r| r.get(0));
     if status.as_deref() != Some("active") {
@@ -812,7 +812,7 @@ struct MeReq {
     locale: String,
 }
 
-/// Ändert die eigene Spracheinstellung, z. B. `sl` oder `de-AT`.
+/// Changes the person's own language setting, e.g. `sl` or `de-AT`.
 async fn me_update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> ApiResult {
     let req: MeReq = ctx.json()?;
     if !i18n::valid_locale(&req.locale) {
@@ -830,7 +830,7 @@ struct PasswordReq {
     new_password: String,
 }
 
-/// Prüft das aktuelle Passwort erneut (für sicherheitskritische Änderungen).
+/// Checks the current password again (for security-critical changes).
 async fn reauthenticate(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, password: &str) -> Result<(), ApiError> {
     ctx.rate_limit()?;
     let phc: String =
@@ -940,7 +940,7 @@ async fn totp_confirm(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> ApiRe
     Ok(json_resp(StatusCode::OK, &json!({ "mfa_enabled": true })))
 }
 
-// ---------------------------------------------------------------- Mandant
+// ---------------------------------------------------------------- Tenant
 
 #[derive(Debug, Clone)]
 struct Member {
@@ -949,8 +949,8 @@ struct Member {
     location_stamping: bool,
 }
 
-/// Setzt den Mandanten-Kontext und prüft Mitgliedschaft und Berechtigung.
-/// Ohne Mitgliedschaft: 404, damit fremde Mandanten-IDs nicht bestätigt werden.
+/// Sets the tenant context and checks membership and permission.
+/// Without membership: 404, so that IDs of other tenants are not confirmed.
 async fn enter_org(tx: &Transaction<'_>, s: &Session, org: Uuid, perm: Permission) -> Result<Member, ApiError> {
     db::set_tenant(tx, org).await.map_err(|e| ApiError::internal("log.what.tenant", &e))?;
     let row = tx
@@ -997,7 +997,7 @@ async fn org_audit(
     Ok(())
 }
 
-/// Schreibt `<entity>.update` mit altem und neuem Wert je geändertem Feld; ohne Änderung nichts.
+/// Writes `<entity>.update` with the old and new value per changed field; nothing if unchanged.
 #[allow(clippy::too_many_arguments)]
 async fn audit_changes(
     tx: &Transaction<'_>,
@@ -1023,7 +1023,7 @@ async fn audit_changes(
     org_audit(tx, m, s, &format!("{entity}.update"), entity, id, payload).await
 }
 
-/// Liest `user_id` aus der Query. Fremde Personen erfordern `ViewTeam`.
+/// Reads `user_id` from the query. Other people require `ViewTeam`.
 fn target_user(ctx: &Ctx<'_>, s: &Session, m: &Member) -> Result<Uuid, ApiError> {
     match ctx.query("user_id") {
         None => Ok(s.user_id),
@@ -1037,7 +1037,7 @@ fn target_user(ctx: &Ctx<'_>, s: &Session, m: &Member) -> Result<Uuid, ApiError>
     }
 }
 
-/// Zeitraum aus `from`/`to` (RFC 3339); Standard: die letzten 7 Tage.
+/// Period from `from`/`to` (RFC 3339); default: the last 7 days.
 fn range(ctx: &Ctx<'_>) -> Result<(Option<String>, Option<String>), ApiError> {
     let check = |v: Option<String>| -> Result<Option<String>, ApiError> {
         match v {
@@ -1050,7 +1050,7 @@ fn range(ctx: &Ctx<'_>) -> Result<(Option<String>, Option<String>), ApiError> {
     Ok((check(ctx.query("from"))?, check(ctx.query("to"))?))
 }
 
-// ---------------------------------------------------------------- Stempeln
+// ---------------------------------------------------------------- Clocking
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ClockState {
@@ -1074,7 +1074,7 @@ impl ClockState {
             Self::Break => "break",
         }
     }
-    /// Erlaubte Übergänge: Kommen nur abwesend, Gehen aus Arbeit oder Pause, Pause nur bei Arbeit.
+    /// Allowed transitions: in only when absent, out from work or break, break only while working.
     fn next(self, kind: &str) -> Option<Self> {
         match (self, kind) {
             (Self::Out, "in") => Some(Self::In),
@@ -1089,7 +1089,7 @@ impl ClockState {
 async fn last_clock(tx: &Transaction<'_>, org: Uuid, user: Uuid) -> Result<Option<(String, String)>, ApiError> {
     Ok(tx
         .query_opt(
-            "SELECT kind, stechuhr_rfc3339(server_time) FROM clock_event
+            "SELECT kind, ppc_time_rfc3339(server_time) FROM clock_event
              WHERE organization_id = $1 AND user_id = $2 ORDER BY server_time DESC, id DESC LIMIT 1",
             &[&org, &user],
         )
@@ -1151,7 +1151,7 @@ async fn clock(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> A
     if req.client_time.as_ref().is_some_and(|t| !is_rfc3339(t)) {
         return Err(ApiError::bad_request("invalid_input", "error.invalid_client_time"));
     }
-    // Serialisiert Stempel derselben Person (keine doppelten Übergänge bei parallelen Anfragen).
+    // Serialises stamps of the same person (no double transitions with parallel requests).
     tx.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&format!("clock:{}:{}", m.org, s.user_id)])
         .await?;
     let last = last_clock(tx, m.org, s.user_id).await?;
@@ -1166,7 +1166,7 @@ async fn clock(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> A
             "INSERT INTO clock_event (organization_id, id, user_id, kind, client_time, source,
                                       location_lat, location_lon, location_accuracy_m)
              VALUES ($1, $2, $3, $4, $5::text::timestamptz, $6, $7, $8, $9)
-             RETURNING stechuhr_rfc3339(server_time), stechuhr_rfc3339(client_time)",
+             RETURNING ppc_time_rfc3339(server_time), ppc_time_rfc3339(client_time)",
             &[&m.org, &id, &s.user_id, &req.kind, &req.client_time, &s.source(), &lat, &lon, &acc],
         )
         .await?;
@@ -1201,7 +1201,7 @@ async fn clock_events(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uui
     let (from, to) = range(ctx)?;
     let rows = tx
         .query(
-            "SELECT id, kind, stechuhr_rfc3339(server_time), stechuhr_rfc3339(client_time), source,
+            "SELECT id, kind, ppc_time_rfc3339(server_time), ppc_time_rfc3339(client_time), source,
                     location_lat, location_lon, location_accuracy_m
              FROM clock_event
              WHERE organization_id = $1 AND user_id = $2
@@ -1241,7 +1241,7 @@ mod tests {
         let o = "0190f0e0-0000-7000-8000-000000000001";
         assert_eq!(Route::parse("/api/v1/auth/login"), Some(Route::Login));
         assert_eq!(Route::parse(&format!("/api/v1/orgs/{o}/clock")), Some(Route::Clock(Uuid::try_parse(o).unwrap())));
-        assert_eq!(Route::parse("/api/v1/orgs/kein-uuid/clock"), None);
+        assert_eq!(Route::parse("/api/v1/orgs/not-a-uuid/clock"), None);
         assert_eq!(Route::parse(&format!("/api/v1/orgs/{o}/clock/")), None);
         assert_eq!(Route::parse("/api/v1/me/"), None);
         assert_eq!(Route::Clock(Uuid::nil()).methods(), &[Method::GET, Method::POST]);

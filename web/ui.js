@@ -1,9 +1,9 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-/** Kleine Bausteine für die Oberfläche. Texte gelangen nur über Textknoten in die Seite. */
+/** Small building blocks for the interface. Texts reach the page only through text nodes. */
 
-/** Erzeugt ein Element: `h("button.primary", { type: "button", onclick }, "Text")`. */
+/** Creates an element: `h("button.primary", { type: "button", onclick }, "Text")`. */
 export function h(selector, props = {}, ...children) {
   const [tag, ...classes] = selector.split(".");
   const el = document.createElement(tag);
@@ -63,7 +63,7 @@ export function iconButton(name, label, onclick) {
   return h("button.icon-button", { type: "button", "aria-label": label, title: label, onclick }, icon(name));
 }
 
-/** Beschriftetes Eingabefeld. */
+/** Labelled input field. */
 export function field(label, control, hint) {
   return h("label.field", {}, h("span.label", {}, label), control, hint && h("span.hint", {}, hint));
 }
@@ -73,14 +73,14 @@ export function check(label, checked, onchange) {
   return { input, el: h("label.check", {}, input, h("span", {}, label)) };
 }
 
-/** Auswahlliste aus `[wert, text]`; `null` als Wert wird zu "". */
+/** Selection list from `[value, text]`; `null` as a value becomes "". */
 export function select(options, value, props = {}) {
   const el = h("select", props, options.map(([v, text]) => new Option(text, v ?? "")));
   el.value = value ?? "";
   return el;
 }
 
-/** Sperrt die Schaltfläche, solange `action` läuft, damit nichts doppelt gesendet wird. */
+/** Disables the button while `action` runs, so that nothing is sent twice. */
 export async function busy(button, action) {
   if (button.disabled) return;
   button.disabled = true;
@@ -97,15 +97,15 @@ export function toast(text, { error = false, action } = {}) {
   clearTimeout(toastTimer);
   box.className = error ? "error" : "";
   box.replaceChildren(h("span", {}, text), action ? h("button", { type: "button", onclick: action.run }, action.label) : "");
-  // Als Popover liegt der Hinweis auch über einem offenen Dialog.
+  // As a popover the notice is also shown above an open dialog.
   box.hidePopover();
   box.showPopover();
   if (!action) toastTimer = setTimeout(() => box.hidePopover(), error ? 8000 : 4000);
 }
 
 /**
- * Formular mit Fehlerzeile. `submit` darf werfen; der Text der Ausnahme erscheint im Formular.
- * `buttons` stehen neben der Hauptschaltfläche.
+ * Form with an error line. `submit` may throw; the text of the exception appears in the form.
+ * `buttons` are placed next to the main button.
  */
 export function form({ label, danger, buttons = [] }, submit, ...children) {
   const error = h("p.form-error", { role: "alert", hidden: true });
@@ -133,7 +133,7 @@ export function form({ label, danger, buttons = [] }, submit, ...children) {
   return el;
 }
 
-/** Modaler Dialog. `build(close)` liefert den Inhalt. */
+/** Modal dialog. `build(close)` returns the content. */
 export function dialog(title, build) {
   const heading = h("h2", { id: "dialog-title" }, title);
   const el = h("dialog", { "aria-labelledby": "dialog-title" });
@@ -145,7 +145,7 @@ export function dialog(title, build) {
   return el;
 }
 
-/** Dialog mit Formular und Abbrechen; schließt nach erfolgreichem `submit`. */
+/** Dialog with form and cancel; closes after a successful `submit`. */
 export function formDialog(t, { title, label, danger }, submit, ...children) {
   return dialog(title, (close) =>
     form(

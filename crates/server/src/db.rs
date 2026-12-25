@@ -1,11 +1,11 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! PostgreSQL-Anbindung (ADR-0002) und Migrationen.
+//! PostgreSQL access (ADR-0002) and migrations.
 //!
-//! Verbindungen laufen ausschließlich über den Unix-Socket mit Peer-Authentifizierung.
-//! Der Dienst verbindet sich als `app_role`; Migrationen laufen getrennt über
-//! `stechuhr-ctl migrate` als `owner_role`.
+//! Connections use only the Unix socket with peer authentication.
+//! The service connects as `app_role`; migrations run separately through
+//! `ppc-time-ctl migrate` as `owner_role`.
 
 use std::fmt::Write as _;
 
@@ -17,12 +17,21 @@ use uuid::Uuid;
 use crate::config::DatabaseConfig;
 use crate::i18n::op;
 
-/// Eingebettete Migrationen, streng aufsteigend und lückenlos nummeriert.
+/// Embedded migrations, numbered in strictly ascending order without gaps.
 pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 1, name: "init", sql: include_str!("../migrations/0001_init.sql") },
     Migration { version: 2, name: "auth", sql: include_str!("../migrations/0002_auth.sql") },
     Migration { version: 3, name: "invitations", sql: include_str!("../migrations/0003_invitations.sql") },
 ];
+
+/// Checksums of migrations 1 to 3 as delivered up to 0.2.4, when the product was called
+/// "PPC-Stechuhr". Databases with these are converted once by `migrate`.
+pub const LEGACY_CHECKSUMS: [&str; 3] = [
+    "c908133803e649721ce5914d55e5ed7370350c50f1a6f5cd0bacd4c1f1c68baf",
+    "65f9d3194e6d089c2ccc3f2e2528f3d511556605aadef2e71c97e31d24be1073",
+    "1ce8639f953ab59b3eb9a7c55761ae29fb9cf422e81cf1255db3b060af8b2b23",
+];
+const LEGACY_RENAME: &str = include_str!("../migrations/legacy_rename.sql");
 
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {
@@ -32,7 +41,7 @@ pub struct Migration {
 }
 
 impl Migration {
-    /// SHA-256 des SQL-Texts (hex), erkennt nachträgliche Änderungen.
+    /// SHA-256 of the SQL text (hex), detects later changes.
     #[must_use]
     pub fn checksum(&self) -> String {
         let d = digest::digest(&digest::SHA256, self.sql.as_bytes());
@@ -43,7 +52,7 @@ impl Migration {
     }
 }
 
-/// Neueste eingebettete Schema-Version.
+/// Latest embedded schema version.
 #[must_use]
 pub fn latest_version() -> i32 {
     MIGRATIONS.last().map_or(0, |m| m.version)
@@ -68,12 +77,12 @@ fn pg_config(cfg: &DatabaseConfig, role: &str) -> tokio_postgres::Config {
     pg.host_path(&cfg.socket_dir)
         .dbname(&cfg.name)
         .user(role)
-        .application_name("stechuhrd")
+        .application_name("ppc-timed")
         .connect_timeout(std::time::Duration::from_secs(5));
     pg
 }
 
-/// Pool für den Dienst (Rolle `app_role`).
+/// Pool for the service (role `app_role`).
 pub fn app_pool(cfg: &DatabaseConfig) -> Result<Pool, DbError> {
     let mgr = Manager::from_config(
         pg_config(cfg, &cfg.app_role),
@@ -91,7 +100,7 @@ pub fn app_pool(cfg: &DatabaseConfig) -> Result<Pool, DbError> {
         .map_err(|e| DbError::Pool(e.to_string()))
 }
 
-/// Einzelne Verbindung mit beliebiger Rolle (z. B. `owner_role` für Migrationen).
+/// Single connection with any role (e.g. `owner_role` for migrations).
 pub async fn connect(cfg: &DatabaseConfig, role: &str) -> Result<Client, DbError> {
     let (client, conn) = pg_config(cfg, role).connect(NoTls).await?;
     tokio::spawn(async move {
@@ -102,7 +111,7 @@ pub async fn connect(cfg: &DatabaseConfig, role: &str) -> Result<Client, DbError
     Ok(client)
 }
 
-/// Zustand des Schemas aus Sicht dieses Programms.
+/// State of the schema from the point of view of this program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaStatus {
     pub current: i32,
@@ -119,7 +128,7 @@ async fn applied(client: &Client) -> Result<Vec<(i32, String)>, DbError> {
     Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
 }
 
-/// Prüft eingespielte Migrationen gegen die eingebetteten (Prüfsummen, Versionen).
+/// Checks applied migrations against the embedded ones (checksums, versions).
 pub async fn status(client: &Client) -> Result<SchemaStatus, DbError> {
     let done = applied(client).await?;
     let known = latest_version();
@@ -135,16 +144,16 @@ pub async fn status(client: &Client) -> Result<SchemaStatus, DbError> {
     Ok(SchemaStatus { current, pending })
 }
 
-/// Fail-closed-Prüfung beim Start des Dienstes.
+/// Fail-closed check at the start of the service.
 pub async fn ensure_current(client: &Client) -> Result<i32, DbError> {
     let s = status(client).await?;
     if s.pending.is_empty() { Ok(s.current) } else { Err(DbError::Pending(s.pending.len())) }
 }
 
-/// Spielt ausstehende Migrationen ein (als Eigentümer-Rolle). Jede Migration läuft in
-/// einer eigenen Transaktion; ein Advisory-Lock verhindert parallele Läufe.
+/// Applies pending migrations (as the owner role). Every migration runs in
+/// its own transaction; an advisory lock prevents parallel runs.
 pub async fn migrate(client: &mut Client) -> Result<Vec<i32>, DbError> {
-    const LOCK_KEY: i64 = 0x5354_4543_4855_4852; // "STECHUHR"
+    const LOCK_KEY: i64 = 0x5050_432D_5449_4D45; // "PPC-TIME"
     client.execute("SELECT pg_advisory_lock($1)", &[&LOCK_KEY]).await?;
     let result = migrate_locked(client).await;
     let _ = client.execute("SELECT pg_advisory_unlock($1)", &[&LOCK_KEY]).await;
@@ -162,6 +171,7 @@ async fn migrate_locked(client: &mut Client) -> Result<Vec<i32>, DbError> {
             )",
         )
         .await?;
+    convert_legacy(client).await?;
     let s = status(client).await?;
     let mut done = Vec::new();
     for m in MIGRATIONS.iter().filter(|m| s.pending.contains(&m.version)) {
@@ -179,10 +189,31 @@ async fn migrate_locked(client: &mut Client) -> Result<Vec<i32>, DbError> {
     Ok(done)
 }
 
-/// Setzt den Mandanten-Kontext für die laufende Transaktion (Row-Level-Security, ADR-0006).
-/// Gilt nur bis zum Ende der Transaktion (`set_config(..., true)`).
+/// Converts a database from up to 0.2.4: renames the functions and context variables and records
+/// the current checksums. Only if every applied migration has exactly its former checksum.
+async fn convert_legacy(client: &mut Client) -> Result<(), DbError> {
+    let done = applied(client).await?;
+    let is_legacy = |(version, checksum): &(i32, String)| {
+        MIGRATIONS.iter().zip(LEGACY_CHECKSUMS).any(|(m, old)| m.version == *version && old == checksum)
+    };
+    if done.is_empty() || !done.iter().all(is_legacy) {
+        return Ok(());
+    }
+    let tx = client.transaction().await?;
+    tx.batch_execute(LEGACY_RENAME).await?;
+    for m in MIGRATIONS.iter().filter(|m| done.iter().any(|(v, _)| *v == m.version)) {
+        tx.execute("UPDATE schema_migrations SET checksum = $2 WHERE version = $1", &[&m.version, &m.checksum()])
+            .await?;
+    }
+    tx.commit().await?;
+    tracing::info!("{}", op("log.legacy_converted", &[]));
+    Ok(())
+}
+
+/// Sets the tenant context for the running transaction (row-level security, ADR-0006).
+/// Only applies until the end of the transaction (`set_config(..., true)`).
 pub async fn set_tenant(tx: &Transaction<'_>, organization_id: Uuid) -> Result<(), DbError> {
-    tx.execute("SELECT set_config('stechuhr.org_id', $1, true)", &[&organization_id.to_string()]).await?;
+    tx.execute("SELECT set_config('ppc_time.org_id', $1, true)", &[&organization_id.to_string()]).await?;
     Ok(())
 }
 

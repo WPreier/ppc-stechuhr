@@ -1,9 +1,9 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Server-Bibliothek der PPC-Stechuhr.
+//! Server library of PPC-Time.
 //!
-//! Aufbau und Entscheidungen: `docs/ARCHITECTURE.md`, `docs/adr/`.
+//! Structure and decisions: `docs/ARCHITECTURE.md`, `docs/adr/`.
 
 pub mod admin;
 pub mod api;

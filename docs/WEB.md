@@ -2,70 +2,68 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Web-Oberfläche
+# Web interface
 
-**Deutsch** · [English](en/WEB.md)
+Static PWA in [`web/`](../web/index.html), since 0.2.4. It uses only the REST API ([API.md](API.md)),
+needs no third-party libraries and no build step, and is served by Seda in production
+([INTEGRATIONS.md](INTEGRATIONS.md#2-seda-web-interface)).
 
-Statische PWA unter [`web/`](../web/index.html), seit 0.2.4. Sie nutzt nur die REST-API ([API.md](API.md)),
-kommt ohne Fremdbibliotheken und ohne Build-Schritt aus und wird im Betrieb von Seda ausgeliefert
-([INTEGRATIONS.md](INTEGRATIONS.md#2-seda-web-oberfläche)).
+## 1. Scope
 
-## 1. Umfang
+| Page | Content | Visible to |
+|------|---------|------------|
+| Sign-in | email, password, one-time code (only if set up), language selection | everyone |
+| Invitation `#/invite/{token}` | create a new account or join with an existing one | whoever has the link |
+| Time tracking | clock in, break, clock out; day strip; timer; time entries per week: add, change, void, continue | everyone except kiosk |
+| – other people's times | choose the person; correction with a reason | owner, admin, manager; accounting read-only |
+| Projects, clients, tags | create, change, archive; tasks per project | owner, admin, manager |
+| Members | role and status; create and revoke invitation links | owner, admin; manager and accounting read-only |
+| Settings | language, password, second factor with QR code | everyone |
 
-| Seite | Inhalt | Sichtbar für |
-|-------|--------|--------------|
-| Anmeldung | E-Mail, Passwort, Einmalcode (nur wenn eingerichtet), Sprachauswahl | alle |
-| Einladung `#/invite/{token}` | neues Konto anlegen oder mit bestehendem Konto beitreten | wer den Link hat |
-| Zeiterfassung | Kommen, Pause, Gehen; Tagesstreifen; Timer; Zeiteinträge je Woche: nachtragen, ändern, stornieren, fortsetzen | alle außer Kiosk |
-| – Zeiten anderer | Auswahl der Person; Korrektur mit Begründung | Inhaber, Admin, Manager; Buchhaltung nur lesend |
-| Projekte, Kunden, Tags | anlegen, ändern, archivieren; Tätigkeiten je Projekt | Inhaber, Admin, Manager |
-| Mitglieder | Rolle und Status; Einladungslink erzeugen, widerrufen | Inhaber, Admin; Manager und Buchhaltung nur lesend |
-| Einstellungen | Sprache, Passwort, zweiter Faktor mit QR-Code | alle |
+The interface only hides what a role may not do; the server always checks.
 
-Die Oberfläche blendet nur aus, was eine Rolle nicht darf; geprüft wird immer auf dem Server.
+## 2. Rules
 
-## 2. Regeln
+- **Times** are shown in the time zone of the profile, not of the device. Running times follow the server's clock.
+- **Working time** comes from the stamps, **Tracked** from the time entries. Both are shown separately and not offset against each other.
+- **Input has minute precision.** If an entry starts in the minute in which another one ends, it follows on to the second.
+- **Continue** stops a running timer and starts a new one with the same details; archived items are left out.
+- **Location stamps** only if the tenant allows them **and** the person ticks "Send location" (default: off). Without permission or reception the stamp is made without a location.
+- **Texts** only through keys from `i18n/messages` ([I18N.md](I18N.md)).
 
-- **Zeiten** erscheinen in der Zeitzone des Profils, nicht in der des Geräts. Laufende Zeiten zählen nach der Uhr des Servers.
-- **Arbeitszeit** kommt aus den Stempeln, **Erfasst** aus den Zeiteinträgen. Beide werden getrennt gezeigt und nicht verrechnet.
-- **Eingaben sind minutengenau.** Beginnt ein Eintrag in der Minute, in der ein anderer endet, schließt er sekundengenau an.
-- **Fortsetzen** stoppt einen laufenden Timer und startet einen neuen mit denselben Angaben; Archiviertes wird dabei weggelassen.
-- **Ortsstempel** nur, wenn der Mandant ihn erlaubt **und** die Person „Standort mitsenden“ ankreuzt (Vorgabe: aus). Ohne Freigabe oder Empfang wird ohne Ort gestempelt.
-- **Texte** nur über Schlüssel aus `i18n/messages` ([I18N.md](I18N.md)).
+## 3. Security
 
-## 3. Sicherheit
+- The session cookie is `HttpOnly` and invisible to scripts. `localStorage` holds only the CSRF token (worthless without the cookie), the language, the chosen organisation and the location choice.
+- Input reaches the page only as text nodes; `innerHTML` and `eval` are ruled out by a test, inline scripts and inline styles by the Content Security Policy ([SECURITY.md](SECURITY.md)).
+- The QR code for the second factor is created in the browser (`web/qr.js`); the secret goes to no third-party service.
+- The invitation token is in the fragment of the address and therefore appears in no server log.
+- Expired or ended sessions lead back to the sign-in page.
 
-- Das Sitzungs-Cookie ist `HttpOnly` und für Skripte unsichtbar. Im `localStorage` liegen nur das CSRF-Token (ohne Cookie wertlos), die Sprache, die gewählte Organisation und die Wahl zum Standort.
-- Eingaben gelangen nur als Textknoten in die Seite; `innerHTML` und `eval` sind per Test ausgeschlossen, Inline-Skripte und Inline-Stile durch die Content-Security-Policy ([SECURITY.md](SECURITY.md)).
-- Der QR-Code für den zweiten Faktor entsteht im Browser (`web/qr.js`); das Secret geht an keinen fremden Dienst.
-- Das Einladungs-Token steht im Fragment der Adresse und erscheint so in keinem Server-Protokoll.
-- Abgelaufene oder beendete Sitzungen führen zurück zur Anmeldung.
+## 4. Without a network
 
-## 4. Ohne Netz
+The service worker (`web/sw.js`) keeps the interface files and the language catalogues, so the app starts
+without a connection and says so. Responses with personal data are never stored.
+**Clocking needs a connection**; offline clocking comes with the apps (phase 4). A new version
+is offered and becomes active only on a click, so that no input is lost.
 
-Der Service Worker (`web/sw.js`) hält die Dateien der Oberfläche und die Sprachkataloge vor, die App startet
-damit auch ohne Verbindung und meldet das. Antworten mit Daten von Personen werden nie gespeichert.
-**Stempeln braucht eine Verbindung**; das Offline-Stempeln kommt mit den Apps (Phase 4). Eine neue Fassung
-wird angeboten und erst auf Klick aktiv, damit keine Eingabe verloren geht.
-
-## 5. Entwickeln
+## 5. Development
 
 ```sh
-node scripts/web-dev.mjs            # http://localhost:8080, leitet /api/ an 127.0.0.1:8720 weiter
+node scripts/web-dev.mjs            # http://localhost:8080, forwards /api/ to 127.0.0.1:8720
 node --test web/*.test.mjs
 ```
 
-`--api` nennt einen anderen `stechuhrd`, `--sw` schaltet den Service Worker ein. Der Entwicklungsserver setzt
-dieselben Sicherheits-Header wie der Betrieb. Neue Dateien gehören in die Liste `FILES` in `web/sw.js`; ein Test prüft das.
+`--api` names another `ppc-timed`, `--sw` switches on the service worker. The development server sets
+the same security headers as production. New files belong in the `FILES` list in `web/sw.js`; a test checks this.
 
-## 6. Ausliefern
+## 6. Delivery
 
-- Alles unter `web/` außer `*.test.mjs` ausliefern, `/` liefert `index.html`. Keine Umschreibung von Pfaden nötig, die Seiten liegen hinter `#`.
-- `/api/` muss unter demselben Hostnamen erreichbar sein, sonst funktionieren Cookie und CSP nicht. HTTPS ist Pflicht.
-- Header nach [SECURITY.md](SECURITY.md), Abschnitt 6, dazu `Cache-Control: no-cache`, vor allem für `sw.js`.
-- MIME-Typen: `.js` als `text/javascript`, `.webmanifest` als `application/manifest+json`.
+- Serve everything in `web/` except `*.test.mjs`; `/` returns `index.html`. No path rewriting is needed, the pages are behind `#`.
+- `/api/` must be reachable under the same host name, otherwise cookie and CSP do not work. HTTPS is mandatory.
+- Headers as in [SECURITY.md](SECURITY.md), section 6, plus `Cache-Control: no-cache`, above all for `sw.js`.
+- MIME types: `.js` as `text/javascript`, `.webmanifest` as `application/manifest+json`.
 
-## 7. Noch offen
+## 7. Still open
 
-Wochenraster und Kalender, Berichte und Export, Zeiten für andere nachtragen, zweiten Faktor ausschalten
-(bis dahin `stechuhr-ctl user reset-mfa`), Mandanten-Einstellungen.
+Weekly grid and calendar, reports and export, adding times for others, switching off the second factor
+(until then `ppc-time-ctl user reset-mfa`), tenant settings.

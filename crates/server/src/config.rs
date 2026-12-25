@@ -1,8 +1,8 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Konfiguration (TOML, ADR-0003). Fail-closed: unbekannte Felder, falsche Typen,
-//! ungültige Werte oder unsichere Dateirechte verhindern den Start bzw. den Reload.
+//! Configuration (TOML, ADR-0003). Fail-closed: unknown fields, wrong types,
+//! invalid values or unsafe file permissions prevent the start or the reload.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -13,18 +13,10 @@ use crate::i18n::op;
 use crate::net::{self, Allowlist, Cidr};
 use crate::version::CONFIG_SCHEMA_VERSION;
 
-/// Eingebettete Standardkonfiguration (`--resetconfig`).
-pub const DEFAULT_CONFIG: &str = include_str!("../../../configs/stechuhr.toml.example");
-/// Dieselbe Konfiguration mit englischen Kommentaren.
-pub const DEFAULT_CONFIG_EN: &str = include_str!("../../../configs/stechuhr.en.toml.example");
+/// Embedded default configuration (`--resetconfig`).
+pub const DEFAULT_CONFIG: &str = include_str!("../../../configs/ppc-time.toml.example");
 
-/// Standardkonfiguration mit Kommentaren in der Sprache `lang`.
-#[must_use]
-pub fn default_config(lang: &str) -> &'static str {
-    if lang == "en" { DEFAULT_CONFIG_EN } else { DEFAULT_CONFIG }
-}
-
-/// Mindestlänge für Secrets in Bytes.
+/// Minimum length of secrets in bytes.
 pub const MIN_SECRET_LEN: usize = 32;
 
 #[derive(Debug, thiserror::Error)]
@@ -52,22 +44,22 @@ pub struct Config {
     pub log: LogConfig,
 }
 
-/// Anmeldung und Sessions. Alle Felder haben sichere Standardwerte.
+/// Sign-in and sessions. All fields have safe defaults.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct AuthConfig {
-    /// Browser-Session: absolute Lebensdauer und Leerlauf-Grenze.
+    /// Browser session: absolute lifetime and idle limit.
     pub web_session_hours: u32,
     pub web_idle_minutes: u32,
-    /// Mobile App: absolute Lebensdauer und Leerlauf-Grenze.
+    /// Mobile app: absolute lifetime and idle limit.
     pub app_session_days: u32,
     pub app_idle_days: u32,
-    /// Fehlversuche bis zur Sperre und Dauer der ersten Sperre (verdoppelt sich je weiterem Fehlversuch, höchstens 24 h).
+    /// Failed attempts until the lock and length of the first lock (doubles with each further failure, 24 h at most).
     pub max_failed_logins: u32,
     pub lockout_minutes: u32,
-    /// Anmeldeversuche je Client-IP und Minute.
+    /// Sign-in attempts per client IP and minute.
     pub login_attempts_per_minute: u32,
-    /// Aussteller-Name in Authenticator-Apps.
+    /// Issuer name in authenticator apps.
     pub totp_issuer: String,
 }
 
@@ -81,7 +73,7 @@ impl Default for AuthConfig {
             max_failed_logins: 5,
             lockout_minutes: 15,
             login_attempts_per_minute: 10,
-            totp_issuer: "PPC Stechuhr".to_owned(),
+            totp_issuer: "PPC-Time".to_owned(),
         }
     }
 }
@@ -89,9 +81,9 @@ impl Default for AuthConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServerConfig {
-    /// Öffentliche API, erreichbar nur über SeDat.
+    /// Public API, reachable only through SeDat.
     pub listen: SocketAddr,
-    /// Health, Readiness, Version, Metriken; nur Loopback/intern.
+    /// Health, readiness, version, metrics; loopback/internal only.
     pub admin_listen: SocketAddr,
     #[serde(default = "default_max_connections")]
     pub max_connections: usize,
@@ -106,11 +98,11 @@ pub struct ServerConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProxyMode {
-    /// PROXY v1/v2 oder plain HTTP von erlaubten Peers.
+    /// PROXY v1/v2 or plain HTTP from allowed peers.
     Auto,
-    /// Jede Verbindung muss mit einem PROXY-Header beginnen.
+    /// Every connection must start with a PROXY header.
     Required,
-    /// Kein PROXY-Protokoll; Client-IP ist die Socket-Adresse.
+    /// No PROXY protocol; the client IP is the socket address.
     Off,
 }
 
@@ -124,7 +116,7 @@ pub struct TrustConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DatabaseConfig {
-    /// Verzeichnis des PostgreSQL-Unix-Sockets. TCP wird nicht unterstützt (ADR-0002).
+    /// Directory of the PostgreSQL Unix socket. TCP is not supported (ADR-0002).
     pub socket_dir: PathBuf,
     pub name: String,
     pub app_role: String,
@@ -176,14 +168,14 @@ fn default_pool_size() -> usize {
     16
 }
 
-/// Geheimnisse aus `secrets.toml`.
+/// Secrets from `secrets.toml`.
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Secrets {
-    /// Bearer-Token für `/metrics` und Admin-Endpunkte.
+    /// Bearer token for `/metrics` and admin endpoints.
     pub admin_token: String,
-    /// 32 Byte als 64 Hex-Zeichen: verschlüsselt TOTP-Secrets in der Datenbank.
-    /// Verlust bedeutet: alle Personen müssen TOTP neu einrichten.
+    /// 32 bytes as 64 hex characters: encrypts TOTP secrets in the database.
+    /// Losing it means everyone has to set up TOTP again.
     data_key: String,
     #[serde(skip)]
     key: Option<crate::crypto::DataKey>,
@@ -195,7 +187,7 @@ impl std::fmt::Debug for Secrets {
     }
 }
 
-/// Geprüfte, betriebsbereite Konfiguration.
+/// Checked configuration, ready for use.
 #[derive(Debug, Clone)]
 pub struct Validated {
     pub config: Config,
@@ -203,13 +195,13 @@ pub struct Validated {
 }
 
 impl Config {
-    /// Liest und prüft eine Konfigurationsdatei.
+    /// Reads and checks a configuration file.
     pub fn load(path: &Path) -> Result<Validated, ConfigError> {
         let text = read_file(path)?;
         Self::parse(&text, path)
     }
 
-    /// Parst und prüft Text; `path` dient nur den Fehlermeldungen.
+    /// Parses and checks text; `path` is only used in error messages.
     pub fn parse(text: &str, path: &Path) -> Result<Validated, ConfigError> {
         let config: Config = toml::from_str(text)
             .map_err(|e| ConfigError::Parse { path: path.to_owned(), message: e.to_string().trim_end().to_owned() })?;
@@ -301,7 +293,7 @@ fn is_identifier(s: &str) -> bool {
 }
 
 impl Secrets {
-    /// Liest `secrets.toml`; die Datei darf für „andere“ keine Rechte haben.
+    /// Reads `secrets.toml`; the file must not grant any permissions to "others".
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
         check_private(path)?;
         let text = read_file(path)?;
@@ -309,9 +301,9 @@ impl Secrets {
     }
 
     pub fn parse(text: &str, path: &Path) -> Result<Self, ConfigError> {
-        // Keine Zitate aus der Datei in Fehlermeldungen: sie könnten Secrets enthalten.
+        // Never quote the file in error messages: they could contain secrets.
         let s: Secrets = toml::from_str(text).map_err(|e| {
-            // Nur der Name eines fehlenden Feldes wird genannt, nie Inhalte der Datei.
+            // Only the name of a missing field is given, never contents of the file.
             let msg = e.message();
             let missing = msg
                 .strip_prefix("missing field `")
@@ -340,7 +332,7 @@ impl Secrets {
         Ok(s)
     }
 
-    /// Schlüssel für verschlüsselte Spalten (nach erfolgreichem `parse` immer vorhanden).
+    /// Key for encrypted columns (always present after a successful `parse`).
     #[must_use]
     pub fn data_key(&self) -> Option<&crate::crypto::DataKey> {
         self.key.as_ref()
@@ -384,13 +376,6 @@ mod tests {
     }
 
     #[test]
-    fn english_default_config_has_same_values() {
-        let table = |s: &str| toml::from_str::<toml::Table>(s).unwrap();
-        assert_eq!(table(DEFAULT_CONFIG), table(DEFAULT_CONFIG_EN));
-        assert_eq!(default_config("en"), DEFAULT_CONFIG_EN);
-    }
-
-    #[test]
     fn unknown_field_reports_line() {
         let text = DEFAULT_CONFIG.replace("[server]", "[server]\nlisten_tls = \"x\"");
         let err = parse(&text).unwrap_err().to_string();
@@ -412,9 +397,9 @@ mod tests {
 
     #[test]
     fn bad_identifiers_are_rejected() {
-        let text = DEFAULT_CONFIG.replace("name = \"stechuhr\"", "name = \"stechuhr; drop\"");
+        let text = DEFAULT_CONFIG.replace("name = \"ppc_time\"", "name = \"ppc_time; drop\"");
         assert!(parse(&text).unwrap_err().to_string().contains("database.name"));
-        let text = DEFAULT_CONFIG.replace("owner_role = \"stechuhr_owner\"", "owner_role = \"stechuhr_app\"");
+        let text = DEFAULT_CONFIG.replace("owner_role = \"ppc_time_owner\"", "owner_role = \"ppc_time_app\"");
         assert!(parse(&text).is_err());
     }
 
@@ -423,8 +408,8 @@ mod tests {
         let p = Path::new("secrets.toml");
         let key = "0123456789abcdef".repeat(4);
         assert!(Secrets::parse(&format!("admin_token = \"short\"\ndata_key = \"{key}\""), p).is_err());
-        let err = Secrets::parse("admin_token = 42 # geheim", p).unwrap_err().to_string();
-        assert!(!err.contains("geheim"));
+        let err = Secrets::parse("admin_token = 42 # hidden", p).unwrap_err().to_string();
+        assert!(!err.contains("hidden"));
         let tok = "a".repeat(32);
         let err = Secrets::parse(&format!("admin_token = \"{tok}\""), p).unwrap_err().to_string();
         assert!(err.contains("Pflichtfeld data_key fehlt"), "{err}");

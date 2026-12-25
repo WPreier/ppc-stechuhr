@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Mehrsprachigkeit für die Web-Oberfläche, ohne Fremdbibliotheken (docs/I18N.md).
+ * Multilingual support for the web interface, without third-party libraries (docs/I18N.md).
  *
  *   const i18n = await I18n.load();
  *   i18n.t("ui.clock.since", { time: i18n.time(new Date()) });
- *   i18n.apply(document);              // füllt alle Elemente mit data-i18n="schlüssel"
+ *   i18n.apply(document);              // fills all elements with data-i18n="key"
  *
- * Sprachauswahl: <stechuhr-language></stechuhr-language> und dann `element.i18n = i18n`.
+ * Language selection: <ppc-time-language></ppc-time-language> and then `element.i18n = i18n`.
  */
 
-const STORAGE_KEY = "stechuhr.language";
+const STORAGE_KEY = "ppc-time.language";
 
-/** Wählt die erste unterstützte Sprache aus `wanted`, sonst die Ersatzsprache. */
+/** Chooses the first supported language from `wanted`, otherwise the fallback language. */
 export function negotiate(registry, wanted) {
   const codes = new Set(registry.languages.map((l) => l.code));
   const tags = wanted.filter(Boolean);
@@ -25,7 +25,7 @@ export function negotiate(registry, wanted) {
   return registry.fallback;
 }
 
-/** Ersetzt {name} in einem Durchgang; unbekannte Platzhalter bleiben stehen. */
+/** Replaces {name} in one pass; unknown placeholders stay as they are. */
 export function fill(template, args = {}) {
   return template.replace(/\{(\w+)\}/g, (all, name) => (Object.hasOwn(args, name) ? String(args[name]) : all));
 }
@@ -34,7 +34,7 @@ function stored() {
   try {
     return globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
   } catch {
-    return null; // Speicher gesperrt: dann nur Browser-Sprache
+    return null; // storage blocked: then only the browser language
   }
 }
 
@@ -53,7 +53,7 @@ export class I18n extends EventTarget {
     this.#fetch = fetch;
   }
 
-  /** `locale`: Einstellung der angemeldeten Person (`GET /me`), hat Vorrang. */
+  /** `locale`: setting of the signed-in person (`GET /me`), takes precedence. */
   static async load({ locale, preferred = globalThis.navigator?.languages ?? [], ...options } = {}) {
     const base = options.base ?? "/api/v1";
     const get = options.fetch ?? globalThis.fetch.bind(globalThis);
@@ -63,7 +63,7 @@ export class I18n extends EventTarget {
     return i18n;
   }
 
-  /** Lädt eine Sprache. `wanted` liefert die Region für Datum und Zahl (z. B. de-AT). */
+  /** Loads a language. `wanted` supplies the region for dates and numbers (e.g. de-AT). */
   async use(code, wanted = globalThis.navigator?.languages ?? []) {
     const { fallback } = this.registry;
     const load = async (c) => (await getJson(this.#fetch, `${this.#base}/i18n/${encodeURIComponent(c)}`)).messages;
@@ -78,13 +78,13 @@ export class I18n extends EventTarget {
     this.dispatchEvent(new Event("change"));
   }
 
-  /** Auswahl durch die Person: laden und im Browser merken. */
+  /** Choice by the person: load and remember in the browser. */
   async choose(code) {
     await this.use(code);
     try {
       globalThis.localStorage?.setItem(STORAGE_KEY, code);
     } catch {
-      // nicht gespeichert, gilt nur für diese Seite
+      // not stored, only applies to this page
     }
   }
 
@@ -92,7 +92,7 @@ export class I18n extends EventTarget {
     return fill(this.#messages[key] ?? this.#fallback[key] ?? key, args);
   }
 
-  /** Mehrzahl nach den Regeln der Sprache (CLDR): `plural("ui.entries.count", 3)`. */
+  /** Plural by the rules of the language (CLDR): `plural("ui.entries.count", 3)`. */
   plural(key, count, args) {
     const values = { count: this.number(count), ...args };
     const pick = (messages, language) =>
@@ -113,7 +113,7 @@ export class I18n extends EventTarget {
     return new Intl.DateTimeFormat(this.locale, options).format(value);
   }
 
-  /** Setzt Texte (nie HTML) für data-i18n, data-i18n-label und data-i18n-placeholder. */
+  /** Sets texts (never HTML) for data-i18n, data-i18n-label and data-i18n-placeholder. */
   apply(root) {
     const doc = root.ownerDocument ?? root;
     doc.documentElement.lang = this.language;
@@ -133,8 +133,8 @@ async function getJson(get, url) {
   return response.json();
 }
 
-if (globalThis.customElements && !customElements.get("stechuhr-language")) {
-  /** Beschriftete Auswahlliste; jede Sprache steht in ihrem eigenen Namen. */
+if (globalThis.customElements && !customElements.get("ppc-time-language")) {
+  /** Labelled selection list; every language is shown in its own name. */
   class LanguageSelect extends HTMLElement {
     #i18n;
     #update = () => this.#render();
@@ -159,7 +159,7 @@ if (globalThis.customElements && !customElements.get("stechuhr-language")) {
         try {
           await this.#i18n.choose(select.value);
         } catch {
-          select.value = this.#i18n.language; // Laden fehlgeschlagen: bisherige Sprache bleibt
+          select.value = this.#i18n.language; // loading failed: the previous language stays
         }
       });
       label.append(text, " ", select);
@@ -172,5 +172,5 @@ if (globalThis.customElements && !customElements.get("stechuhr-language")) {
       this.querySelector("select").value = this.#i18n.language;
     }
   }
-  customElements.define("stechuhr-language", LanguageSelect);
+  customElements.define("ppc-time-language", LanguageSelect);
 }

@@ -1,14 +1,14 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-/** Startseite: Stempeluhr, Timer und die Zeiteinträge einer Woche. */
+/** Start page: clock, timer and the time entries of a week. */
 
 import { addDays, dayKey, dayStart, duration, fromInput, presence, snapStart, sum, toInput, weekStart } from "../time.js";
 import { busy, check, field, formDialog, h, iconButton, select, toast } from "../ui.js";
 import { dot } from "./catalog.js";
 import { Catalog, entryFields } from "./entry-fields.js";
 
-const LOCATION_KEY = "stechuhr.location";
+const LOCATION_KEY = "ppc-time.location";
 
 export async function timeView(app, signal) {
   const { t, api } = app;
@@ -19,21 +19,21 @@ export async function timeView(app, signal) {
   const catalog = await Catalog.load(app);
   const members = app.can("viewTeam") ? (await api.get(app.path("/members"))).members : [];
 
-  let clock; // Zustand der Stempeluhr
-  let running = null; // laufender Timer
+  let clock; // state of the clock
+  let running = null; // running timer
   let todayEvents = [];
   let todayEntries = [];
   let week = weekStart(today());
   let person = app.me.id;
   let includeVoided = false;
-  let ticks = []; // Anzeigen, die jede Sekunde nachziehen
+  let ticks = []; // displays that are updated every second
   let shownDay = today();
 
   const clockCard = h("section.card.clock", { "aria-label": t("ui.clock.title") });
   const timerCard = h("section.card.timer", { "aria-label": t("ui.timer.title") });
   const weekBox = h("section", { "aria-label": t("ui.entries.title") });
 
-  // ---------------------------------------------------------------- Stempeluhr
+  // ---------------------------------------------------------------- Clock
 
   async function loadToday() {
     const from = new Date(dayStart(today(), zone)).toISOString();
@@ -108,7 +108,7 @@ export async function timeView(app, signal) {
               clockCard.querySelector("button")?.focus();
             }).catch(async (x) => {
               fail(x);
-              // Anderswo gestempelt, etwa am Telefon: den echten Zustand zeigen.
+              // Clocked elsewhere, for example on the phone: show the real state.
               if (x.code === "invalid_transition") await loadToday().catch(fail);
             }),
         },
@@ -133,7 +133,7 @@ export async function timeView(app, signal) {
       },
     });
 
-    // Lange zurückliegende Stempel mit Datum, sonst wirkt "seit 08:00" wie heute.
+    // Stamps from long ago with the date, otherwise "since 08:00" looks like today.
     const since = clock.since && (dayKey(clock.since, zone) === shownDay ? app.time(clock.since) : app.date(clock.since, { dateStyle: "short", timeStyle: "short" }));
     clockCard.replaceChildren(
       h(
@@ -161,7 +161,7 @@ export async function timeView(app, signal) {
     tick();
   }
 
-  /** Ort nur auf Wunsch der Person; ohne Freigabe oder Empfang wird ohne Ort gestempelt. */
+  /** Location only if the person wants it; without permission or reception the stamp has no location. */
   function position() {
     return new Promise((resolve) => {
       const without = () => {
@@ -188,7 +188,7 @@ export async function timeView(app, signal) {
 
   const timerFields = entryFields(app, catalog, {
     follow: true,
-    // Läuft der Timer, wirkt jede Änderung sofort auf ihn.
+    // While the timer is running, every change takes effect on it immediately.
     changed: async (name) => {
       if (!running) return;
       const values = timerFields.read();
@@ -196,7 +196,7 @@ export async function timeView(app, signal) {
       if (name === "project_id") patch.billable = values.billable;
       try {
         const updated = await api.patch(app.path(`/time-entries/${running.id}`), patch);
-        // Wurde währenddessen gestoppt, gilt der neuere Stand.
+        // If it was stopped in the meantime, the newer state applies.
         if (running?.id === updated.id && !updated.end_at) running = updated;
         await Promise.all([loadWeek(), refreshStrip()]);
       } catch (e) {
@@ -222,7 +222,7 @@ export async function timeView(app, signal) {
     if (e.key === "Enter" && !running) timerButton.click();
   });
   timerCard.append(h("div.timer-fields", {}, timerFields.elements), h("div.timer-run", {}, timerElapsed, timerButton));
-  let timerShown; // id des angezeigten Timers; Eingaben vor dem Start bleiben beim Nachladen stehen
+  let timerShown; // id of the timer shown; input before the start is kept when reloading
 
   function drawTimer() {
     const id = running?.id ?? null;
@@ -261,11 +261,11 @@ export async function timeView(app, signal) {
         tag_ids: entry.tag_ids.filter((id) => catalog.tags.get(id) && !catalog.tags.get(id).archived),
       });
     } finally {
-      await Promise.all([loadToday(), loadWeek()]); // der alte Timer ist in jedem Fall gestoppt
+      await Promise.all([loadToday(), loadWeek()]); // the old timer is stopped in any case
     }
   }
 
-  // ---------------------------------------------------------------- Woche
+  // ---------------------------------------------------------------- Week
 
   async function loadWeek() {
     const shown = `${week}/${person}/${includeVoided}`;
@@ -290,14 +290,14 @@ export async function timeView(app, signal) {
     const from = dayStart(week, zone);
     const to = dayStart(addDays(week, 7), zone);
     const at = api.now();
-    // Ohne Stempel in dieser Woche zählt der eigene Zustand nur, wenn er schon vorher begann.
+    // Without stamps in this week the person's own state only counts if it started earlier.
     const before = own && clock?.since && Date.parse(clock.since) < from ? clock.state : "out";
     const segments = at > from ? presence(events, from, Math.min(at, to), before) : [];
     const length = (e, now) => (e.voided_at ? 0 : (e.end_at ? Date.parse(e.end_at) : now) - Date.parse(e.start_at));
     const total = (list, now) => duration(list.reduce((n, e) => n + length(e, now), 0));
 
     ticks = ticks.filter((x) => x.owner !== "week");
-    /** Dauer, die weiterläuft, solange einer der Einträge offen ist. */
+    /** Duration that keeps running as long as one of the entries is open. */
     const live = (el, text, open) => {
       el.textContent = text(api.now());
       if (open) ticks.push({ owner: "week", run: (now) => (el.textContent = text(now)) });
@@ -402,7 +402,7 @@ export async function timeView(app, signal) {
     );
   }
 
-  /** Eintrag ändern oder, ohne `entry`, eigene Zeit nachtragen. */
+  /** Change an entry or, without `entry`, add the person's own time later. */
   function editEntry(entry, entries) {
     const foreign = person !== app.me.id;
     const fields = entryFields(app, catalog, { follow: !entry });
@@ -428,7 +428,7 @@ export async function timeView(app, signal) {
         if (!entry) {
           await api.post(app.path("/time-entries"), { ...values, start_at: startAt, end_at: endAt });
         } else {
-          // Nur Geändertes senden: unberührte Zeiten behalten so ihre Sekunden.
+          // Send only what changed: untouched times keep their seconds this way.
           const patch = Object.fromEntries(
             Object.entries(values).filter(([k, v]) => String(v ?? "") !== String(entry[k] ?? "")),
           );
@@ -439,7 +439,7 @@ export async function timeView(app, signal) {
             await api.patch(app.path(`/time-entries/${entry.id}`), patch);
           }
         }
-        timerShown = undefined; // der laufende Timer kann derselbe Eintrag sein
+        timerShown = undefined; // the running timer may be the same entry
         await Promise.all([loadToday(), loadWeek()]);
       },
       ...fields.elements,
@@ -468,7 +468,7 @@ export async function timeView(app, signal) {
     return { input, el: field(t("ui.entries.reason"), input) };
   }
 
-  // ---------------------------------------------------------------- Ablauf
+  // ---------------------------------------------------------------- Flow
 
   function tick() {
     const at = api.now();
@@ -477,19 +477,19 @@ export async function timeView(app, signal) {
 
   async function refresh() {
     await loadToday();
-    await loadWeek(); // braucht den Zustand der Stempeluhr
+    await loadWeek(); // needs the state of the clock
   }
 
   await refresh();
   const timer = setInterval(() => {
     tick();
     if (dayKey(api.now(), zone) !== shownDay && !document.hidden) {
-      shownDay = today(); // Mitternacht: neuer Tag, höchstens ein Versuch
+      shownDay = today(); // midnight: new day, one attempt at most
       refresh().catch(fail);
     }
   }, 1000);
   signal.addEventListener("abort", () => clearInterval(timer));
-  // Zurück im Tab: Stempel und Timer können an einem anderen Gerät geändert worden sein.
+  // Back in the tab: stamps and timer may have been changed on another device.
   document.addEventListener("visibilitychange", () => document.hidden || refresh().catch(fail), { signal });
 
   return h("div.stack", {}, h("h1.visually-hidden", {}, t("ui.nav.time")), clockCard, timerCard, weekBox);
@@ -507,6 +507,6 @@ function rememberLocation(on) {
   try {
     localStorage.setItem(LOCATION_KEY, on ? "yes" : "no");
   } catch {
-    // gilt nur bis zum Neuladen
+    // only valid until the page is reloaded
   }
 }

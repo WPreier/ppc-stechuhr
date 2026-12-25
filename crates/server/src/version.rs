@@ -1,15 +1,15 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Versions- und Herstellerangaben.
+//! Version and vendor information.
 
 use serde::Serialize;
 
-/// Produktversion aus `Cargo.toml` (gleich der Datei `VERSION`).
+/// Product version from `Cargo.toml` (same as the file `VERSION`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Version der REST-API.
+/// Version of the REST API.
 pub const API_VERSION: &str = "v1";
-/// Version des Konfigurationsschemas.
+/// Version of the configuration schema.
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Serialize)]
@@ -28,7 +28,7 @@ impl VersionInfo {
     #[must_use]
     pub fn new(db_schema: Option<i32>) -> Self {
         Self {
-            service: "stechuhrd",
+            service: "ppc-timed",
             version: VERSION,
             api: API_VERSION,
             config_schema: CONFIG_SCHEMA_VERSION,

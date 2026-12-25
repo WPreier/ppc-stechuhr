@@ -2,141 +2,139 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Sicherheitskonzept
+# Security concept
 
-**Deutsch** · [English](en/SECURITY.md)
+Yardstick: **OWASP ASVS 4.0 level 2** (server/web), **OWASP MASVS L2** (mobile),
+principles from SeDat/Seda/M-Con: *fail-closed*, least privilege, no trust
+in forwarded headers, no fallback to weaker methods.
+Threat analysis: [THREAT_MODEL.md](THREAT_MODEL.md). Reporting
+vulnerabilities: [SECURITY.md](../SECURITY.md).
 
-Maßstab: **OWASP ASVS 4.0 Level 2** (Server/Web), **OWASP MASVS L2** (Mobile),
-Grundsätze aus SeDat/Seda/M-Con: *fail-closed*, kleinste Rechte, kein Vertrauen
-in weitergereichte Header, kein Fallback auf schwächere Verfahren.
-Bedrohungsanalyse: [THREAT_MODEL.md](THREAT_MODEL.md). Meldung von
-Schwachstellen: [../SECURITY.md](../SECURITY.md).
+## 1. Principles
 
-## 1. Grundsätze
+1. **Fail-closed:** invalid configuration, missing secrets, unknown fields → start refused, reload rejected, old configuration stays active.
+2. **Defence in depth:** SeDat (edge limits, bans) → `ppc-timed` (own limits, auth, RBAC) → systemd sandbox → file permissions.
+3. **Least privilege:** own system user `ppc-time`, no shell, no capabilities, write access only to `/var/lib/ppc-time`.
+4. **No home-made cryptography:** only the vetted crypto provider `ring` and `argon2` (RustCrypto). Own code uses `#![forbid(unsafe_code)]`.
+5. **No trust in client headers:** client IP only from PROXY v2 of allowed peers, `X-Forwarded-For` is ignored (like Seda/tannbru).
 
-1. **Fail-closed:** ungültige Konfiguration, fehlende Secrets, unbekannte Felder → Start verweigert, Reload verworfen, alte Konfiguration bleibt aktiv.
-2. **Defense in depth:** SeDat (Edge-Limits, Bans) → `stechuhrd` (eigene Limits, Auth, RBAC) → systemd-Sandbox → Dateirechte.
-3. **Kleinste Rechte:** eigener Systembenutzer `stechuhr`, keine Shell, keine Capabilities, Schreibzugriff nur auf `/var/lib/stechuhr`.
-4. **Keine Eigenbau-Kryptografie:** nur der geprüfte Krypto-Provider `ring` und `argon2` (RustCrypto). Eigener Code nutzt `#![forbid(unsafe_code)]`.
-5. **Kein Vertrauen in Client-Header:** Client-IP nur aus PROXY v2 von erlaubten Peers, `X-Forwarded-For` wird ignoriert (wie Seda/tannbru).
+## 2. Access security (authentication)
 
-## 2. Zugriffssicherheit (Authentifizierung)
+| Method | Use | Implementation |
+|--------|-----|----------------|
+| **Passkeys / WebAuthn** | preferred sign-in for web + apps | FIDO2, `userVerification=required`; library after review (see DEPENDENCIES) or a slim own implementation of the verification (ES256/EdDSA through the crypto provider) |
+| Password + **TOTP** | fallback (implemented since 0.2.0) | Argon2id (`m=64 MiB, t=3, p=1`, 16-byte salt, RFC 9106), at most 4 calculations in parallel, minimum length 12 characters, no part of the email address; comparison with a local list of leaked passwords planned. TOTP according to RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step), replay protection through the last used step, secret encrypted with ChaCha20-Poly1305 and `data_key` |
+| Recovery codes | loss of MFA | 10 one-time codes, stored hashed |
+| **Device keys** | mobile apps | ECDSA P-256 in the Android Keystore (StrongBox) / iOS Secure Enclave, registration only after sign-in + confirmation |
+| Kiosk PIN + NFC/QR | terminal | PIN only valid on the registered kiosk device; the kiosk itself authenticates with an mTLS certificate |
+| **API tokens** | integrations, MCP | random 256 bits, only the hash (SHA-256) stored, scopes, expiry, prefix `ppt_` for secret scanning |
+| OIDC (optional) | company SSO | authorization code + PKCE, configured issuers only |
 
-| Verfahren | Einsatz | Umsetzung |
-|-----------|---------|-----------|
-| **Passkeys / WebAuthn** | bevorzugter Login Web + Apps | FIDO2, `userVerification=required`; Bibliothek nach Prüfung (siehe DEPENDENCIES) oder schlanke Eigenimplementierung der Verifikation (ES256/EdDSA über den Krypto-Provider) |
-| Passwort + **TOTP** | Fallback (seit 0.2.0 umgesetzt) | Argon2id (`m=64 MiB, t=3, p=1`, 16-Byte-Salt, RFC 9106), höchstens 4 Berechnungen parallel, Mindestlänge 12 Zeichen, kein Teil der E-Mail-Adresse; Abgleich gegen lokale Liste geleakter Passwörter geplant. TOTP nach RFC 6238 (SHA-1, 6 Stellen, 30 s, ±1 Schritt), Replay-Schutz über den zuletzt benutzten Schritt, Secret mit ChaCha20-Poly1305 und `data_key` verschlüsselt |
-| Wiederherstellungscodes | MFA-Verlust | 10 Einmalcodes, gehasht gespeichert |
-| **Geräte-Schlüssel** | Mobile Apps | ECDSA P-256 im Android Keystore (StrongBox) / iOS Secure Enclave, Registrierung nur nach Login + Bestätigung |
-| Kiosk-PIN + NFC/QR | Terminal | PIN nur am registrierten Kiosk-Gerät gültig; Kiosk selbst authentisiert sich per mTLS-Zertifikat |
-| **API-Tokens** | Integrationen, MCP | zufällig 256 Bit, nur Hash (SHA-256) gespeichert, Scopes, Ablauf, Präfix `stu_` für Secret-Scanning |
-| OIDC (optional) | Firmen-SSO | Authorization Code + PKCE, nur konfigurierte Issuer |
+**Mandatory MFA** for the roles owner, admin, manager, accounting.
 
-**MFA-Pflicht** für Rollen Inhaber, Admin, Manager, Buchhaltung.
+**Brute-force protection (0.2.0):** rate limit per client IP (default 10 attempts/minute, also for
+password confirmations), account lock after 5 failed attempts for 15 min, twice as long for each further
+failed attempt, at most 24 h (temporary only, no permanent lock-out). Unknown accounts,
+wrong password and lock give the same response; for unknown accounts a dummy hash is
+checked so that the response time reveals nothing. Every attempt is in the audit chain.
+An ALTCHA challenge (tannbru) after 3 failed attempts is planned.
 
-**Brute-Force-Schutz (0.2.0):** Ratenlimit je Client-IP (Standard 10 Versuche/Minute, auch für
-Passwort-Bestätigungen), Konto-Sperre ab 5 Fehlversuchen für 15 min, je weiterem Fehlversuch
-doppelt so lang, höchstens 24 h (nur temporär, kein dauerhaftes Aussperren). Unbekannte Konten,
-falsches Passwort und Sperre ergeben dieselbe Antwort; für unbekannte Konten wird ein Dummy-Hash
-geprüft, damit die Antwortzeit nichts verrät. Jeder Versuch steht in der Audit-Kette.
-ALTCHA-Challenge (tannbru) nach 3 Fehlversuchen ist geplant.
+**Sessions (0.2.0):** browser: cookie `__Host-ppc_time_session` (`Secure`, `HttpOnly`,
+`SameSite=Strict`, `Path=/`), absolute 12 h, idle 120 min. Mobile apps: bearer token,
+absolute 90 days, idle 30 days. All values configurable in `[auth]`. Tokens are 256 bits of
+randomness; only the SHA-256 is stored. A browser token is not accepted as a bearer token and
+vice versa. New token at every sign-in; password change, `set-password` and `reset-mfa`
+end the other or all sessions. Mandatory MFA per role will follow.
 
-**Sitzungen (0.2.0):** Browser: Cookie `__Host-stechuhr_session` (`Secure`, `HttpOnly`,
-`SameSite=Strict`, `Path=/`), absolut 12 h, Leerlauf 120 min. Mobile Apps: Bearer-Token,
-absolut 90 Tage, Leerlauf 30 Tage. Alle Werte in `[auth]` konfigurierbar. Tokens sind 256 Bit
-Zufall; gespeichert wird nur SHA-256. Ein Browser-Token wird nicht als Bearer akzeptiert und
-umgekehrt. Neues Token bei jedem Login; Passwortwechsel, `set-password` und `reset-mfa`
-beenden die anderen bzw. alle Sessions. MFA-Pflicht je Rolle folgt.
+**CSRF (0.2.0):** `SameSite=Strict` + synchronizer token (`X-CSRF-Token`, hash in the session)
+for all browser requests other than `GET`. An additional `Origin` check is planned.
 
-**CSRF (0.2.0):** `SameSite=Strict` + Synchronizer-Token (`X-CSRF-Token`, Hash in der Session)
-für alle Browser-Anfragen außer `GET`. Zusätzliche `Origin`-Prüfung ist geplant.
+## 3. Authorisation (RBAC)
 
-## 3. Autorisierung (RBAC)
+| Role | Rights (excerpt) |
+|------|------------------|
+| Owner | everything, incl. deleting the organisation, assigning roles |
+| Admin | users, projects, settings, locks; no owner rights |
+| Manager | read team/project data, approvals, corrections with a reason |
+| Employee | own times, own time-off requests, public projects |
+| Accounting | read reports and exports, no changes |
+| Kiosk | only stamp events for users with a valid PIN/tag |
+| API token / MCP | intersection of the token's scopes and the owner's rights |
 
-| Rolle | Rechte (Auszug) |
-|-------|-----------------|
-| Inhaber | alles, inkl. Organisation löschen, Rollen vergeben |
-| Admin | Benutzer, Projekte, Einstellungen, Sperren; keine Inhaber-Rechte |
-| Manager | Team-/Projektdaten lesen, Freigaben, Korrekturen mit Begründung |
-| Mitarbeiter | eigene Zeiten, eigene Abwesenheitsanträge, öffentliche Projekte |
-| Buchhaltung | Berichte und Exporte lesen, keine Änderungen |
-| Kiosk | nur Stempel-Ereignisse für Benutzer mit gültiger PIN/Tag |
-| API-Token / MCP | Schnittmenge aus Token-Scopes und Rechten des Besitzers |
+Implemented matrix (0.2.3, `crates/server/src/rbac.rs`, fixed by tests):
 
-Umgesetzte Matrix (0.2.3, `crates/server/src/rbac.rs`, durch Tests festgeschrieben):
-
-| Berechtigung | owner | admin | manager | member | accountant | kiosk |
-|--------------|:-----:|:-----:|:-------:|:------:|:----------:|:-----:|
-| `ClockOwn` eigene Stempel | ✔ | ✔ | ✔ | ✔ | ✔ | – |
-| `TrackOwn` eigene Zeiten, Timer, Projekte lesen | ✔ | ✔ | ✔ | ✔ | ✔ | – |
-| `ViewTeam` Mitglieder, Zeiten anderer | ✔ | ✔ | ✔ | – | ✔ | – |
-| `CorrectTeam` Zeiten anderer mit Begründung ändern oder stornieren | ✔ | ✔ | ✔ | – | – | – |
-| `ManageProjects` Kunden, Projekte, Tätigkeiten, Tags | ✔ | ✔ | ✔ | – | – | – |
+| Permission | owner | admin | manager | member | accountant | kiosk |
+|------------|:-----:|:-----:|:-------:|:------:|:----------:|:-----:|
+| `ClockOwn` own stamps | ✔ | ✔ | ✔ | ✔ | ✔ | – |
+| `TrackOwn` own times, timer, read projects | ✔ | ✔ | ✔ | ✔ | ✔ | – |
+| `ViewTeam` members, other people's times | ✔ | ✔ | ✔ | – | ✔ | – |
+| `CorrectTeam` change or void other people's times with a reason | ✔ | ✔ | ✔ | – | – | – |
+| `ManageProjects` clients, projects, tasks, tags | ✔ | ✔ | ✔ | – | – | – |
 | `ManageMembers` | ✔ | ✔ | – | – | – | – |
 | `ManageOrg` | ✔ | ✔ | – | – | – | – |
 | `KioskClock` | ✔ | – | – | – | – | ✔ |
 
-Rollen vergeben: `owner` alle, `admin` alle außer `owner`, sonst niemand. Die eigene Mitgliedschaft
-kann niemand ändern, dadurch bleibt je Mandant immer ein Inhaber.
+Assigning roles: `owner` all, `admin` all except `owner`, nobody else. Nobody can change their own
+membership, so every tenant always keeps an owner.
 
-**Einladungen (0.2.3):** 256-Bit-Token, gespeichert nur als SHA-256, 7 Tage und einmal gültig.
-Verliert die einladende Person ihre Rechte, verfällt die Einladung. Ein bestehendes Konto tritt nur
-angemeldet und mit derselben E-Mail-Adresse bei; ein Passwort wird dabei nie überschrieben.
-**Restrisiko bis zum Versand über M-Con:** Das Token steht in der Antwort an die einladende Person.
-Die E-Mail-Adresse gilt daher als nicht bestätigt, und wer einladen darf, kann das Konto zu einer
-neuen Adresse selbst anlegen oder erkennen, ob es zu einer Adresse schon ein Konto gibt. Mit M-Con
-geht das Token nur noch an die eingeladene Adresse.
+**Invitations (0.2.3):** 256-bit token, stored only as SHA-256, valid for 7 days and once. If the
+inviting person loses the necessary rights, the invitation lapses. An existing account joins only
+while signed in and with the same e-mail address; a password is never overwritten.
+**Residual risk until sending through M-Con:** the token is in the response to the inviting person.
+The e-mail address therefore counts as unconfirmed, and anyone who may invite can create the account
+for a new address themselves or find out whether an address already has an account. With M-Con the
+token goes only to the invited address.
 
-- Jede Abfrage ist an `organization_id` gebunden (Mandantentrennung im Store, nicht nur im Handler) und wird zusätzlich durch PostgreSQL Row-Level-Security erzwungen; Tests prüfen jeden Endpunkt auf Fremdzugriff (IDOR).
-- Datenbankzugriff nur über Unix-Socket mit Peer-Auth; die Betriebsrolle `stechuhr_app` darf kein DDL, kein `TRUNCATE`, kein `DELETE` auf `audit_log` und umgeht RLS nicht.
-- Plattform-Admin (über alle Mandanten) nur über `stechuhr-ctl` auf dem Host, nicht über die Web-API.
-- IDs nach außen sind UUIDv7 (zufälliger Anteil 74 Bit), keine fortlaufenden Zahlen.
-- Rechteänderungen wirken sofort (Sitzungsrotation).
+- Every query is bound to `organization_id` (tenant separation in the store, not only in the handler) and additionally enforced by PostgreSQL row-level security; tests check every endpoint for foreign access (IDOR).
+- Database access only through the Unix socket with peer auth; the operating role `ppc_time_app` may not use DDL, `TRUNCATE`, or `DELETE` on `audit_log`, and does not bypass RLS.
+- Platform admin (across all tenants) only through `ppc-time-ctl` on the host, not through the web API.
+- External IDs are UUIDv7 (random part 74 bits), no consecutive numbers.
+- Changes of rights take effect immediately (session rotation).
 
-## 4. Integrität der Zeitdaten
+## 4. Integrity of time data
 
-- **Audit-Hash-Kette:** jede Schreiboperation erzeugt `audit(seq, ts, actor, action, entity, before_hash, after_hash, prev_hash, hash)` mit `hash = SHA-256(prev_hash ‖ kanonisches JSON)`.
-- Täglicher **Anker**: letzter Hash wird signiert (Ed25519, Schlüssel offline erzeugbar) und per M-Con an eine Archiv-Adresse gesendet → nachträgliche Manipulation ist erkennbar.
-- `stechuhr-ctl audit verify` prüft die Kette vollständig.
-- Mobile Stempel tragen Geräte-Signatur und Client-Zeit; Server-Zeit ist maßgeblich, Abweichung wird gespeichert.
+- **Audit hash chain:** every write operation creates `audit(seq, ts, actor, action, entity, before_hash, after_hash, prev_hash, hash)` with `hash = SHA-256(prev_hash ‖ canonical JSON)`.
+- Daily **anchor**: the last hash is signed (Ed25519, key can be created offline) and sent to an archive address via M-Con → later manipulation is detectable.
+- `ppc-time-ctl audit verify` checks the chain completely.
+- Mobile stamps carry a device signature and the client time; server time is authoritative, the deviation is stored.
 
-## 5. Transport und Kryptografie
+## 5. Transport and cryptography
 
-| Strecke | Schutz |
-|---------|--------|
-| Client → SeDat | TLS 1.3 (1.2 nur mit AEAD), hybrider PQ-KEX `X25519MLKEM768`, HSTS preload, Zertifikat via ACME DNS-01 |
-| SeDat → stechuhrd / Seda | Loopback + PROXY v2, Peer-Allowlist; bei getrennten Hosts: mTLS (Zertifikate über secure-acme-dns / interne CA) |
-| stechuhrd → M-Con | HMAC v2 (`mcon-request-v2`), Nonce, Idempotency-Key, HTTPS oder literal Loopback |
-| M-Con / secure-acme-dns → stechuhrd (Webhooks) | HMAC-SHA256-Signatur, Zeitfenster, Deduplizierung |
-| Apps → Server | TLS, optional Public-Key-Pinning (SPKI, mit Backup-Key), signierte Sync-Ereignisse |
-| Daten at rest | Dateisystem-Verschlüsselung (LUKS) empfohlen; Backups mit AES-256-GCM über den Krypto-Provider, Schlüssel offline |
+| Route | Protection |
+|-------|------------|
+| Client → SeDat | TLS 1.3 (1.2 only with AEAD), hybrid PQ KEX `X25519MLKEM768`, HSTS preload, certificate via ACME DNS-01 |
+| SeDat → ppc-timed / Seda | loopback + PROXY v2, peer allowlist; on separate hosts: mTLS (certificates via secure-acme-dns / internal CA) |
+| ppc-timed → M-Con | HMAC v2 (`mcon-request-v2`), nonce, Idempotency-Key, HTTPS or literal loopback |
+| M-Con / secure-acme-dns → ppc-timed (webhooks) | HMAC-SHA256 signature, time window, deduplication |
+| Apps → server | TLS, optional public-key pinning (SPKI, with a backup key), signed sync events |
+| Data at rest | file-system encryption (LUKS) recommended; backups with AES-256-GCM through the crypto provider, keys offline |
 
-Verbotene Verfahren: MD5, SHA-1 (außer HMAC-SHA1 für TOTP-Kompatibilität, siehe ADR), RC4, DES/3DES, RSA < 3072, eigene Zufallsquellen (nur Betriebssystem-CSPRNG über `getrandom`/Krypto-Provider).
+Forbidden methods: MD5, SHA-1 (except HMAC-SHA1 for TOTP compatibility, see ADR), RC4, DES/3DES, RSA < 3072, own sources of randomness (only the operating system's CSPRNG through `getrandom`/crypto provider).
 
-## 6. Web-Sicherheit
+## 6. Web security
 
-- Strikte **Content-Security-Policy** (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`), keine Inline-Skripte, keine CDNs.
-- `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` minimal (`geolocation=(self)` für den Ortsstempel, sonst nichts), `Cross-Origin-Opener-Policy: same-origin`.
-- Ausgaben werden kontextbezogen escaped (serverseitig nur JSON-API ohne HTML-Erzeugung, clientseitig `textContent`).
-- Uploads (Import) nur CSV/JSON, Größenlimit, eigener Parser, kein Formel-Export (CSV-Injection-Schutz: führende `= + - @` werden entschärft).
+- Strict **Content Security Policy** (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`), no inline scripts, no CDNs.
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, minimal `Permissions-Policy` (`geolocation=(self)` for location stamps, nothing else), `Cross-Origin-Opener-Policy: same-origin`.
+- Output is escaped according to context (server side only a JSON API without HTML generation, client side `textContent`).
+- Uploads (import) only CSV/JSON, size limit, own parser, no formula export (CSV injection protection: leading `= + - @` are neutralised).
 
-## 7. Betriebssicherheit des Prozesses
+## 7. Operational security of the process
 
-- systemd-Sandbox: `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `SystemCallFilter=@system-service`, `MemoryDenyWriteExecute`, `CapabilityBoundingSet=` (leer), `ReadWritePaths=/var/lib/stechuhr`.
-- Optional Landlock-Selbstbeschränkung (wie SeDat).
-- Limits: Header 16 KiB, Body 1 MiB (Import 20 MiB, eigener Endpunkt), Timeouts je Phase, max. Verbindungen.
-- Panics werden je Request abgefangen, geloggt (ohne Daten) und als 500 beantwortet.
+- systemd sandbox: `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `SystemCallFilter=@system-service`, `MemoryDenyWriteExecute`, `CapabilityBoundingSet=` (empty), `ReadWritePaths=/var/lib/ppc-time`.
+- Optional Landlock self-restriction (like SeDat).
+- Limits: headers 16 KiB, body 1 MiB (import 20 MiB, own endpoint), timeouts per phase, max. connections.
+- Panics are caught per request, logged (without data) and answered with 500.
 
 ## 8. Secrets
 
-- Getrennte Datei `/etc/stechuhr/secrets.toml` (`root:stechuhr`, `0640`), alternativ systemd `LoadCredential=`.
-- Mindestlänge 32 Byte, verschiedene Secrets je Zweck (Start schlägt sonst fehl, Muster tannbru).
-- Keine Secrets in Logs, Fehlermeldungen, Metriken, Crash-Dumps.
-- Rotation ohne Downtime: zwei gültige Schlüssel-IDs während der Übergangszeit.
+- Separate file `/etc/ppc-time/secrets.toml` (`root:ppc-time`, `0640`), alternatively systemd `LoadCredential=`.
+- Minimum length 32 bytes, different secrets per purpose (otherwise the start fails, pattern tannbru).
+- No secrets in logs, error messages, metrics, crash dumps.
+- Rotation without downtime: two valid key IDs during the transition.
 
-## 9. Sicherheitsprozess
+## 9. Security process
 
-- CI: `cargo clippy -D warnings`, `cargo deny` (Lizenzen, Advisories, Quellen, Verbote), `cargo audit`, `cargo fuzz` der Parser, Secret-Scan, Miri für den `hardening`-Crate.
-- Pro Release ein Security-Report (`scripts/security-report.sh`, Muster M-Con) im Ordner `reports/`.
-- Befunde werden in `docs/SECURITY_REMEDIATION_<version>.md` dokumentiert (Muster SeDat/Seda/M-Con).
-- Externer Penetrationstest vor 1.0.0.
+- CI: `cargo clippy -D warnings`, `cargo deny` (licences, advisories, sources, bans), `cargo audit`, `cargo fuzz` of the parsers, secret scan, Miri for the `hardening` crate.
+- One security report per release (`scripts/security-report.sh`, pattern M-Con) in the folder `reports/`.
+- Findings are documented in `docs/SECURITY_REMEDIATION_<version>.md` (pattern SeDat/Seda/M-Con).
+- External penetration test before 1.0.0.

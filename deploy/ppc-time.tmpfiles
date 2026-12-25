@@ -1,0 +1,5 @@
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+d /etc/ppc-time          0750 root     ppc-time -
+d /var/lib/ppc-time      0700 ppc-time ppc-time -
+d /var/backups/ppc-time  0700 ppc-time ppc-time -

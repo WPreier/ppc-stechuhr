@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * QR-Code nach ISO/IEC 18004: Byte-Modus, Fehlerkorrektur M, Versionen 1 bis 20 (666 Bytes).
- * Eigene Umsetzung, damit das TOTP-Secret den Browser nicht verlässt und keine Bibliothek nötig ist.
+ * QR code according to ISO/IEC 18004: byte mode, error correction M, versions 1 to 20 (666 bytes).
+ * Own implementation, so that the TOTP secret never leaves the browser and no library is needed.
  */
 
-// Index = Version; Prüfcodewörter je Block und Anzahl Blöcke bei Fehlerkorrektur M.
+// Index = version; check codewords per block and number of blocks for error correction M.
 const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26];
 const BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16];
 const MAX_VERSION = 20;
 const LEVEL_M = 0;
 
-// Rechnen in GF(256) mit dem Polynom x^8 + x^4 + x^3 + x^2 + 1.
+// Arithmetic in GF(256) with the polynomial x^8 + x^4 + x^3 + x^2 + 1.
 const EXP = new Uint8Array(512);
 const LOG = new Uint8Array(256);
 for (let i = 0, x = 1; i < 255; i++) {
@@ -44,7 +44,7 @@ function remainder(data, gen) {
   return rest.slice(data.length);
 }
 
-/** Mittelpunkte der Ausrichtungsmuster. */
+/** Centres of the alignment patterns. */
 function alignment(version) {
   if (version === 1) return [];
   const count = Math.floor(version / 7) + 2;
@@ -53,7 +53,7 @@ function alignment(version) {
   return [6, ...Array.from({ length: count - 1 }, (_, i) => last - step * (count - 2 - i))];
 }
 
-/** Module, die für Daten und Fehlerkorrektur frei sind. */
+/** Modules that are free for data and error correction. */
 function rawModules(version) {
   const align = version === 1 ? 0 : Math.floor(version / 7) + 2;
   let n = (16 * version + 128) * version + 64;
@@ -82,7 +82,7 @@ function codewords(bytes) {
     for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(""), 2));
     for (let pad = 0xec; data.length < capacity; pad ^= 0xec ^ 0x11) data.push(pad);
 
-    // Kurze Blöcke zuerst, dann die um ein Codewort längeren; danach spaltenweise verschränken.
+    // Short blocks first, then those one codeword longer; then interleave column by column.
     const blocks = BLOCKS[version];
     const gen = generator(ECC[version]);
     const short = Math.floor(capacity / blocks);
@@ -99,7 +99,7 @@ function codewords(bytes) {
     for (let i = 0; i < ECC[version]; i++) for (const e of ecc) out.push(e[i]);
     return { version, out };
   }
-  throw new RangeError("Text zu lang für den QR-Code");
+  throw new RangeError("Text too long for the QR code");
 }
 
 const MASKS = [
@@ -113,7 +113,7 @@ const MASKS = [
   (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0,
 ];
 
-/** BCH-Prüfbits für Format- und Versionsangabe. */
+/** BCH check bits for format and version information. */
 function bch(value, poly, bits) {
   let rest = value;
   for (let i = 0; i < bits; i++) rest = (rest << 1) ^ ((rest >> (bits - 1)) * poly);
@@ -152,7 +152,7 @@ function penalty(m) {
   return score + Math.floor(Math.abs((dark * 100) / (size * size) - 50) / 5) * 10;
 }
 
-/** Liefert die Module als Zeilen von Wahrheitswerten (`true` = dunkel), ohne Ruhezone. */
+/** Returns the modules as rows of booleans (`true` = dark), without the quiet zone. */
 export function qrMatrix(text) {
   const { version, out } = codewords(new TextEncoder().encode(text));
   const size = version * 4 + 17;
@@ -207,9 +207,9 @@ export function qrMatrix(text) {
     for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
     set(8, size - 8, true);
   };
-  format(0); // reserviert die Felder, bevor die Daten verteilt werden
+  format(0); // reserves the fields before the data is distributed
 
-  // Daten in Zweierspalten im Zickzack von rechts unten, Spalte 6 (Takt) wird übersprungen.
+  // Data in columns of two, zigzag from the bottom right; column 6 (timing) is skipped.
   let i = 0;
   let up = true;
   for (let right = size - 1; right > 0; right -= 2) {

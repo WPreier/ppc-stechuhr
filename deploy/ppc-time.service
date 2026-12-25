@@ -1,0 +1,63 @@
+# Copyright 2026 Ing. Wolfgang Preier
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=PPC-Time
+Documentation=https://github.com/WPreier/ppc-stechuhr
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=ppc-time
+Group=ppc-time
+ExecStart=/usr/local/bin/ppc-timed --config /etc/ppc-time/ppc-time.toml --secrets /etc/ppc-time/secrets.toml
+ExecReload=/bin/kill -HUP $MAINPID
+WatchdogSec=30
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=20
+StateDirectory=ppc-time
+StateDirectoryMode=0700
+RuntimeDirectory=ppc-time
+RuntimeDirectoryMode=0700
+UMask=0077
+
+# --- Sandbox ---
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/var/lib/ppc-time /var/backups/ppc-time
+ReadOnlyPaths=/etc/ppc-time
+
+# --- Resources ---
+MemoryHigh=384M
+MemoryMax=512M
+TasksMax=512
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

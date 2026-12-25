@@ -1,8 +1,8 @@
 # Copyright 2026 Ing. Wolfgang Preier
 # SPDX-License-Identifier: Apache-2.0
 [package]
-name = "stechuhr-server"
-description = "PPC-Stechuhr: Server-Bibliothek (Konfiguration, HTTP, PROXY-Protokoll, Datenbank)"
+name = "ppc-time-server"
+description = "PPC-Time: server library (configuration, HTTP, PROXY protocol, database)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

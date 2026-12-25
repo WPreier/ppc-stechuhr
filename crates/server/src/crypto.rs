@@ -1,11 +1,11 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kleine Krypto- und Kodierhilfen auf Basis von `ring` (ADR-0004).
+//! Small crypto and encoding helpers based on `ring` (ADR-0004).
 //!
-//! Hex, Base64 (ohne Padding, für PHC-Strings) und Base32 (RFC 4648, für TOTP)
-//! sind bewusst selbst implementiert: wenige Zeilen, vollständig getestet,
-//! keine zusätzliche Abhängigkeit.
+//! Hex, Base64 (without padding, for PHC strings) and Base32 (RFC 4648, for TOTP)
+//! are deliberately implemented here: a few lines, fully tested,
+//! no additional dependency.
 
 use std::fmt::Write as _;
 
@@ -25,7 +25,7 @@ pub enum CryptoError {
     Decrypt,
 }
 
-/// Füllt `N` Bytes aus der Zufallsquelle des Betriebssystems.
+/// Fills `N` bytes from the random source of the operating system.
 pub fn random<const N: usize>() -> Result<[u8; N], CryptoError> {
     let mut b = [0u8; N];
     SystemRandom::new().fill(&mut b).map_err(|_| CryptoError::Random)?;
@@ -45,7 +45,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex_encode(&sha256(data))
 }
 
-/// Konstantzeit-Vergleich über SHA-256-Digests (unabhängig von der Eingabelänge).
+/// Constant-time comparison through SHA-256 digests (independent of the input length).
 #[must_use]
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     let (da, db) = (sha256(a), sha256(b));
@@ -85,7 +85,7 @@ fn hex_val(c: u8) -> Result<u8, CryptoError> {
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// Base64 (Standardalphabet) ohne Padding, wie in PHC-Strings.
+/// Base64 (standard alphabet) without padding, as in PHC strings.
 #[must_use]
 pub fn b64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -111,7 +111,7 @@ pub fn b64_decode(s: &str) -> Result<Vec<u8>, CryptoError> {
         }
         let bytes = n.to_be_bytes();
         let take = chunk.len() - 1;
-        // Nicht-kanonische Restbits ablehnen (jede Kodierung hat genau eine Darstellung).
+        // Reject non-canonical trailing bits (every encoding has exactly one representation).
         if bytes[1 + take..].iter().any(|&b| b != 0) {
             return Err(CryptoError::Encoding);
         }
@@ -122,7 +122,7 @@ pub fn b64_decode(s: &str) -> Result<Vec<u8>, CryptoError> {
 
 const B32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-/// Base32 nach RFC 4648 ohne Padding (für TOTP-Secrets).
+/// Base32 according to RFC 4648 without padding (for TOTP secrets).
 #[must_use]
 pub fn b32_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(5) * 8);
@@ -159,8 +159,8 @@ pub fn b32_decode(s: &str) -> Result<Vec<u8>, CryptoError> {
     Ok(out)
 }
 
-/// Schlüssel für Daten, die verschlüsselt in der Datenbank liegen (z. B. TOTP-Secrets).
-/// ChaCha20-Poly1305; Format: 12 Byte Nonce ‖ Chiffrat ‖ 16 Byte Tag.
+/// Key for data stored encrypted in the database (e.g. TOTP secrets).
+/// ChaCha20-Poly1305; format: 12 bytes nonce ‖ ciphertext ‖ 16 bytes tag.
 pub struct DataKey([u8; 32]);
 
 impl std::fmt::Debug for DataKey {
@@ -185,8 +185,8 @@ impl DataKey {
         UnboundKey::new(&CHACHA20_POLY1305, &self.0).map(LessSafeKey::new).map_err(|_| CryptoError::Decrypt)
     }
 
-    /// Verschlüsselt `plain`; `context` (z. B. die Benutzer-ID) wird authentifiziert,
-    /// damit ein Chiffrat nicht in eine andere Zeile kopiert werden kann.
+    /// Encrypts `plain`; `context` (e.g. the user ID) is authenticated
+    /// so that a ciphertext cannot be copied into another row.
     pub fn seal(&self, plain: &[u8], context: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let nonce = random::<12>()?;
         let mut buf = plain.to_vec();
@@ -230,7 +230,7 @@ mod tests {
             assert_eq!(b64_encode(plain.as_bytes()), enc);
             assert_eq!(b64_decode(enc).unwrap(), plain.as_bytes());
         }
-        assert!(b64_decode("Zh").is_err(), "nicht-kanonische Restbits");
+        assert!(b64_decode("Zh").is_err(), "non-canonical trailing bits");
         assert!(b64_decode("Z").is_err());
         assert!(b64_decode("Zm9v!").is_err());
     }
@@ -248,9 +248,9 @@ mod tests {
     #[test]
     fn data_key_seal_open() {
         let k = DataKey::new([7u8; 32]);
-        let s = k.seal(b"geheim", b"user-1").unwrap();
-        assert_eq!(k.open(&s, b"user-1").unwrap(), b"geheim");
-        assert_eq!(k.open(&s, b"user-2"), Err(CryptoError::Decrypt), "falscher Kontext");
+        let s = k.seal(b"secret", b"user-1").unwrap();
+        assert_eq!(k.open(&s, b"user-1").unwrap(), b"secret");
+        assert_eq!(k.open(&s, b"user-2"), Err(CryptoError::Decrypt), "wrong context");
         let mut bad = s.clone();
         bad[13] ^= 1;
         assert_eq!(k.open(&bad, b"user-1"), Err(CryptoError::Decrypt));

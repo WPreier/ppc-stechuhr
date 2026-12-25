@@ -2,48 +2,46 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Bedrohungsmodell (STRIDE)
+# Threat model (STRIDE)
 
-**Deutsch** · [English](en/THREAT_MODEL.md)
+## Assets worth protecting
 
-## Schützenswerte Güter
+1. Working-time data (legally relevant, basis for pay)
+2. Personal data (name, email, time off incl. sick leave = especially sensitive in this context)
+3. Credentials, sessions, API tokens, device keys
+4. Availability of stamping (start of work without a stamp = problem of proof)
+5. Billing data (hourly rates, clients)
 
-1. Arbeitszeitdaten (rechtlich relevant, Grundlage für Lohn)
-2. Personenbezogene Daten (Name, E-Mail, Abwesenheiten inkl. Krankenstand = besonders schutzwürdig im Kontext)
-3. Zugangsdaten, Sitzungen, API-Tokens, Geräte-Schlüssel
-4. Verfügbarkeit des Stempelns (Arbeitsbeginn ohne Stempel = Nachweisproblem)
-5. Abrechnungsdaten (Stundensätze, Kunden)
-
-## Vertrauensgrenzen
+## Trust boundaries
 
 ```text
-[Internet] ─┤TB1├─ SeDat ─┤TB2├─ stechuhrd ─┤TB3├─ PostgreSQL (Unix-Socket)
+[Internet] ─┤TB1├─ SeDat ─┤TB2├─ ppc-timed ─┤TB3├─ PostgreSQL (Unix socket)
                                    │
                                    ├─┤TB4├─ M-Con / secure-acme-dns
-[Mobile-Gerät] ─┤TB5├─ (offline Warteschlange, Geräte-Schlüssel)
-[Kiosk-Tablet] ─┤TB6├─ (physisch zugänglich)
+[Mobile device] ─┤TB5├─ (offline queue, device keys)
+[Kiosk tablet] ─┤TB6├─ (physically accessible)
 ```
 
-## Bedrohungen und Maßnahmen
+## Threats and measures
 
-| ID | STRIDE | Bedrohung | Maßnahme |
-|----|--------|-----------|----------|
-| T01 | S | Kontoübernahme durch Credential Stuffing | Passkeys, MFA-Pflicht für privilegierte Rollen, Rate-Limits, ALTCHA, Leak-Liste |
-| T02 | S | Gefälschte Client-IP über Header | Nur PROXY v2 von Allowlist, Header ignoriert |
-| T03 | S | Kollege stempelt für Kollegen („Buddy Punching“) am Kiosk | PIN + NFC/QR, optionale Foto-freie Zwei-Faktor (PIN + persönlicher Tag), Auswertung auffälliger Muster |
-| T04 | T | Nachträgliche Manipulation von Zeiten durch Admin/DB-Zugriff | Hash-Kette, täglicher signierter Anker per M-Con, Storno statt Löschen |
-| T05 | T | Manipulierte Client-Zeit auf Mobilgerät | Server-Zeit maßgeblich, monotone Uhr + Abweichung gespeichert, Markierung |
-| T06 | R | Mitarbeiter bestreitet Stempel | Geräte-Signatur, Audit, unterschreibbarer Arbeitszeitnachweis |
-| T07 | I | IDOR: Zugriff auf fremde Organisation/Person | Mandanten-Filter im Store **plus** PostgreSQL Row-Level-Security, App-Rolle ohne `BYPASSRLS`, UUIDv7, automatisierte Fremdzugriffstests |
-| T08 | I | Datenabfluss über Berichte/Exporte/geteilte Links | Rechteprüfung beim Export, geteilte Links mit Ablauf und Widerruf, Audit |
-| T09 | I | Datenabfluss über MCP/KI-Client | Token-Scopes, nur Lese-Scopes standardmäßig, Protokollierung jeder Werkzeugnutzung, keine Massenexporte über MCP |
-| T10 | I | Verlust/Diebstahl Mobilgerät | Schlüssel nicht exportierbar, Gerät serverseitig sperrbar, lokale DB verschlüsselt, Biometrie |
-| T11 | D | Überlastung der API | SeDat-Limits/Bans, eigene Limits, Schreib-Worker mit Queue-Grenze |
-| T12 | D | Server-Ausfall zu Arbeitsbeginn | Offline-Stempeln in Apps/Kiosk, Watchdog-Neustart, Restore ≤ 1 h |
-| T13 | E | Rechteausweitung über Rollenänderung | Nur Inhaber/Admin, MFA-Bestätigung (Step-up), Audit, Sitzungsrotation |
-| T14 | E | Ausbruch aus dem Prozess | systemd-Sandbox, kein Root, Seccomp-Filter, keine Capabilities |
-| T15 | T | Kompromittierte Abhängigkeit (Supply Chain) | Minimalprinzip, `Cargo.lock`, `cargo deny` (nur crates.io, keine Git-Quellen), `cargo audit`, Register, `cargo vendor` + Review von Updates |
-| T16 | S | Gefälschter Webhook (M-Con, secure-acme-dns) | HMAC-Prüfung, Zeitfenster, Deduplizierung, nur von erlaubten Quell-IPs |
-| T17 | I | Sensible Daten in Logs | strukturierte Logs mit Feld-Allowlist, Pseudonymisierung |
+| ID | STRIDE | Threat | Measure |
+|----|--------|--------|---------|
+| T01 | S | Account takeover through credential stuffing | passkeys, mandatory MFA for privileged roles, rate limits, ALTCHA, leak list |
+| T02 | S | Forged client IP through headers | only PROXY v2 from the allowlist, headers ignored |
+| T03 | S | Colleague stamps for a colleague ("buddy punching") at the kiosk | PIN + NFC/QR, optional photo-free two factors (PIN + personal tag), evaluation of conspicuous patterns |
+| T04 | T | Later manipulation of times by admin/DB access | hash chain, daily signed anchor via M-Con, voiding instead of deleting |
+| T05 | T | Manipulated client time on a mobile device | server time is authoritative, monotonic clock + deviation stored, flag |
+| T06 | R | Employee disputes a stamp | device signature, audit, signable working-time record |
+| T07 | I | IDOR: access to another organisation/person | tenant filter in the store **plus** PostgreSQL row-level security, app role without `BYPASSRLS`, UUIDv7, automated foreign-access tests |
+| T08 | I | Data leak through reports/exports/shared links | rights check on export, shared links with expiry and revocation, audit |
+| T09 | I | Data leak through MCP/AI client | token scopes, read scopes only by default, logging of every tool use, no mass exports via MCP |
+| T10 | I | Loss/theft of a mobile device | keys not exportable, device can be blocked on the server, local DB encrypted, biometrics |
+| T11 | D | Overload of the API | SeDat limits/bans, own limits, write worker with a queue limit |
+| T12 | D | Server failure at the start of work | offline stamping in apps/kiosk, watchdog restart, restore ≤ 1 h |
+| T13 | E | Privilege escalation through a role change | owner/admin only, MFA confirmation (step-up), audit, session rotation |
+| T14 | E | Breakout from the process | systemd sandbox, no root, seccomp filter, no capabilities |
+| T15 | T | Compromised dependency (supply chain) | minimal principle, `Cargo.lock`, `cargo deny` (crates.io only, no Git sources), `cargo audit`, register, `cargo vendor` + review of updates |
+| T16 | S | Forged webhook (M-Con, secure-acme-dns) | HMAC check, time window, deduplication, only from allowed source IPs |
+| T17 | I | Sensitive data in logs | structured logs with a field allowlist, pseudonymisation |
 
-Das Modell wird bei jeder neuen Schnittstelle und vor jedem Minor-Release überprüft.
+The model is reviewed for every new interface and before every minor release.

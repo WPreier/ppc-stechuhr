@@ -2,107 +2,105 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Anforderungen
+# Requirements
 
-**Deutsch** · [English](en/REQUIREMENTS.md)
+Priority: **M** = must (1.0), **S** = should, **C** = could. The "Phase" column refers to [PLAN.md](PLAN.md).
+The template is the range of functions of [Clockify](https://clockify.me/feature-list);
+deviations are deliberate and explained.
 
-Priorität: **M** = Muss (1.0), **S** = Soll, **K** = Kann. Spalte „Phase“ verweist auf [PLAN.md](PLAN.md).
-Vorlage ist der Funktionsumfang von [Clockify](https://clockify.me/feature-list);
-Abweichungen sind bewusst und begründet.
+## 1. Functional requirements — comparison with Clockify
 
-## 1. Funktionale Anforderungen — Clockify-Vergleich
+### 1.1 Time tracking
 
-### 1.1 Zeiterfassung
-
-| ID | Anforderung | Clockify | Prio | Phase |
+| ID | Requirement | Clockify | Prio | Phase |
 |----|-------------|----------|------|-------|
-| F-ZE-01 | Timer starten/stoppen mit Beschreibung, Projekt, Tätigkeit, Tags | ja | M | 1 |
-| F-ZE-02 | Manuelle Einträge (Start/Ende oder Dauer) | ja | M | 1 |
-| F-ZE-03 | Wochen-Timesheet (Raster Projekt × Tag) | ja | M | 2 |
-| F-ZE-04 | Kalenderansicht mit Drag & Drop | ja | S | 2 |
-| F-ZE-05 | Stempeln Kommen/Gehen/Pause (Arbeitszeit, getrennt von Projektzeit) | teilweise | M | 1 |
-| F-ZE-06 | Erinnerung bei vergessenem Timer / fehlenden Stunden | ja | M | 2 |
-| F-ZE-07 | Leerlauferkennung (Idle) im Desktop-/Web-Client | ja | K | 5 |
-| F-ZE-08 | Pomodoro/Fokus-Timer | ja | K | 5 |
-| F-ZE-09 | Favoriten und „Weiter mit letztem Eintrag“ | ja | S | 2 |
-| F-ZE-10 | Pflichtfelder je Organisation (Projekt, Tätigkeit, Beschreibung) | ja | M | 2 |
-| F-ZE-11 | Rundung (nur in Berichten, Rohdaten bleiben unverändert) | ja | S | 2 |
-| F-ZE-12 | Offline-Erfassung mit späterer Synchronisation | ja (Apps) | M | 4 |
+| F-ZE-01 | Start/stop timer with description, project, task, tags | yes | M | 1 |
+| F-ZE-02 | Manual entries (start/end or duration) | yes | M | 1 |
+| F-ZE-03 | Weekly timesheet (grid project × day) | yes | M | 2 |
+| F-ZE-04 | Calendar view with drag & drop | yes | S | 2 |
+| F-ZE-05 | Stamping in/out/break (working time, separate from project time) | partly | M | 1 |
+| F-ZE-06 | Reminder for a forgotten timer / missing hours | yes | M | 2 |
+| F-ZE-07 | Idle detection in the desktop/web client | yes | C | 5 |
+| F-ZE-08 | Pomodoro/focus timer | yes | C | 5 |
+| F-ZE-09 | Favourites and "continue last entry" | yes | S | 2 |
+| F-ZE-10 | Mandatory fields per organisation (project, task, description) | yes | M | 2 |
+| F-ZE-11 | Rounding (in reports only, raw data stays unchanged) | yes | S | 2 |
+| F-ZE-12 | Offline tracking with later synchronisation | yes (apps) | M | 4 |
 
-### 1.2 Projekte und Stammdaten
+### 1.2 Projects and master data
 
-| ID | Anforderung | Clockify | Prio | Phase |
+| ID | Requirement | Clockify | Prio | Phase |
 |----|-------------|----------|------|-------|
-| F-PR-01 | Kunden, Projekte, Tätigkeiten (Tasks), Tags | ja | M | 1 |
-| F-PR-02 | Projektmitglieder und -manager, öffentlich/privat | ja | M | 3 |
-| F-PR-03 | Stundensätze je Organisation/Projekt/Mitglied/Tätigkeit, Kostensätze | ja | M | 2 |
-| F-PR-04 | Budgets und Schätzungen (Stunden, Betrag), Warnschwellen | ja | S | 2 |
-| F-PR-05 | Projektvorlagen, Archivieren statt Löschen | ja | S | 2 |
-| F-PR-06 | Eigene Felder (Custom Fields) | ja | S | 3 |
+| F-PR-01 | Clients, projects, tasks, tags | yes | M | 1 |
+| F-PR-02 | Project members and managers, public/private | yes | M | 3 |
+| F-PR-03 | Hourly rates per organisation/project/member/task, cost rates | yes | M | 2 |
+| F-PR-04 | Budgets and estimates (hours, amount), warning thresholds | yes | S | 2 |
+| F-PR-05 | Project templates, archiving instead of deleting | yes | S | 2 |
+| F-PR-06 | Custom fields | yes | S | 3 |
 
-### 1.3 Berichte
+### 1.3 Reports
 
-| ID | Anforderung | Clockify | Prio | Phase |
+| ID | Requirement | Clockify | Prio | Phase |
 |----|-------------|----------|------|-------|
-| F-BE-01 | Zusammenfassung, Detail, Woche, gruppiert nach beliebigen Dimensionen | ja | M | 2 |
-| F-BE-02 | Export CSV, PDF, JSON; Excel als CSV-UTF-8 | ja | M | 2 |
-| F-BE-03 | Gespeicherte und geteilte Berichte (Link mit Ablauf) | ja | S | 2 |
-| F-BE-04 | Geplante Berichte per E-Mail (M-Con) | ja | S | 2 |
-| F-BE-05 | Dashboard (Team, Projekte, Abrechenbar) | ja | M | 2 |
-| F-BE-06 | Arbeitszeitnachweis je Mitarbeiter (AZG-konform, unterschreibbar) | nein | M | 3 |
-| F-BE-07 | Export für Lohnverrechnung (BMD-kompatibles CSV) | nein | S | 5 |
+| F-BE-01 | Summary, detailed, weekly, grouped by any dimension | yes | M | 2 |
+| F-BE-02 | Export CSV, PDF, JSON; Excel as CSV UTF-8 | yes | M | 2 |
+| F-BE-03 | Saved and shared reports (link with expiry) | yes | S | 2 |
+| F-BE-04 | Scheduled reports by email (M-Con) | yes | S | 2 |
+| F-BE-05 | Dashboard (team, projects, billable) | yes | M | 2 |
+| F-BE-06 | Working-time record per employee (AZG-compliant, signable) | no | M | 3 |
+| F-BE-07 | Export for payroll (BMD-compatible CSV) | no | S | 5 |
 
-### 1.4 Team und Verwaltung
+### 1.4 Team and administration
 
-| ID | Anforderung | Clockify | Prio | Phase |
+| ID | Requirement | Clockify | Prio | Phase |
 |----|-------------|----------|------|-------|
-| F-TM-01 | Benutzer einladen (E-Mail via M-Con), deaktivieren, Gruppen | ja | M | 2 |
-| F-TM-02 | Rollen und Rechte (RBAC), siehe [SECURITY.md](SECURITY.md) | ja | M | 3 |
-| F-TM-03 | Timesheet einreichen, freigeben, zurückweisen | ja | M | 3 |
-| F-TM-04 | Perioden sperren (Lock), Korrektur nur mit Begründung | ja | M | 3 |
-| F-TM-05 | Abwesenheiten: Urlaub, Krankenstand, ZA, Sonderurlaub, Anträge, Kontingente | ja | M | 3 |
-| F-TM-06 | Feiertagskalender Österreich je Bundesland, erweiterbar | ja | M | 3 |
-| F-TM-07 | Arbeitszeitmodelle, Soll/Ist, Gleitzeit, Überstunden, Zeitkonten | teilweise | M | 3 |
-| F-TM-08 | Planung/Schichten (Scheduling) | ja | K | 5 |
-| F-TM-09 | Kiosk-Terminal (PIN, NFC, QR) | ja | M | 4 |
-| F-TM-10 | Ausgaben und Rechnungen | ja | K | 5 |
-| F-TM-11 | Mehrere Organisationen (Mandanten) je Installation, strikt getrennt | ja | M | 1 |
+| F-TM-01 | Invite users (email via M-Con), deactivate, groups | yes | M | 2 |
+| F-TM-02 | Roles and rights (RBAC), see [SECURITY.md](SECURITY.md) | yes | M | 3 |
+| F-TM-03 | Submit, approve and reject timesheets | yes | M | 3 |
+| F-TM-04 | Lock periods, correction only with a reason | yes | M | 3 |
+| F-TM-05 | Time off: holiday, sick leave, time in lieu, special leave, requests, allowances | yes | M | 3 |
+| F-TM-06 | Public-holiday calendar for Austria per federal state, extensible | yes | M | 3 |
+| F-TM-07 | Working-time models, target/actual, flexitime, overtime, time accounts | partly | M | 3 |
+| F-TM-08 | Planning/shifts (scheduling) | yes | C | 5 |
+| F-TM-09 | Kiosk terminal (PIN, NFC, QR) | yes | M | 4 |
+| F-TM-10 | Expenses and invoices | yes | C | 5 |
+| F-TM-11 | Several organisations (tenants) per installation, strictly separated | yes | M | 1 |
 
-### 1.5 Schnittstellen
+### 1.5 Interfaces
 
-| ID | Anforderung | Clockify | Prio | Phase |
+| ID | Requirement | Clockify | Prio | Phase |
 |----|-------------|----------|------|-------|
-| F-IF-01 | REST-API v1 mit OpenAPI-Spezifikation | ja | M | 1 |
-| F-IF-02 | API-Tokens mit Scopes und Ablaufdatum | ja | M | 2 |
-| F-IF-03 | Signierte Webhooks (Eintrag erstellt/geändert, Freigabe, Abwesenheit) | ja | S | 5 |
-| F-IF-04 | MCP-Server (Model Context Protocol) | nein | S | 5 |
-| F-IF-05 | Import aus Clockify | – | S | 5 |
-| F-IF-06 | iCal-Feed für Abwesenheiten (Token-geschützt) | teilweise | K | 5 |
+| F-IF-01 | REST API v1 with OpenAPI specification | yes | M | 1 |
+| F-IF-02 | API tokens with scopes and expiry date | yes | M | 2 |
+| F-IF-03 | Signed webhooks (entry created/changed, approval, time off) | yes | S | 5 |
+| F-IF-04 | MCP server (Model Context Protocol) | no | S | 5 |
+| F-IF-05 | Import from Clockify | – | S | 5 |
+| F-IF-06 | iCal feed for time off (token-protected) | partly | C | 5 |
 
-## 2. Bewusste Abweichungen von Clockify
+## 2. Deliberate deviations from Clockify
 
-| Clockify | PPC-Stechuhr | Begründung |
-|----------|--------------|------------|
-| Screenshots, App-/URL-Tracking | **nicht vorgesehen** | DSGVO-Datensparsamkeit, Betriebsrat |
-| GPS-Tracking dauerhaft, Geofencing | nur Ortsstempel beim Kommen/Gehen, Opt-in je Mandant, Standard aus | Zweckbindung, Betriebsvereinbarung |
-| Cloud-SaaS | selbst gehostet | Souveränität |
-| Löschen von Einträgen | Storno mit Begründung, Hash-Kette | Nachweisbarkeit (EuGH C‑55/18) |
+| Clockify | PPC-Time | Reason |
+|----------|--------------|--------|
+| Screenshots, app/URL tracking | **not planned** | GDPR data minimisation, works council |
+| Permanent GPS tracking, geofencing | only a location stamp when clocking in/out, opt-in per tenant, off by default | purpose limitation, works agreement |
+| Cloud SaaS | self-hosted | sovereignty |
+| Deleting entries | voiding with a reason, hash chain | verifiability (ECJ C‑55/18) |
 
-## 3. Nicht-funktionale Anforderungen
+## 3. Non-functional requirements
 
-| ID | Anforderung | Zielwert |
-|----|-------------|----------|
-| NF-01 | Plattform Server | Linux; Zielhost Debian 13 `kmbhelp` (x86_64), PostgreSQL aus Debian-Paketen |
-| NF-02 | Auslieferung | ein statisch gelinktes Binary + systemd-Unit, kein Container-Zwang |
-| NF-03 | Verfügbarkeit | 99,9 % pro Monat bei Einzelserver; RPO ≤ 1 h, RTO ≤ 1 h |
-| NF-04 | Antwortzeit | p95 < 150 ms für API-Lesezugriffe bei 200 Benutzern |
-| NF-05 | Ressourcen | < 128 MiB RAM im Leerlauf, Start < 1 s |
-| NF-06 | Abhängigkeiten | nur nach [DEPENDENCIES.md](DEPENDENCIES.md); Ziel ≤ 20 direkte Crates, jede im Register begründet |
-| NF-07 | Lizenz | Apache-2.0; Abhängigkeiten nur mit erlaubten Lizenzen |
-| NF-08 | Sicherheit | OWASP ASVS 4.0 Level 2, Mobile: OWASP MASVS L2 |
-| NF-09 | Datenschutz | DSGVO, Löschkonzept, Auskunft/Export je Person |
-| NF-10 | Barrierefreiheit | WCAG 2.2 AA |
-| NF-11 | Sprache | de-AT (Standard) und en vollständig; 20 weitere EU-Sprachen vorbereitet ([I18N.md](I18N.md)) |
-| NF-12 | Zeit | Speicherung UTC + IANA-Zeitzone; korrekte Sommerzeit-Übergänge |
-| NF-13 | Nachvollziehbarkeit | jeder Schreibzugriff im Audit-Log mit Hash-Kette |
-| NF-14 | Reproduzierbarer Build | gleicher Commit → bitgleiches Binary (`-trimpath`, fixierte Toolchain) |
+| ID | Requirement | Target |
+|----|-------------|--------|
+| NF-01 | Server platform | Linux; target host Debian 13 `kmbhelp` (x86_64), PostgreSQL from Debian packages |
+| NF-02 | Delivery | one statically linked binary + systemd unit, no mandatory container |
+| NF-03 | Availability | 99.9 % per month on a single server; RPO ≤ 1 h, RTO ≤ 1 h |
+| NF-04 | Response time | p95 < 150 ms for API reads with 200 users |
+| NF-05 | Resources | < 128 MiB RAM when idle, start < 1 s |
+| NF-06 | Dependencies | only according to [DEPENDENCIES.md](DEPENDENCIES.md); target ≤ 20 direct crates, each justified in the register |
+| NF-07 | Licence | Apache-2.0; dependencies only with allowed licences |
+| NF-08 | Security | OWASP ASVS 4.0 level 2, mobile: OWASP MASVS L2 |
+| NF-09 | Data protection | GDPR, deletion concept, access/export per person |
+| NF-10 | Accessibility | WCAG 2.2 AA |
+| NF-11 | Language | de-AT (default) and en complete; 20 more EU languages prepared ([I18N.md](I18N.md)) |
+| NF-12 | Time | storage in UTC + IANA time zone; correct daylight-saving transitions |
+| NF-13 | Traceability | every write access in the audit log with a hash chain |
+| NF-14 | Reproducible build | same commit → bit-identical binary (`-trimpath`, pinned toolchain) |

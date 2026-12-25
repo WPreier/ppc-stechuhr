@@ -2,168 +2,166 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# PPC-Stechuhr — Projektplan
+# PPC-Time — project plan
 
-**Deutsch** · [English](en/PLAN.md)
+As of: version see [`VERSION`](../VERSION) · Status: **planning (phase 0)**
 
-Stand: Version siehe [`VERSION`](../VERSION) · Status: **Planung (Phase 0)**
-
-Dieser Plan beschreibt, wie die PPC-Stechuhr entsteht: eine elektronische
-Arbeits- und Projektzeiterfassung nach dem Vorbild von
-[Clockify](https://clockify.me/feature-list), aber selbst gehostet, unter
-Linux, mit möglichst wenigen externen Abhängigkeiten, Apache-2.0-lizenziert und
-eingebettet in die bestehende PPC-Plattform (SeDat, Seda, M-Con, tannbru,
+This plan describes how PPC-Time is built: an electronic time clock and
+project time tracker modelled on
+[Clockify](https://clockify.me/feature-list), but self-hosted, on
+Linux, with as few external dependencies as possible, licensed under Apache 2.0 and
+embedded in the existing PPC platform (SeDat, Seda, M-Con, tannbru,
 secure-acme-dns).
 
-## 1. Ziele
+## 1. Goals
 
-| # | Ziel | Messbar durch |
-|---|------|---------------|
-| Z1 | Funktionsumfang von Clockify für Zeiterfassung, Projekte, Berichte, Team, Freigaben und Abwesenheiten | Feature-Matrix in [REQUIREMENTS.md](REQUIREMENTS.md) zu 100 % für „Muss“ erfüllt |
-| Z2 | Rechtskonforme Arbeitszeitaufzeichnung für Österreich/EU (AZG, ARG, EuGH C‑55/18, DSGVO) | Prüfliste in [COMPLIANCE.md](COMPLIANCE.md), juristische Abnahme |
-| Z3 | Höchste Betriebssicherheit: ein Binary, fail-closed Konfiguration, systemd-Härtung, Backup/Restore getestet | Restore-Drill, Chaos-Tests, SLO 99,9 % |
-| Z4 | Zugriffssicherheit: Passkeys, MFA, RBAC, Mandantentrennung, manipulationssicheres Audit-Log | Pen-Test ohne kritische/hohe Befunde |
-| Z5 | Mobile Apps (Android, iOS) offline-fähig, plus PWA | Offline-Stempeln 7 Tage, Sync ohne Datenverlust |
-| Z6 | Minimale, geprüfte Abhängigkeiten mit Apache-2.0-kompatiblen Lizenzen | Abhängigkeitsregister, CI-Lizenz- und Schwachstellenprüfung grün |
-| Z7 | Offene Schnittstellen: REST-API, Webhooks, MCP-Server | OpenAPI-Spezifikation, Contract-Tests |
+| # | Goal | Measured by |
+|---|------|-------------|
+| Z1 | Clockify's range of functions for time tracking, projects, reports, team, approvals and time off | feature matrix in [REQUIREMENTS.md](REQUIREMENTS.md) 100 % fulfilled for "must" |
+| Z2 | Legally compliant working-time records for Austria/EU (AZG, ARG, ECJ C‑55/18, GDPR) | checklist in [COMPLIANCE.md](COMPLIANCE.md), legal sign-off |
+| Z3 | Maximum operational reliability: one binary, fail-closed configuration, systemd hardening, tested backup/restore | restore drill, chaos tests, SLO 99.9 % |
+| Z4 | Access security: passkeys, MFA, RBAC, tenant separation, tamper-evident audit log | penetration test without critical/high findings |
+| Z5 | Offline-capable mobile apps (Android, iOS), plus PWA | 7 days of offline stamping, sync without data loss |
+| Z6 | Minimal, vetted dependencies with Apache-2.0-compatible licences | dependency register, CI licence and vulnerability checks green |
+| Z7 | Open interfaces: REST API, webhooks, MCP server | OpenAPI specification, contract tests |
 
-## 2. Was „besser als Clockify“ heißt
+## 2. What "better than Clockify" means
 
-1. **Souverän und selbst gehostet** — keine Cloud-Pflicht, Daten bleiben im eigenen Rechenzentrum.
-2. **Rechtssicher für Österreich** — AZG-Regeln (Höchstarbeitszeit, Ruhezeiten, Pausen) werden geprüft und gewarnt, nicht nur gezählt.
-3. **Manipulationssicher** — jeder Stempel und jede Korrektur landet in einer Hash-Kette; Korrekturen brauchen Begründung und sind nachvollziehbar.
-4. **Datensparsam** — keine Screenshots, kein Aktivitäts-Tracking, GPS nur als Opt-in mit Zweckbindung.
-5. **Offline-first Mobile** — Stempeln funktioniert ohne Netz, signiert mit Geräte-Schlüssel.
-6. **Kiosk/Terminal mit NFC/QR und PIN** — für Werkstatt, Baustelle, Empfang.
-7. **KI-Anbindung über MCP** — Fragen wie „Wie viele Stunden auf Projekt X diese Woche?“ direkt aus Claude oder anderen MCP-Clients, mit denselben Rechten wie der Benutzer.
-8. **Open Source** unter Apache 2.0, nachvollziehbar dokumentiert und versioniert.
+1. **Sovereign and self-hosted** — no mandatory cloud, data stays in your own data centre.
+2. **Legally sound for Austria** — AZG rules (maximum working time, rest periods, breaks) are checked and warned about, not just counted.
+3. **Tamper-evident** — every stamp and every correction becomes part of a hash chain; corrections need a reason and are traceable.
+4. **Data-minimising** — no screenshots, no activity tracking, GPS only as an opt-in with a defined purpose.
+5. **Offline-first mobile** — stamping works without a network, signed with a device key.
+6. **Kiosk/terminal with NFC/QR and PIN** — for workshop, construction site, reception.
+7. **AI access via MCP** — questions such as "How many hours on project X this week?" directly from Claude or other MCP clients, with the same rights as the user.
+8. **Open source** under Apache 2.0, traceably documented and versioned.
 
-## 3. Lösungsüberblick
+## 3. Solution overview
 
 ```text
-Browser / PWA / Android / iOS / Kiosk / MCP-Client
-        │ HTTPS (TLS 1.3, PQ-Hybrid-KEX)
+Browser / PWA / Android / iOS / Kiosk / MCP client
+        │ HTTPS (TLS 1.3, PQ hybrid KEX)
         ▼
-SeDat (Edge: TLS, ACME, Rate-Limits, IP-Bans, h1/h2/h3)
+SeDat (Edge: TLS, ACME, rate limits, IP bans, h1/h2/h3)
         │ PROXY Protocol v2, Loopback
-        ├──► Seda           (Web-Oberfläche + Doku statisch aus dem RAM)
-        └──► stechuhrd      (Rust-Binary: API, MCP, Regeln, Jobs) ── PostgreSQL
-                 ├─► M-Con              (E-Mail: Einladungen, Erinnerungen, Berichte; HMAC v2)
-                 ├─► tannbru/ALTCHA     (Bot-Schutz für öffentliche Formulare)
-                 └─◄ secure-acme-dns    (Zertifikate interner Endpunkte, signierter Webhook)
+        ├──► Seda           (web interface + docs, static from RAM)
+        └──► ppc-timed      (Rust binary: API, MCP, rules, jobs) ── PostgreSQL
+                 ├─► M-Con              (email: invitations, reminders, reports; HMAC v2)
+                 ├─► tannbru/ALTCHA     (bot protection for public forms)
+                 └─◄ secure-acme-dns    (certificates for internal endpoints, signed webhook)
 ```
 
 Details: [ARCHITECTURE.md](ARCHITECTURE.md), [INTEGRATIONS.md](INTEGRATIONS.md).
 
-**Technologie-Entscheid (siehe [ADR-0001](adr/0001-sprache-und-laufzeit.md), entschieden am 2026-12-19):**
-Server in **Rust** (gleicher geprüfter Stack wie SeDat/Seda), Datenbank **PostgreSQL**
-lokal auf dem Host (Unix-Socket, Row-Level-Security für die Mandantentrennung), Web-Oberfläche
-ohne Framework (Standard-Web-Komponenten, kein npm-Abhängigkeitsbaum), mobile
-Apps **getrennt geführt**: Android nativ in **Kotlin**, iOS nativ in **Swift**,
-ohne gemeinsame Codebasis, jeweils nur mit Plattform-SDKs.
+**Technology decision (see [ADR-0001](adr/0001-language-and-runtime.md), decided on 2026-12-19):**
+server in **Rust** (same vetted stack as SeDat/Seda), database **PostgreSQL**
+local on the host (Unix socket, row-level security for tenant separation), web interface
+without a framework (standard web components, no npm dependency tree), mobile
+apps **maintained separately**: Android native in **Kotlin**, iOS native in **Swift**,
+without a shared code base, each using platform SDKs only.
 
-## 4. Phasen und Meilensteine
+## 4. Phases and milestones
 
-Jede Phase endet mit einem getaggten Release (SemVer, siehe
-[VERSIONING.md](VERSIONING.md)), einem Security-Report und aktualisierter
-Dokumentation. Zeitangaben sind Richtwerte für einen Entwickler plus KI-Unterstützung.
+Each phase ends with a tagged release (SemVer, see
+[VERSIONING.md](VERSIONING.md)), a security report and updated
+documentation. Durations are guideline values for one developer plus AI support.
 
-### Phase 0 — Planung und Fundament (0.0.x) · 1–2 Wochen
-- [x] Projektplan, Anforderungen, Architektur, Sicherheitskonzept, Betriebskonzept
-- [x] Versionierung (VERSION, CHANGELOG, Bump-Skript, CI-Konsistenzprüfung)
-- [x] Abhängigkeitsrichtlinie und Register
-- [x] Review der Pläne durch Wolfgang Preier, offene Entscheidungen (Abschnitt 8) klären
-- [ ] Juristische Vorprüfung AZG/DSGVO (Betriebsrat, Betriebsvereinbarung)
+### Phase 0 — planning and foundation (0.0.x) · 1–2 weeks
+- [x] Project plan, requirements, architecture, security concept, operations concept
+- [x] Versioning (VERSION, CHANGELOG, bump script, CI consistency check)
+- [x] Dependency policy and register
+- [x] Review of the plans by Wolfgang Preier, open decisions (section 8) settled
+- [ ] Preliminary legal review of AZG/GDPR (works council, works agreement)
 
-### Phase 1 — Kern-Server MVP (0.1.x) · 4–6 Wochen
+### Phase 1 — core server MVP (0.1.x) · 4–6 weeks
 
-Umsetzungsstand: [STATUS.md](STATUS.md).
+Implementation state: [STATUS.md](STATUS.md).
 
-- Rust-Grundgerüst `stechuhrd` und `stechuhr-ctl` als Cargo-Workspace (Muster: SeDat/Seda), `cargo deny` ab dem ersten Commit
-- Fail-closed TOML-Konfiguration mit Schema-Version, `--validate`, `--resetconfig` (Muster: Seda/SeDat)
-- PostgreSQL über Unix-Socket (Peer-Auth), getrennte Rollen für Migration und Betrieb, Migrationen mit Versionstabelle, Backup mit `pg_dump` + WAL-Archiv
-- **Mandantenfähigkeit von Anfang an:** `organization_id` in allen Tabellen, Row-Level-Security ([ADR-0006](adr/0006-mandantenfaehigkeit.md))
-- Datenmodell: Organisation, Benutzer, Rollen, Kunden, Projekte, Tätigkeiten, Tags, Zeiteinträge
-- Timer starten/stoppen, manuelle Einträge, Stempeln Kommen/Gehen/Pause
-- Authentifizierung: Passwort (Argon2id) + TOTP, Sitzungen, CSRF-Schutz
-- REST-API v1 (JSON), OpenAPI-Datei, Audit-Hash-Kette
-- systemd-Unit mit Notify/Watchdog und Sandbox, Betrieb hinter SeDat mit PROXY v2
-- Tests: Unit, Integration, Fuzzing der Parser (`cargo fuzz`), `cargo deny`, `cargo audit`, `clippy -D warnings`
+- Rust foundation `ppc-timed` and `ppc-time-ctl` as a Cargo workspace (pattern: SeDat/Seda), `cargo deny` from the first commit
+- Fail-closed TOML configuration with schema version, `--validate`, `--resetconfig` (pattern: Seda/SeDat)
+- PostgreSQL over a Unix socket (peer auth), separate roles for migration and operation, migrations with a version table, backup with `pg_dump` + WAL archive
+- **Multi-tenancy from the start:** `organization_id` in all tables, row-level security ([ADR-0006](adr/0006-multi-tenancy.md))
+- Data model: organisation, users, roles, clients, projects, tasks, tags, time entries
+- Start/stop timer, manual entries, stamping in/out/break
+- Authentication: password (Argon2id) + TOTP, sessions, CSRF protection
+- REST API v1 (JSON), OpenAPI file, audit hash chain
+- systemd unit with notify/watchdog and sandbox, operation behind SeDat with PROXY v2
+- Tests: unit, integration, fuzzing of the parsers (`cargo fuzz`), `cargo deny`, `cargo audit`, `clippy -D warnings`
 
-### Phase 2 — Web-Oberfläche und Berichte (0.2.x) · 4–5 Wochen
-- PWA (Offline-Cache, installierbar), ausgeliefert durch Seda, mehrsprachig über `web/i18n.js` ([I18N.md](I18N.md))
-- Zeiterfassung (Timer, Wochen-Timesheet, Kalender), Projekte, Kunden
-- Berichte: Zusammenfassung, Detail, Woche; Export CSV, PDF (serverseitig, ohne Fremdbibliothek), JSON
-- Stundensätze, abrechenbar/nicht abrechenbar, Budgets und Schätzungen
-- E-Mail über M-Con: Einladung, Passwort-Reset, Erinnerung „Timer läuft noch“, Wochenbericht
-- ALTCHA-Schutz für Login nach Fehlversuchen und für Selbstregistrierung
+### Phase 2 — web interface and reports (0.2.x) · 4–5 weeks
+- PWA (offline cache, installable), served by Seda, multilingual through `web/i18n.js` ([I18N.md](I18N.md))
+- Time tracking (timer, weekly timesheet, calendar), projects, clients
+- Reports: summary, detailed, weekly; export CSV, PDF (server-side, without a third-party library), JSON
+- Hourly rates, billable/non-billable, budgets and estimates
+- Email via M-Con: invitation, password reset, "timer still running" reminder, weekly report
+- ALTCHA protection for sign-in after failed attempts and for self-registration
 
-### Phase 3 — Team, Freigaben, Abwesenheiten, Recht (0.3.x) · 4–6 Wochen
-- Rollen: Inhaber, Admin, Manager (Team/Projekt), Mitarbeiter, Buchhaltung (nur lesen), Kiosk
-- Timesheet-Einreichung und Freigabe, Sperren abgelaufener Perioden
-- Abwesenheiten: Urlaub, Krankenstand, Zeitausgleich, Feiertage (AT je Bundesland)
-- Arbeitszeitmodelle (Soll-Stunden, Gleitzeit, Überstunden, Zeitkonten)
-- AZG-/ARG-Regelprüfung mit Warnungen (Pausen, Ruhezeit, Höchstgrenzen)
-- Korrekturworkflow mit Begründung und Gegenzeichnung
+### Phase 3 — team, approvals, time off, law (0.3.x) · 4–6 weeks
+- Roles: owner, admin, manager (team/project), employee, accounting (read only), kiosk
+- Timesheet submission and approval, locking of past periods
+- Time off: holiday, sick leave, time in lieu, public holidays (AT per federal state)
+- Working-time models (target hours, flexitime, overtime, time accounts)
+- AZG/ARG rule checks with warnings (breaks, rest period, maximum limits)
+- Correction workflow with reason and countersignature
 
-### Phase 4 — Mobile Apps und Kiosk (0.4.x) · 6–8 Wochen
-- Android (Kotlin, Jetpack Compose) und iOS (Swift, SwiftUI)
-- Geräte-Registrierung mit Hardware-Schlüssel, signierte Stempel, Offline-Warteschlange
-- Biometrische Entsperrung, Push-freie Synchronisation (Polling/Background-Fetch) als Standard
-- Kiosk-Modus (Tablet): PIN, NFC-Tag, QR-Code; Gerätezertifikat (mTLS) über secure-acme-dns/interne CA
-- Ortsstempel beim Kommen/Gehen (Opt-in je Mandant, standardmäßig aus); kein Geofencing, kein laufendes Tracking
+### Phase 4 — mobile apps and kiosk (0.4.x) · 6–8 weeks
+- Android (Kotlin, Jetpack Compose) and iOS (Swift, SwiftUI)
+- Device registration with a hardware key, signed stamps, offline queue
+- Biometric unlock, push-free synchronisation (polling/background fetch) as the default
+- Kiosk mode (tablet): PIN, NFC tag, QR code; device certificate (mTLS) via secure-acme-dns/internal CA
+- Location stamp when clocking in/out (opt-in per tenant, off by default); no geofencing, no continuous tracking
 
-### Phase 5 — Integrationen und Ausbau (0.5.x) · 4 Wochen
-- Webhooks (signiert, Muster M-Con webhook v2), API-Tokens mit Scopes
-- MCP-Server (Werkzeuge: Zeiten abfragen, Timer starten/stoppen, Berichte) mit Benutzerrechten
-- Import aus Clockify (CSV/API-Export), Export für Lohnverrechnung (BMD, CSV)
-- OIDC-Login (optional), Mandanten-Selbstregistrierung mit ALTCHA (optional)
-- Rechnungen/Ausgaben (optional, nach Bedarf)
+### Phase 5 — integrations and expansion (0.5.x) · 4 weeks
+- Webhooks (signed, pattern M-Con webhook v2), API tokens with scopes
+- MCP server (tools: query times, start/stop timer, reports) with user rights
+- Import from Clockify (CSV/API export), export for payroll (BMD, CSV)
+- OIDC sign-in (optional), tenant self-registration with ALTCHA (optional)
+- Invoices/expenses (optional, as needed)
 
-### Phase 6 — Härtung und 1.0 (0.9.x → 1.0.0) · 3–4 Wochen
-- Externer Penetrationstest, Behebung, Remediation-Dokument (Muster: SECURITY_REMEDIATION_x.y.z.md)
-- Last- und Dauertests, Restore-Drill, Upgrade/Downgrade-Tests
-- Barrierefreiheit (WCAG 2.2 AA), Freigabe der 20 Sprachentwürfe durch Muttersprachler ([I18N.md](I18N.md))
-- Release 1.0.0 mit stabiler API v1
+### Phase 6 — hardening and 1.0 (0.9.x → 1.0.0) · 3–4 weeks
+- External penetration test, fixes, remediation document (pattern: SECURITY_REMEDIATION_x.y.z.md)
+- Load and endurance tests, restore drill, upgrade/downgrade tests
+- Accessibility (WCAG 2.2 AA), approval of the 20 draft translations by native speakers ([I18N.md](I18N.md))
+- Release 1.0.0 with a stable API v1
 
-## 5. Arbeitsweise
+## 5. Way of working
 
-- **Branches:** `main` ist immer releasefähig; Arbeit in Feature-Branches, Merge per Pull Request mit CI grün.
+- **Branches:** `main` is always releasable; work happens in feature branches, merge by pull request with green CI.
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `security:`, `BREAKING CHANGE:`).
-- **Definition of Done:** Tests grün, Doku aktualisiert, CHANGELOG-Eintrag, Security-Report ohne neue Befunde, Abhängigkeitsregister aktuell.
-- **Reviews:** Jede sicherheitsrelevante Änderung (Auth, Krypto, Rechte, Parser) bekommt ein zweites Review und, wo möglich, einen Fuzz-Test.
+- **Definition of done:** tests green, documentation updated, CHANGELOG entry, security report without new findings, dependency register up to date.
+- **Reviews:** every security-relevant change (auth, crypto, rights, parsers) gets a second review and, where possible, a fuzz test.
 
-## 6. Risiken
+## 6. Risks
 
-| Risiko | Wirkung | Gegenmaßnahme |
-|--------|---------|---------------|
-| Rechtslage (AZG, Betriebsrat, DSGVO) falsch umgesetzt | Hoch | Juristische Prüfung in Phase 0 und 3, Regeln konfigurierbar |
-| Mobile-Plattform-Vorgaben (App Store, Hintergrundbetrieb) | Mittel | Früh Prototyp, PWA als Fallback |
-| Mandantenübergreifender Datenabfluss | Hoch | Row-Level-Security in PostgreSQL zusätzlich zur Prüfung im Code, Fremdzugriffstests je Endpunkt |
-| Gemeinsamer Host kmbhelp mit SeDat, Seda, Webseiten | Mittel | eigener Systembenutzer, systemd-Sandbox, Ressourcenlimits, PostgreSQL nur per Unix-Socket |
-| Abhängigkeit wird unsicher oder unmaintained | Mittel | Register, wöchentliche Prüfung, Austauschplan je Abhängigkeit |
-| Datenverlust | Hoch | WAL, stündliches Online-Backup, verschlüsselte Offsite-Kopie, Restore-Drill monatlich |
-| Ein-Personen-Projekt (Bus-Faktor) | Hoch | Vollständige Doku, reproduzierbarer Build, ADRs |
+| Risk | Impact | Countermeasure |
+|------|--------|----------------|
+| Legal situation (AZG, works council, GDPR) implemented wrongly | high | legal review in phases 0 and 3, configurable rules |
+| Mobile platform rules (app store, background operation) | medium | early prototype, PWA as a fallback |
+| Data leak across tenants | high | row-level security in PostgreSQL in addition to checks in code, foreign-access tests per endpoint |
+| Shared host kmbhelp with SeDat, Seda, websites | medium | own system user, systemd sandbox, resource limits, PostgreSQL over Unix socket only |
+| A dependency becomes insecure or unmaintained | medium | register, weekly check, replacement plan per dependency |
+| Data loss | high | WAL, hourly online backup, encrypted off-site copy, monthly restore drill |
+| One-person project (bus factor) | high | complete documentation, reproducible build, ADRs |
 
-## 7. Lieferobjekte je Release
+## 7. Deliverables per release
 
-`VERSION`, `CHANGELOG.md`, signierte Release-Artefakte (Binary, SHA-256-Summen,
-SBOM im CycloneDX- oder SPDX-Format), Security-Report, aktualisierte Doku.
+`VERSION`, `CHANGELOG.md`, signed release artefacts (binary, SHA-256 sums,
+SBOM in CycloneDX or SPDX format), security report, updated documentation.
 
-## 8. Offene Entscheidungen
+## 8. Open decisions
 
-Entschieden am 2026-12-19 durch Wolfgang Preier:
+Decided on 2026-12-19 by Wolfgang Preier:
 
-- ~~Sprache Server~~ → **Rust** ([ADR-0001](adr/0001-sprache-und-laufzeit.md))
-- ~~Mobile~~ → **Android und iOS getrennt**, nativ, keine gemeinsame Codebasis ([MOBILE.md](MOBILE.md))
-- ~~Lizenzen~~ → **alle mit Apache-2.0 kompatiblen Lizenzen sind erlaubt** ([DEPENDENCIES.md](DEPENDENCIES.md))
-- ~~Kryptografie-Provider~~ → **`ring`** ([DEPENDENCIES.md](DEPENDENCIES.md#4-register-server-geplant))
-- ~~Konfigurationsformat~~ → **TOML** ([ADR-0003](adr/0003-konfigurationsformat.md))
-- ~~Mandantenfähigkeit~~ → **ja, mehrere Organisationen je Installation** ([ADR-0006](adr/0006-mandantenfaehigkeit.md))
-- ~~Datenbank~~ → **PostgreSQL lokal** ([ADR-0002](adr/0002-datenbank.md))
-- ~~GPS~~ → **Ortsstempel beim Kommen/Gehen, Opt-in je Mandant**, kein Geofencing ([MOBILE.md](MOBILE.md))
-- ~~Zielhost~~ → **Debian 13 `kmbhelp`**: statische Webseiten über Seda, Dienste nativ oder hinter SeDat ([DEPLOY_KMBHELP.md](DEPLOY_KMBHELP.md))
+- ~~Server language~~ → **Rust** ([ADR-0001](adr/0001-language-and-runtime.md))
+- ~~Mobile~~ → **Android and iOS separate**, native, no shared code base ([MOBILE.md](MOBILE.md))
+- ~~Licences~~ → **all licences compatible with Apache 2.0 are allowed** ([DEPENDENCIES.md](DEPENDENCIES.md))
+- ~~Cryptography provider~~ → **`ring`** ([DEPENDENCIES.md](DEPENDENCIES.md#4-server-register-planned))
+- ~~Configuration format~~ → **TOML** ([ADR-0003](adr/0003-configuration-format.md))
+- ~~Multi-tenancy~~ → **yes, several organisations per installation** ([ADR-0006](adr/0006-multi-tenancy.md))
+- ~~Database~~ → **PostgreSQL, local** ([ADR-0002](adr/0002-database.md))
+- ~~GPS~~ → **location stamp when clocking in/out, opt-in per tenant**, no geofencing ([MOBILE.md](MOBILE.md))
+- ~~Target host~~ → **Debian 13 `kmbhelp`**: static websites via Seda, services native or behind SeDat ([DEPLOY_KMBHELP.md](DEPLOY_KMBHELP.md))
 
-Noch offen:
+Still open:
 
-1. **Hostname** der Anwendung (z. B. `zeit.ppc.at`) und DNS-Eintrag.
+1. **DNS record** for the host name `time.ppc.at` (decided on 2026-12-25).

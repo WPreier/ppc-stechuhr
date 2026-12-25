@@ -3,7 +3,7 @@
 
 import { field, form, h } from "../ui.js";
 
-/** Felder für E-Mail, Passwort und, sobald der Server ihn verlangt, den Einmalcode. */
+/** Fields for email, password and, once the server requires it, the one-time code. */
 export function loginForm(app, { email = "", done }) {
   const { t, api } = app;
   const mail = h("input", { type: "email", name: "email", autocomplete: "username", required: true, value: email });
@@ -49,18 +49,18 @@ export function loginForm(app, { email = "", done }) {
   );
 }
 
-/** Rahmen für Seiten ohne Anmeldung. */
+/** Frame for pages without sign-in. */
 export function gate(app, title, ...children) {
   return h(
     "main.gate",
     {},
-    h("section.card", {}, h("p.brand", {}, "PPC-Stechuhr"), h("h1", {}, title), ...children),
+    h("section.card", {}, h("p.brand", {}, "PPC-Time"), h("h1", {}, title), ...children),
     h("div.gate-language", {}, app.languageSelect()),
   );
 }
 
 export function loginView(app) {
-  document.title = `${app.t("ui.login.title")} · PPC-Stechuhr`;
+  document.title = `${app.t("ui.login.title")} · PPC-Time`;
   return gate(
     app,
     app.t("ui.login.title"),

@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 [workspace]
 resolver = "3"
-members = ["crates/server", "crates/stechuhrd", "crates/stechuhr-ctl"]
+members = ["crates/server", "crates/ppc-timed", "crates/ppc-time-ctl"]
 
 [workspace.package]
-version = "0.2.4"
+version = "0.2.5"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
@@ -13,7 +13,7 @@ authors = ["Ing. Wolfgang Preier <preier@ppc.at>"]
 repository = "https://github.com/WPreier/ppc-stechuhr"
 
 [workspace.dependencies]
-stechuhr-server = { path = "crates/server" }
+ppc-time-server = { path = "crates/server" }
 tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal"] }
 hyper = { version = "1.13", default-features = false, features = ["server", "http1"] }
 hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
@@ -44,7 +44,7 @@ panic = "deny"
 dbg_macro = "deny"
 todo = "deny"
 
-# Argon2 ist im Debug-Build sehr langsam; Tests sollen trotzdem zügig laufen.
+# Argon2 is very slow in debug builds; the tests should still run quickly.
 [profile.dev.package.argon2]
 opt-level = 3
 [profile.dev.package.blake2]

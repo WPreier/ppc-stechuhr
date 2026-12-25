@@ -1,21 +1,21 @@
 -- Copyright 2026 Ing. Wolfgang Preier
 -- SPDX-License-Identifier: Apache-2.0
 --
--- 0001: Grundschema mit Mandantentrennung (ADR-0006) und unveränderlichen
--- Stempeln/Audit (ADR-0005). Läuft als Eigentümer-Rolle über `stechuhr-ctl migrate`.
--- Rollen `stechuhr_app` und `stechuhr_owner` legt der Betrieb an (DEPLOY_KMBHELP.md A4).
+-- 0001: base schema with tenant separation (ADR-0006) and immutable
+-- stamps/audit (ADR-0005). Runs as the owner role through `ppc-time-ctl migrate`.
+-- Operations creates the roles `ppc_time_app` and `ppc_time_owner` (DEPLOY_KMBHELP.md A4).
 
--- Mandanten-Kontext der laufenden Transaktion; NULL, wenn nicht gesetzt.
-CREATE FUNCTION stechuhr_current_org() RETURNS uuid
+-- Tenant context of the running transaction; NULL if not set.
+CREATE FUNCTION ppc_time_current_org() RETURNS uuid
     LANGUAGE sql STABLE PARALLEL SAFE
-    AS $$ SELECT NULLIF(current_setting('stechuhr.org_id', true), '')::uuid $$;
+    AS $$ SELECT NULLIF(current_setting('ppc_time.org_id', true), '')::uuid $$;
 
--- Verhindert UPDATE/DELETE auf unveränderlichen Tabellen.
-CREATE FUNCTION stechuhr_forbid_change() RETURNS trigger
+-- Prevents UPDATE/DELETE on immutable tables.
+CREATE FUNCTION ppc_time_forbid_change() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    RAISE EXCEPTION 'Tabelle % ist unveränderlich (% nicht erlaubt)', TG_TABLE_NAME, TG_OP
+    RAISE EXCEPTION 'Table % is immutable (% not allowed)', TG_TABLE_NAME, TG_OP
         USING ERRCODE = 'insufficient_privilege';
 END
 $$;
@@ -25,7 +25,7 @@ CREATE TABLE organization (
     name        text NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
     status      text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
     time_zone   text NOT NULL DEFAULT 'Europe/Vienna',
-    -- Ortsstempel beim Kommen/Gehen (Opt-in je Mandant, Standard aus).
+    -- Location stamp when clocking in/out (opt-in per tenant, default off).
     location_stamping boolean NOT NULL DEFAULT false,
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now()
@@ -54,8 +54,8 @@ CREATE TABLE membership (
 );
 CREATE INDEX membership_user_idx ON membership (user_id);
 
--- Alle Mandantentabellen haben (organization_id, id) als Schlüssel. Fremdschlüssel
--- schließen organization_id ein, damit Verweise nie über Mandantengrenzen gehen.
+-- All tenant tables have (organization_id, id) as their key. Foreign keys include
+-- organization_id so that references never cross tenant boundaries.
 CREATE TABLE client (
     organization_id uuid NOT NULL REFERENCES organization (id),
     id              uuid NOT NULL,
@@ -128,7 +128,7 @@ CREATE TABLE time_entry (
     CHECK (end_at IS NULL OR end_at > start_at),
     CHECK ((voided_at IS NULL) = (void_reason IS NULL))
 );
--- Höchstens ein laufender Timer je Person und Mandant.
+-- At most one running timer per person and tenant.
 CREATE UNIQUE INDEX time_entry_running_uq ON time_entry (organization_id, user_id)
     WHERE end_at IS NULL AND voided_at IS NULL;
 CREATE INDEX time_entry_user_start_idx ON time_entry (organization_id, user_id, start_at);
@@ -143,7 +143,7 @@ CREATE TABLE time_entry_tag (
     FOREIGN KEY (organization_id, tag_id) REFERENCES tag (organization_id, id)
 );
 
--- Stempel (Kommen/Gehen/Pause): unveränderliche Rohdaten der Arbeitszeit.
+-- Stamps (in/out/break): immutable raw data of the working time.
 CREATE TABLE clock_event (
     organization_id uuid NOT NULL,
     id              uuid NOT NULL,
@@ -163,11 +163,11 @@ CREATE TABLE clock_event (
 );
 CREATE INDEX clock_event_user_time_idx ON clock_event (organization_id, user_id, server_time);
 CREATE TRIGGER clock_event_immutable BEFORE UPDATE OR DELETE ON clock_event
-    FOR EACH ROW EXECUTE FUNCTION stechuhr_forbid_change();
+    FOR EACH ROW EXECUTE FUNCTION ppc_time_forbid_change();
 CREATE TRIGGER clock_event_no_truncate BEFORE TRUNCATE ON clock_event
-    FOR EACH STATEMENT EXECUTE FUNCTION stechuhr_forbid_change();
+    FOR EACH STATEMENT EXECUTE FUNCTION ppc_time_forbid_change();
 
--- Audit-Hash-Kette (ADR-0005): hash = SHA-256(prev_hash || kanonisches JSON), berechnet im Dienst.
+-- Audit hash chain (ADR-0005): hash = SHA-256(prev_hash || canonical JSON), computed in the service.
 CREATE TABLE audit_log (
     seq             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     organization_id uuid REFERENCES organization (id),
@@ -182,22 +182,22 @@ CREATE TABLE audit_log (
 );
 CREATE INDEX audit_log_org_seq_idx ON audit_log (organization_id, seq);
 CREATE TRIGGER audit_log_immutable BEFORE UPDATE OR DELETE ON audit_log
-    FOR EACH ROW EXECUTE FUNCTION stechuhr_forbid_change();
+    FOR EACH ROW EXECUTE FUNCTION ppc_time_forbid_change();
 CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON audit_log
-    FOR EACH STATEMENT EXECUTE FUNCTION stechuhr_forbid_change();
+    FOR EACH STATEMENT EXECUTE FUNCTION ppc_time_forbid_change();
 
--- Row-Level-Security: zweite Schutzschicht neben der Prüfung im Code (ADR-0006).
--- FORCE gilt auch für die Eigentümer-Rolle.
+-- Row-level security: second layer of protection besides the check in the code (ADR-0006).
+-- FORCE also applies to the owner role.
 ALTER TABLE organization   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organization   FORCE ROW LEVEL SECURITY;
-CREATE POLICY tenant ON organization USING (id = stechuhr_current_org()) WITH CHECK (id = stechuhr_current_org());
+CREATE POLICY tenant ON organization USING (id = ppc_time_current_org()) WITH CHECK (id = ppc_time_current_org());
 
 ALTER TABLE app_user ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_user FORCE ROW LEVEL SECURITY;
--- Sichtbar sind nur Personen, die Mitglied des aktuellen Mandanten sind.
+-- Only people who are members of the current tenant are visible.
 CREATE POLICY tenant_members ON app_user
-    USING (EXISTS (SELECT 1 FROM membership m WHERE m.user_id = app_user.id AND m.organization_id = stechuhr_current_org()));
-CREATE POLICY tenant_insert ON app_user FOR INSERT WITH CHECK (stechuhr_current_org() IS NOT NULL);
+    USING (EXISTS (SELECT 1 FROM membership m WHERE m.user_id = app_user.id AND m.organization_id = ppc_time_current_org()));
+CREATE POLICY tenant_insert ON app_user FOR INSERT WITH CHECK (ppc_time_current_org() IS NOT NULL);
 
 DO $$
 DECLARE
@@ -207,8 +207,8 @@ BEGIN
     LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
-        EXECUTE format('CREATE POLICY tenant ON %I USING (organization_id = stechuhr_current_org())'
-                       ' WITH CHECK (organization_id = stechuhr_current_org())', t);
+        EXECUTE format('CREATE POLICY tenant ON %I USING (organization_id = ppc_time_current_org())'
+                       ' WITH CHECK (organization_id = ppc_time_current_org())', t);
     END LOOP;
 END
 $$;
@@ -216,14 +216,14 @@ $$;
 ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON audit_log
-    USING (organization_id = stechuhr_current_org())
-    WITH CHECK (organization_id = stechuhr_current_org());
+    USING (organization_id = ppc_time_current_org())
+    WITH CHECK (organization_id = ppc_time_current_org());
 
--- Rechte der Dienst-Rolle: kein DDL, kein DELETE auf Fachdaten (Archivieren/Stornieren statt Löschen).
+-- Privileges of the service role: no DDL, no DELETE on business data (archive/void instead of delete).
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
-GRANT SELECT ON schema_migrations TO stechuhr_app;
-GRANT SELECT, UPDATE ON organization TO stechuhr_app;
-GRANT SELECT, INSERT, UPDATE ON app_user, membership, client, project, task, tag, time_entry TO stechuhr_app;
-GRANT SELECT, INSERT, DELETE ON time_entry_tag TO stechuhr_app;
-GRANT SELECT, INSERT ON clock_event, audit_log TO stechuhr_app;
-GRANT EXECUTE ON FUNCTION stechuhr_current_org() TO stechuhr_app;
+GRANT SELECT ON schema_migrations TO ppc_time_app;
+GRANT SELECT, UPDATE ON organization TO ppc_time_app;
+GRANT SELECT, INSERT, UPDATE ON app_user, membership, client, project, task, tag, time_entry TO ppc_time_app;
+GRANT SELECT, INSERT, DELETE ON time_entry_tag TO ppc_time_app;
+GRANT SELECT, INSERT ON clock_event, audit_log TO ppc_time_app;
+GRANT EXECUTE ON FUNCTION ppc_time_current_org() TO ppc_time_app;

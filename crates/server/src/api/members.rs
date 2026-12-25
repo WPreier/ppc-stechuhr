@@ -1,15 +1,15 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Mitglieder und Einladungen.
+//! Members and invitations.
 //!
-//! Eine Einladung ist ein einmal gültiges Token. Neue Personen legen damit ihr Konto an,
-//! bestehende nehmen angemeldet an. Der Versand per E-Mail (M-Con) folgt; bis dahin gibt
-//! die einladende Person das Token selbst weiter.
+//! An invitation is a token that is valid once. New people create their account with it,
+//! existing ones accept while signed in. Sending by email (M-Con) follows; until then
+//! the inviting person passes on the token themselves.
 
 use super::*;
 
-/// Gültigkeit einer Einladung in Tagen.
+/// Validity of an invitation in days.
 const INVITE_DAYS: i32 = 7;
 
 const MEMBER_SQL: &str = "SELECT u.id, u.name, u.email, m.role, m.status FROM membership m
@@ -29,7 +29,7 @@ fn parse_role(s: &str) -> Result<Role, ApiError> {
     s.parse().map_err(|_: String| ApiError::unprocessable("invalid_role", "error.invalid_role"))
 }
 
-/// Rolle aus der Datenbank (durch CHECK gültig).
+/// Role from the database (valid because of CHECK).
 fn stored_role(s: &str) -> Result<Role, ApiError> {
     s.parse().map_err(|e: String| ApiError::internal("log.what.role", &e))
 }
@@ -50,12 +50,12 @@ struct MemberPatch {
     status: Option<String>,
 }
 
-/// Ändert Rolle oder Status. Die eigene Mitgliedschaft ist gesperrt; weil nur Inhaber andere
-/// Inhaber ändern dürfen, bleibt damit immer mindestens ein Inhaber übrig.
+/// Changes role or status. The own membership is locked; because only owners may change other
+/// owners, at least one owner always remains.
 pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid, user: Uuid) -> ApiResult {
     let req: MemberPatch = ctx.json()?;
     enter_org(tx, s, org, Permission::ManageMembers).await?;
-    // Zwei Inhaber, die einander gleichzeitig ändern: der zweite wird nach der Sperre neu geprüft.
+    // Two owners changing each other at the same time: the second one is checked again after the lock.
     tx.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&format!("members:{org}")]).await?;
     let m = enter_org(tx, s, org, Permission::ManageMembers).await?;
     if user == s.user_id {
@@ -82,10 +82,10 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
     Ok(json_resp(StatusCode::OK, &after))
 }
 
-// ---------------------------------------------------------------- Einladungen
+// ---------------------------------------------------------------- Invitations
 
 const INVITE_COLUMNS: &str =
-    "id, email, role, invited_by, stechuhr_rfc3339(created_at), stechuhr_rfc3339(expires_at), expires_at <= now()";
+    "id, email, role, invited_by, ppc_time_rfc3339(created_at), ppc_time_rfc3339(expires_at), expires_at <= now()";
 
 fn invite_json(r: &tokio_postgres::Row) -> Value {
     json!({
@@ -99,7 +99,7 @@ fn invite_json(r: &tokio_postgres::Row) -> Value {
     })
 }
 
-/// Offene Einladungen (nicht angenommen, nicht widerrufen).
+/// Open invitations (neither accepted nor revoked).
 pub(super) async fn invitations(tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
     let m = enter_org(tx, s, org, Permission::ManageMembers).await?;
     let rows = tx
@@ -123,14 +123,14 @@ struct InviteReq {
     role: String,
 }
 
-/// Grobe Prüfung; ob die Adresse existiert, zeigt erst die Zustellung.
+/// Rough check; only delivery shows whether the address exists.
 fn valid_email(e: &str) -> bool {
     e.len() <= 254
         && !e.chars().any(|c| c.is_whitespace() || c.is_control())
         && e.split_once('@').is_some_and(|(l, d)| !l.is_empty() && !d.is_empty() && !d.contains('@'))
 }
 
-/// Lädt eine Person ein. Eine frühere offene Einladung an dieselbe Adresse verfällt.
+/// Invites a person. An earlier open invitation to the same address lapses.
 pub(super) async fn invite(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
     let req: InviteReq = ctx.json()?;
     let m = enter_org(tx, s, org, Permission::ManageMembers).await?;
@@ -142,8 +142,8 @@ pub(super) async fn invite(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
     if !valid_email(&email) {
         return Err(ApiError::unprocessable("invalid_email", "error.invalid_email"));
     }
-    // Row-Level-Security zeigt hier nur Mitglieder dieses Mandanten; Konten anderer
-    // Mandanten werden nicht verraten.
+    // Row-level security only shows members of this tenant here; accounts of other
+    // tenants are not revealed.
     let member = tx
         .query_opt(
             "SELECT 1 FROM membership m JOIN app_user u ON u.id = m.user_id
@@ -181,7 +181,7 @@ pub(super) async fn invite(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
     Ok(json_resp(StatusCode::CREATED, &body))
 }
 
-/// Widerruft eine offene Einladung; nur, wer die Rolle auch vergeben dürfte.
+/// Revokes an open invitation; only for those who may also grant the role.
 async fn revoke(tx: &Transaction<'_>, m: &Member, s: &Session, id: Uuid, role: &str) -> Result<(), ApiError> {
     if !m.role.may_assign(stored_role(role)?) {
         return Err(ApiError::forbidden());
@@ -206,7 +206,7 @@ pub(super) async fn invitation_revoke(tx: &Transaction<'_>, s: &Session, org: Uu
     Ok(no_content())
 }
 
-/// Vorgelegte, gültige Einladung; der Mandanten-Kontext ist gesetzt.
+/// Presented, valid invitation; the tenant context is set.
 struct Claim {
     org: Uuid,
     id: Uuid,
@@ -214,8 +214,8 @@ struct Claim {
     role: Role,
 }
 
-/// Prüft ein Token und sperrt die Einladung bis zum Ende der Transaktion. Sie gilt nur, solange
-/// die einladende Person die Rolle noch vergeben dürfte.
+/// Checks a token and locks the invitation until the end of the transaction. It is only valid
+/// as long as the inviting person may still grant the role.
 async fn claim(ctx: &Ctx<'_>, tx: &Transaction<'_>, token: &str) -> Result<Claim, ApiError> {
     ctx.rate_limit()?;
     let invalid = || ApiError::unprocessable("invitation_invalid", "error.invitation_invalid");
@@ -223,9 +223,9 @@ async fn claim(ctx: &Ctx<'_>, tx: &Transaction<'_>, token: &str) -> Result<Claim
         return Err(invalid());
     }
     let hash = crypto::sha256_hex(token.as_bytes());
-    set_ctx(tx, "stechuhr.invite_token", &hash).await?;
+    set_ctx(tx, "ppc_time.invite_token", &hash).await?;
     let found = tx.query_opt("SELECT organization_id, id FROM invitation WHERE token_sha256 = $1", &[&hash]).await?;
-    set_ctx(tx, "stechuhr.invite_token", "").await?;
+    set_ctx(tx, "ppc_time.invite_token", "").await?;
     let found = found.ok_or_else(invalid)?;
     let (org, id): (Uuid, Uuid) = (found.get(0), found.get(1));
     db::set_tenant(tx, org).await.map_err(|e| ApiError::internal("log.what.tenant", &e))?;
@@ -248,7 +248,7 @@ async fn claim(ctx: &Ctx<'_>, tx: &Transaction<'_>, token: &str) -> Result<Claim
     Ok(Claim { org, id, email: row.get(0), role })
 }
 
-/// Macht `user` zum Mitglied und verbraucht die Einladung.
+/// Makes `user` a member and uses up the invitation.
 async fn join(tx: &Transaction<'_>, c: &Claim, user: Uuid, new_user: bool) -> ApiResult {
     let added = tx
         .execute(
@@ -290,7 +290,7 @@ struct AcceptNewReq {
     password: String,
 }
 
-/// Annahme ohne Konto: legt Person und Passwort an. Anmelden muss sie sich danach selbst.
+/// Acceptance without an account: creates person and password. They have to sign in themselves afterwards.
 pub(super) async fn accept_new(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> ApiResult {
     let req: AcceptNewReq = ctx.json()?;
     let c = claim(ctx, tx, &req.token).await?;
@@ -299,9 +299,9 @@ pub(super) async fn accept_new(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> ApiResult
         return Err(ApiError::unprocessable("invalid_value", "error.invalid_name").arg("max", 200));
     }
     password::check_policy(&req.password, &c.email).map_err(ApiError::weak_password)?;
-    set_ctx(tx, "stechuhr.login_email", &c.email).await?;
+    set_ctx(tx, "ppc_time.login_email", &c.email).await?;
     let exists = tx.query_opt("SELECT 1 FROM app_user WHERE lower(email) = $1", &[&c.email]).await?.is_some();
-    set_ctx(tx, "stechuhr.login_email", "").await?;
+    set_ctx(tx, "ppc_time.login_email", "").await?;
     if exists {
         return Err(ApiError::conflict("account_exists", "error.account_exists"));
     }
@@ -313,7 +313,7 @@ pub(super) async fn accept_new(ctx: &Ctx<'_>, tx: &Transaction<'_>) -> ApiResult
         &[&user, &c.email, &name, &c.org],
     )
     .await?;
-    set_ctx(tx, "stechuhr.user_id", &user.to_string()).await?;
+    set_ctx(tx, "ppc_time.user_id", &user.to_string()).await?;
     tx.execute("INSERT INTO user_credential (user_id, password_hash) VALUES ($1, $2)", &[&user, &phc]).await?;
     join(tx, &c, user, true).await
 }
@@ -324,7 +324,7 @@ struct AcceptReq {
     token: String,
 }
 
-/// Annahme mit bestehendem Konto: nur angemeldet und nur mit der eingeladenen Adresse.
+/// Acceptance with an existing account: only signed in and only with the invited address.
 pub(super) async fn accept(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session) -> ApiResult {
     let req: AcceptReq = ctx.json()?;
     let c = claim(ctx, tx, &req.token).await?;

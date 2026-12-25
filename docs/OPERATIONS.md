@@ -2,65 +2,63 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Betriebskonzept
+# Operations concept
 
-**Deutsch** · [English](en/OPERATIONS.md)
+Goal: **maximum operational reliability with minimal operating effort** on one
+Linux server. Patterns: M-Con (`mcon.service`, sysusers, tmpfiles), Seda
+(fail-closed reload), SeDat (watchdog, cgroup limits).
 
-Ziel: **maximale Betriebssicherheit mit minimalem Betriebsaufwand** auf einem
-Linux-Server. Muster: M-Con (`mcon.service`, sysusers, tmpfiles), Seda
-(fail-closed Reload), SeDat (Watchdog, cgroup-Limits).
-
-## 1. Installation (Zielbild)
+## 1. Installation (target picture)
 
 ```sh
-# Systembenutzer und Verzeichnisse
-sudo install -m 0644 deploy/stechuhr.sysusers  /usr/lib/sysusers.d/stechuhr.conf
-sudo install -m 0644 deploy/stechuhr.tmpfiles  /usr/lib/tmpfiles.d/stechuhr.conf
+# System user and directories
+sudo install -m 0644 deploy/ppc-time.sysusers  /usr/lib/sysusers.d/ppc-time.conf
+sudo install -m 0644 deploy/ppc-time.tmpfiles  /usr/lib/tmpfiles.d/ppc-time.conf
 sudo systemd-sysusers && sudo systemd-tmpfiles --create
 
-# Binary (Signatur und SHA-256 vorher prüfen)
-sudo install -m 0755 stechuhrd stechuhr-ctl /usr/local/bin/
+# Binary (check signature and SHA-256 first)
+sudo install -m 0755 ppc-timed ppc-time-ctl /usr/local/bin/
 
-# Konfiguration
-sudo install -m 0640 -o root -g stechuhr configs/stechuhr.toml.example /etc/stechuhr/stechuhr.toml
-sudo install -m 0640 -o root -g stechuhr configs/secrets.toml.example  /etc/stechuhr/secrets.toml
-sudo -u stechuhr stechuhrd --config /etc/stechuhr/stechuhr.toml --secrets /etc/stechuhr/secrets.toml --validate
+# Configuration
+sudo install -m 0640 -o root -g ppc-time configs/ppc-time.toml.example /etc/ppc-time/ppc-time.toml
+sudo install -m 0640 -o root -g ppc-time configs/secrets.toml.example  /etc/ppc-time/secrets.toml
+sudo -u ppc-time ppc-timed --config /etc/ppc-time/ppc-time.toml --secrets /etc/ppc-time/secrets.toml --validate
 
-# Dienst
-sudo install -m 0644 deploy/stechuhr.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now stechuhr
+# Service
+sudo install -m 0644 deploy/ppc-time.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now ppc-time
 ```
 
-Verzeichnisse:
+Directories:
 
-| Pfad | Inhalt | Rechte |
-|------|--------|--------|
-| `/etc/stechuhr/` | Konfiguration, Secrets | `root:stechuhr 0750` |
-| `/var/lib/stechuhr/` | Schlüssel, TLS-Material, Zustand | `stechuhr:stechuhr 0700` |
-| `/var/lib/postgresql/` | PostgreSQL-Daten (Debian-Standard) | `postgres:postgres 0700` |
-| `/var/backups/stechuhr/` | lokale Backups (verschlüsselt) | `stechuhr:stechuhr 0700` |
-| `/run/stechuhr/` | Admin-Socket | `stechuhr:stechuhr 0700` |
+| Path | Content | Rights |
+|------|---------|--------|
+| `/etc/ppc-time/` | configuration, secrets | `root:ppc-time 0750` |
+| `/var/lib/ppc-time/` | keys, TLS material, state | `ppc-time:ppc-time 0700` |
+| `/var/lib/postgresql/` | PostgreSQL data (Debian default) | `postgres:postgres 0700` |
+| `/var/backups/ppc-time/` | local backups (encrypted) | `ppc-time:ppc-time 0700` |
+| `/run/ppc-time/` | admin socket | `ppc-time:ppc-time 0700` |
 
-## 2. systemd-Unit (Entwurf)
+## 2. systemd unit (draft)
 
 ```ini
 [Unit]
-Description=PPC-Stechuhr
+Description=PPC-Time
 After=network-online.target postgresql.service
 Wants=network-online.target
 Requires=postgresql.service
 
 [Service]
 Type=notify
-User=stechuhr
-Group=stechuhr
-ExecStart=/usr/local/bin/stechuhrd --config /etc/stechuhr/stechuhr.toml --secrets /etc/stechuhr/secrets.toml
+User=ppc-time
+Group=ppc-time
+ExecStart=/usr/local/bin/ppc-timed --config /etc/ppc-time/ppc-time.toml --secrets /etc/ppc-time/secrets.toml
 ExecReload=/bin/kill -HUP $MAINPID
 WatchdogSec=30
 Restart=on-failure
 RestartSec=2
-StateDirectory=stechuhr
-RuntimeDirectory=stechuhr
+StateDirectory=ppc-time
+RuntimeDirectory=ppc-time
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
@@ -82,7 +80,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
 CapabilityBoundingSet=
-ReadWritePaths=/var/lib/stechuhr /var/backups/stechuhr
+ReadWritePaths=/var/lib/ppc-time /var/backups/ppc-time
 UMask=0077
 MemoryHigh=384M
 MemoryMax=512M
@@ -93,58 +91,58 @@ LimitNOFILE=8192
 WantedBy=multi-user.target
 ```
 
-Prüfung: `systemd-analyze security stechuhr` Ziel-Score ≤ 2,0 („OK“).
+Check: `systemd-analyze security ppc-time`, target score ≤ 2.0 ("OK").
 
-## 3. Konfiguration und Reload
+## 3. Configuration and reload
 
-- Aktive Konfiguration wird beim Start validiert; Fehler mit Datei und Zeilennummer.
-- `SIGHUP` / `stechuhr-ctl reload`: neue Konfiguration wird vollständig geprüft; bei Fehler bleibt die alte aktiv (fail-closed, wie Seda).
-- Listen-Adressen ändern sich erst nach Neustart.
-- `--validate` prüft und beendet; `--resetconfig` schreibt die eingebettete Standardkonfiguration.
+- The active configuration is validated at start; errors with file and line number.
+- `SIGHUP` / `ppc-time-ctl reload`: the new configuration is checked completely; on error the old one stays active (fail-closed, like Seda).
+- Listen addresses only change after a restart.
+- `--validate` checks and exits; `--resetconfig` writes the embedded default configuration.
 
-**Sprache:** Konsole und Protokoll sind Deutsch oder Englisch (`--lang en` oder `STECHUHR_LANG=en`).
-Für den Dienst per Drop-in: `systemctl edit stechuhr`, dann `[Service]` und `Environment=STECHUHR_LANG=en`.
-`stechuhr-ctl` folgt zusätzlich der Systemsprache. Details: [I18N.md](I18N.md).
-Auswertungen des Protokolls sollten sich auf Felder stützen, nicht auf Meldungstexte.
+**Language:** console and log are in German or English (`--lang en` or `PPC_TIME_LANG=en`).
+For the service, use a drop-in: `systemctl edit ppc-time`, then `[Service]` and `Environment=PPC_TIME_LANG=en`.
+`ppc-time-ctl` also follows the system language. Details: [I18N.md](I18N.md).
+Log evaluations should rely on fields, not on message texts.
 
-## 4. Backup und Wiederherstellung
+## 4. Backup and restore
 
-| Was | Wie | Wann | Aufbewahrung |
-|-----|-----|------|--------------|
-| PostgreSQL | `pg_dump -Fc` der DB `stechuhr` (konsistent, ohne Stopp) → AES-256-GCM | stündlich | 48 h lokal |
-| PostgreSQL WAL | kontinuierliche WAL-Archivierung für Point-in-Time-Recovery (`archive_command`, später pgBackRest, MIT) | laufend | 7 Tage |
-| Tagessicherung | wie oben, offsite (rsync/S3-kompatibel, Schlüssel offline) | täglich | 30 Tage, 12 Monatsstände, 7 Jahresstände |
-| Konfiguration | Git (ohne Secrets) + verschlüsselte Secrets-Kopie | bei Änderung | dauerhaft |
-| Audit-Anker | signiert per E-Mail (M-Con) an Archivpostfach | täglich | gesetzliche Frist |
+| What | How | When | Retention |
+|------|-----|------|-----------|
+| PostgreSQL | `pg_dump -Fc` of the DB `ppc_time` (consistent, without stopping) → AES-256-GCM | hourly | 48 h locally |
+| PostgreSQL WAL | continuous WAL archiving for point-in-time recovery (`archive_command`, later pgBackRest, MIT) | continuous | 7 days |
+| Daily backup | as above, off-site (rsync/S3-compatible, key offline) | daily | 30 days, 12 monthly, 7 yearly copies |
+| Configuration | Git (without secrets) + encrypted copy of the secrets | on change | permanent |
+| Audit anchor | signed by email (M-Con) to the archive mailbox | daily | statutory period |
 
-- `stechuhr-ctl backup create|list|verify|restore` — `verify` spielt die Sicherung in eine temporäre Datenbank ein und prüft Schema-Version und Audit-Kette.
-- **Restore-Drill monatlich** auf Testsystem, Ergebnis im Betriebsprotokoll.
-- Ziel: RPO ≤ 1 h, RTO ≤ 1 h.
+- `ppc-time-ctl backup create|list|verify|restore` — `verify` restores the backup into a temporary database and checks schema version and audit chain.
+- **Monthly restore drill** on a test system, result in the operations log.
+- Goal: RPO ≤ 1 h, RTO ≤ 1 h.
 
-## 5. Überwachung
+## 5. Monitoring
 
-- `/healthz`, `/readyz`, `/version` ohne Token (nur Loopback/Admin-Port), `/metrics` mit Bearer-Token.
-- Wichtige Metriken: Requests nach Status, Latenz-Histogramm, offene Timer, Sync-Rückstau, DB-Verbindungen und -Latenz, DB-Größe, letzte erfolgreiche Sicherung, M-Con-Outbox, Zeitabweichung.
-- Alarme: Backup älter als 2 h, `/readyz` rot, Fehlerrate > 1 %, Zertifikat < 14 Tage gültig, Festplatte > 80 %.
-- Logs: journald (JSON), Aufbewahrung nach Datenschutzkonzept.
+- `/healthz`, `/readyz`, `/version` without a token (loopback/admin port only), `/metrics` with a bearer token.
+- Important metrics: requests by status, latency histogram, open timers, sync backlog, DB connections and latency, DB size, last successful backup, M-Con outbox, time deviation.
+- Alerts: backup older than 2 h, `/readyz` red, error rate > 1 %, certificate valid < 14 days, disk > 80 %.
+- Logs: journald (JSON), retention according to the data protection concept.
 
-## 6. Updates, Migration, Rollback
+## 6. Updates, migration, rollback
 
-1. Release-Notes und CHANGELOG lesen; Signatur/Checksumme prüfen.
-2. `stechuhr-ctl backup create --tag pre-<version>`.
-3. Neues Binary installieren, `--validate` mit bestehender Konfiguration.
-4. `stechuhr-ctl migrate` als root (DB-Rolle `stechuhr_owner`), jede Migration in einer Transaktion; schlägt eine fehl, bleibt die DB unverändert. Danach `systemctl restart stechuhr`. Der Dienst startet nie mit ausstehenden Migrationen.
-5. Rollback: altes Binary + Backup `pre-<version>` zurückspielen (Migrationen sind nur vorwärts).
+1. Read the release notes and CHANGELOG; check signature/checksum.
+2. `ppc-time-ctl backup create --tag pre-<version>`.
+3. Install the new binary, `--validate` with the existing configuration.
+4. `ppc-time-ctl migrate` as root (DB role `ppc_time_owner`), each migration in one transaction; if one fails, the DB stays unchanged. Then `systemctl restart ppc-time`. The service never starts with pending migrations.
+5. Rollback: restore the old binary + backup `pre-<version>` (migrations are forward only).
 
-Patch-Releases sind immer migrationsfrei. Minor-Releases dürfen additive Migrationen enthalten.
+Patch releases never contain migrations. Minor releases may contain additive migrations.
 
-## 7. Hochverfügbarkeit (optional, ab Phase 5)
+## 7. High availability (optional, from phase 5)
 
-- Warm-Standby: PostgreSQL-Streaming-Replikation auf einen Zweitserver (TLS mit Zertifikaten über secure-acme-dns), manuelles Umschalten über den SeDat-Upstream-Pool.
+- Warm standby: PostgreSQL streaming replication to a second server (TLS with certificates via secure-acme-dns), manual switch through the SeDat upstream pool.
 
-## 8. Betriebshandbuch-Checklisten
+## 8. Operations checklists
 
-- **Täglich (automatisch):** Backup-Status, Audit-Anker versendet, Zertifikatslaufzeiten.
-- **Wöchentlich:** `cargo deny`/`cargo audit`-Lauf in CI, Abhängigkeitsregister prüfen.
-- **Monatlich:** Restore-Drill, `systemd-analyze security`, Benutzer-/Rechte-Review.
-- **Jährlich:** Penetrationstest, Schlüsselrotation, Löschlauf nach Aufbewahrungsfristen.
+- **Daily (automatic):** backup status, audit anchor sent, certificate lifetimes.
+- **Weekly:** `cargo deny`/`cargo audit` run in CI, check the dependency register.
+- **Monthly:** restore drill, `systemd-analyze security`, user/rights review.
+- **Yearly:** penetration test, key rotation, deletion run after retention periods.

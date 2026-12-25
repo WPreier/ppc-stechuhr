@@ -10,7 +10,7 @@ const LABELS = {
   tasks: { title: "ui.tasks.title", add: "ui.tasks.new", max: 200 },
 };
 
-/** Verwaltung von Projekten (mit Tätigkeiten), Kunden oder Tags. */
+/** Management of projects (with tasks), clients or tags. */
 export function catalogView(kind) {
   return async (app) => {
     const { t, api } = app;
@@ -54,7 +54,7 @@ export function catalogView(kind) {
       );
     }
 
-    /** Tätigkeiten werden erst beim Aufklappen geladen. */
+    /** Tasks are only loaded when the item is expanded. */
     function tasks(project) {
       const list = h("div");
       const refresh = async () => {
@@ -97,7 +97,7 @@ export function catalogView(kind) {
       );
     }
 
-    /** Dialog für alles, was nur einen Namen hat. Mit `item` ändern, sonst anlegen. */
+    /** Dialog for everything that only has a name. With `item` change, otherwise create. */
     function nameDialog(what, path, done, item) {
       const name = h("input", { type: "text", required: true, maxlength: String(LABELS[what].max), value: item?.name ?? "" });
       formDialog(

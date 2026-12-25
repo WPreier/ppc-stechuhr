@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "PPC-Stechuhr",
-  "short_name": "Stechuhr",
+  "name": "PPC-Time",
+  "short_name": "PPC-Time",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

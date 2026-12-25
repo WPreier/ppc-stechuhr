@@ -1,18 +1,18 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Timer und Zeiteinträge: nachtragen, ändern, stornieren (ADR-0005).
+//! Timer and time entries: add later, change, void (ADR-0005).
 
 use super::*;
 
-/// Höchstzahl Tags je Zeiteintrag.
+/// Maximum number of tags per time entry.
 const MAX_TAGS: usize = 50;
 const MAX_DESCRIPTION: usize = 2000;
-/// Länge einer Begründung (wie die Prüfung in der Datenbank).
+/// Length of a reason (same as the check in the database).
 const REASON_LEN: std::ops::RangeInclusive<usize> = 3..=500;
 
-const ENTRY_COLUMNS: &str = "id, user_id, project_id, task_id, description, stechuhr_rfc3339(start_at),
-     stechuhr_rfc3339(end_at), billable, source, stechuhr_rfc3339(voided_at), void_reason,
+const ENTRY_COLUMNS: &str = "id, user_id, project_id, task_id, description, ppc_time_rfc3339(start_at),
+     ppc_time_rfc3339(end_at), billable, source, ppc_time_rfc3339(voided_at), void_reason,
      ARRAY(SELECT x.tag_id FROM time_entry_tag x WHERE x.organization_id = time_entry.organization_id
            AND x.time_entry_id = time_entry.id ORDER BY x.tag_id)";
 
@@ -43,8 +43,8 @@ async fn load(tx: &Transaction<'_>, org: Uuid, id: Uuid) -> Result<Value, ApiErr
     Ok(entry_json(&row))
 }
 
-/// Serialisiert alle Änderungen an den Einträgen einer Person, damit parallele Anfragen
-/// keine Überschneidungen erzeugen.
+/// Serialises all changes to a person's entries so that parallel requests
+/// do not create overlaps.
 async fn lock_entries(tx: &Transaction<'_>, org: Uuid, user: Uuid) -> Result<(), ApiError> {
     tx.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&format!("entries:{org}:{user}")]).await?;
     Ok(())
@@ -57,7 +57,7 @@ fn check_description(d: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Prüft, dass das Projekt existiert und nicht archiviert ist; liefert dessen `billable`.
+/// Checks that the project exists and is not archived; returns its `billable`.
 async fn check_project(tx: &Transaction<'_>, org: Uuid, project: Uuid) -> Result<bool, ApiError> {
     let row = tx
         .query_opt(
@@ -83,8 +83,8 @@ async fn check_task(tx: &Transaction<'_>, org: Uuid, task: Uuid, project: Option
     .ok_or_else(|| ApiError::unprocessable("invalid_reference", "error.task_not_in_project"))
 }
 
-/// Prüft Reihenfolge, Zukunft und Überschneidung mit anderen Einträgen derselben Person.
-/// `end = None` steht für einen laufenden Timer. Eine Minute Toleranz für abweichende Uhren.
+/// Checks order, future and overlap with other entries of the same person.
+/// `end = None` stands for a running timer. One minute of tolerance for differing clocks.
 async fn check_times(
     tx: &Transaction<'_>,
     org: Uuid,
@@ -119,7 +119,7 @@ async fn check_times(
     Ok(())
 }
 
-/// Setzt die Tags eines Eintrags. Archivierte Tags sind nur erlaubt, wenn sie schon gesetzt waren.
+/// Sets the tags of an entry. Archived tags are only allowed if they were already set.
 async fn set_tags(
     tx: &Transaction<'_>,
     org: Uuid,
@@ -189,7 +189,7 @@ struct TimerStartReq {
 }
 
 impl TimerStartReq {
-    /// Prüft Beschreibung und Verweise; liefert, ob der Eintrag abrechenbar ist.
+    /// Checks description and references; returns whether the entry is billable.
     async fn check(&self, tx: &Transaction<'_>, org: Uuid) -> Result<bool, ApiError> {
         check_description(&self.description)?;
         let project_billable = match self.project_id {
@@ -218,7 +218,7 @@ pub(super) async fn timer_start(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session
         return Err(ApiError::conflict("timer_running", "error.timer_running"));
     }
     let id = Uuid::now_v7();
-    // Endet der letzte Eintrag wegen der Uhren-Toleranz knapp in der Zukunft, schließt der Timer dort an.
+    // If the last entry ends slightly in the future due to the clock tolerance, the timer continues from there.
     tx.execute(
         "INSERT INTO time_entry (organization_id, id, user_id, project_id, task_id, description, start_at,
                                  time_zone, billable, source)
@@ -261,7 +261,7 @@ pub(super) async fn timer_stop(tx: &Transaction<'_>, s: &Session, org: Uuid) -> 
     Ok(json_resp(StatusCode::OK, &entry_json(&row)))
 }
 
-// ---------------------------------------------------------------- Zeiteinträge
+// ---------------------------------------------------------------- Time entries
 
 pub(super) async fn list(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
@@ -301,7 +301,7 @@ struct EntryReq {
     tag_ids: Vec<Uuid>,
 }
 
-/// Trägt eigene Zeit nach.
+/// Adds the person's own time later.
 pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
     let EntryReq { start_at, end_at, project_id, task_id, description, billable, tag_ids } = ctx.json()?;
     let m = enter_org(tx, s, org, Permission::TrackOwn).await?;
@@ -346,7 +346,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
     Ok(json_resp(StatusCode::CREATED, &entry))
 }
 
-/// Ein zum Ändern gesperrter Eintrag samt geprüfter Begründung.
+/// An entry locked for changing, with its checked reason.
 struct Editable {
     member: Member,
     owner: Uuid,
@@ -354,8 +354,8 @@ struct Editable {
     reason: Option<String>,
 }
 
-/// Lädt einen Eintrag zum Ändern. Fremde Einträge brauchen `CorrectTeam`; wer sie nicht einmal
-/// lesen darf, bekommt 404. Eine Begründung ist bei fremden Einträgen und beim Stornieren Pflicht.
+/// Loads an entry for changing. Other people's entries need `CorrectTeam`; whoever may not even
+/// read them gets 404. A reason is mandatory for other people's entries and for voiding.
 async fn editable(
     tx: &Transaction<'_>,
     s: &Session,
@@ -400,7 +400,7 @@ async fn editable(
     Ok(Editable { member, owner, row, reason })
 }
 
-/// Nicht genannte Felder bleiben unverändert. `null` entfernt Projekt oder Tätigkeit.
+/// Fields that are not named stay unchanged. `null` removes project or task.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EntryPatch {
@@ -430,7 +430,7 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
     let old_project: Option<Uuid> = e.row.get(2);
     let old_task: Option<Uuid> = e.row.get(3);
     let project = req.project_id.unwrap_or(old_project);
-    // Mit dem Projekt fällt auch dessen Tätigkeit weg, wenn keine neue genannt ist.
+    // Removing the project also removes its task unless a new one is named.
     let task = req.task_id.unwrap_or(if project == old_project { old_task } else { None });
     if project != old_project
         && let Some(p) = project
@@ -474,7 +474,7 @@ struct VoidReq {
     reason: Option<String>,
 }
 
-/// Storniert einen Eintrag. Er bleibt gespeichert und zählt nicht mehr (ADR-0005).
+/// Voids an entry. It stays stored and no longer counts (ADR-0005).
 pub(super) async fn void(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid, id: Uuid) -> ApiResult {
     let req: VoidReq = ctx.json()?;
     let e = editable(tx, s, org, id, req.reason, true).await?;

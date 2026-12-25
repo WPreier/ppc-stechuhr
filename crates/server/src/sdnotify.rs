@@ -1,12 +1,12 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! systemd `sd_notify` (READY, RELOADING, STOPPING, WATCHDOG) ohne Fremdbibliothek.
+//! systemd `sd_notify` (READY, RELOADING, STOPPING, WATCHDOG) without a third-party library.
 
 use std::time::Duration;
 
-/// Sendet eine Statusmeldung an systemd, falls `NOTIFY_SOCKET` gesetzt ist.
-/// Fehler werden ignoriert: Ohne systemd läuft der Dienst unverändert.
+/// Sends a status message to systemd if `NOTIFY_SOCKET` is set.
+/// Errors are ignored: without systemd the service runs unchanged.
 pub fn notify(state: &str) {
     #[cfg(target_os = "linux")]
     {
@@ -34,7 +34,7 @@ fn send_linux(path: &std::ffi::OsStr, state: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Intervall für Watchdog-Meldungen (halbe `WATCHDOG_USEC`), falls aktiv.
+/// Interval for watchdog messages (half of `WATCHDOG_USEC`), if active.
 #[must_use]
 pub fn watchdog_interval() -> Option<Duration> {
     let usec: u64 = std::env::var("WATCHDOG_USEC").ok()?.parse().ok()?;

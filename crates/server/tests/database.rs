@@ -1,14 +1,14 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Integrationstests gegen echtes PostgreSQL: Migrationen, Rechte,
-//! Mandantentrennung (RLS) und Unveränderlichkeit.
+//! Integration tests against a real PostgreSQL: migrations, privileges,
+//! tenant separation (RLS) and immutability.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 
-use stechuhr_server::db;
+use ppc_time_server::db;
 use tokio_postgres::Client;
 use uuid::Uuid;
 
@@ -24,7 +24,7 @@ async fn app(t: &common::TestDb) -> Client {
     db::connect(&t.cfg, &t.cfg.app_role).await.unwrap()
 }
 
-/// Legt eine Organisation mit einer Person an (als Eigentümer, mit gesetztem Kontext).
+/// Creates an organisation with one person (as the owner, with the context set).
 async fn seed_org(c: &mut Client, name: &str) -> (Uuid, Uuid) {
     let org = Uuid::now_v7();
     let user = Uuid::now_v7();
@@ -42,7 +42,7 @@ async fn seed_org(c: &mut Client, name: &str) -> (Uuid, Uuid) {
         .unwrap();
     tx.execute(
         "INSERT INTO project (organization_id, id, name) VALUES ($1, $2, $3)",
-        &[&org, &Uuid::now_v7(), &format!("Projekt {name}")],
+        &[&org, &Uuid::now_v7(), &format!("Project {name}")],
     )
     .await
     .unwrap();
@@ -54,13 +54,13 @@ async fn seed_org(c: &mut Client, name: &str) -> (Uuid, Uuid) {
 async fn migrations_rls_and_immutability() {
     let t = common::TestDb::start();
 
-    // Vor der Migration: Dienst-Start muss scheitern (fail-closed).
+    // Before the migration: the service start must fail (fail-closed).
     let a = app(&t).await;
     assert!(matches!(db::ensure_current(&a).await, Err(db::DbError::Pending(_))));
 
     let mut o = owner(&t).await;
     assert_eq!(db::migrate(&mut o).await.unwrap(), vec![1, 2, 3]);
-    assert!(db::migrate(&mut o).await.unwrap().is_empty(), "zweiter Lauf ändert nichts");
+    assert!(db::migrate(&mut o).await.unwrap().is_empty(), "a second run changes nothing");
     assert_eq!(db::ensure_current(&a).await.unwrap(), 3);
 
     let (org_a, user_a) = seed_org(&mut o, "alpha").await;
@@ -68,17 +68,17 @@ async fn migrations_rls_and_immutability() {
 
     let mut a = app(&t).await;
 
-    // Ohne Mandanten-Kontext sieht der Dienst nichts.
+    // Without a tenant context the service sees nothing.
     let n: i64 = a.query_one("SELECT count(*) FROM project", &[]).await.unwrap().get(0);
     assert_eq!(n, 0);
     for table in
         ["app_user", "membership", "organization", "user_credential", "user_session", "audit_log", "invitation"]
     {
         let n: i64 = a.query_one(&format!("SELECT count(*) FROM {table}"), &[]).await.unwrap().get(0);
-        assert_eq!(n, 0, "{table} ohne Kontext sichtbar");
+        assert_eq!(n, 0, "{table} visible without context");
     }
 
-    // Mit Kontext A nur Daten von A.
+    // With context A only data of A.
     let tx = a.transaction().await.unwrap();
     db::set_tenant(&tx, org_a).await.unwrap();
     let rows = tx.query("SELECT organization_id FROM project", &[]).await.unwrap();
@@ -89,7 +89,7 @@ async fn migrations_rls_and_immutability() {
     let n: i64 = tx.query_one("SELECT count(*) FROM app_user", &[]).await.unwrap().get(0);
     assert_eq!(n, 1);
 
-    // Zeiteintrag und Stempel für A anlegen.
+    // Create a time entry and a stamp for A.
     tx.execute(
         "INSERT INTO time_entry (organization_id, id, user_id, start_at, time_zone, source)
          VALUES ($1, $2, $3, now(), 'Europe/Vienna', 'web')",
@@ -112,17 +112,20 @@ async fn migrations_rls_and_immutability() {
     .unwrap();
     tx.commit().await.unwrap();
 
-    // Schreiben in fremden Mandanten wird von RLS abgewiesen.
+    // Writing into another tenant is rejected by RLS.
     let tx = a.transaction().await.unwrap();
     db::set_tenant(&tx, org_a).await.unwrap();
     let err = tx
-        .execute("INSERT INTO project (organization_id, id, name) VALUES ($1, $2, 'fremd')", &[&org_b, &Uuid::now_v7()])
+        .execute(
+            "INSERT INTO project (organization_id, id, name) VALUES ($1, $2, 'foreign')",
+            &[&org_b, &Uuid::now_v7()],
+        )
         .await
         .unwrap_err();
     assert!(dberr(&err).contains("row-level security"), "{}", dberr(&err));
     drop(tx);
 
-    // Ein zweiter laufender Timer derselben Person ist verboten.
+    // A second running timer of the same person is forbidden.
     let tx = a.transaction().await.unwrap();
     db::set_tenant(&tx, org_a).await.unwrap();
     let err = tx
@@ -136,7 +139,7 @@ async fn migrations_rls_and_immutability() {
     assert!(dberr(&err).contains("time_entry_running_uq"), "{}", dberr(&err));
     drop(tx);
 
-    // Stempel und Audit sind unveränderlich; DELETE/TRUNCATE/DDL sind nicht erlaubt.
+    // Stamps and audit are immutable; DELETE/TRUNCATE/DDL are not allowed.
     for sql in [
         "UPDATE clock_event SET kind = 'out'",
         "DELETE FROM clock_event",
@@ -145,20 +148,20 @@ async fn migrations_rls_and_immutability() {
         "DELETE FROM project",
         "TRUNCATE clock_event",
         "DROP TABLE project",
-        "CREATE TABLE boese (x int)",
-        "INSERT INTO organization (id, name) VALUES (gen_random_uuid(), 'neu')",
+        "CREATE TABLE evil (x int)",
+        "INSERT INTO organization (id, name) VALUES (gen_random_uuid(), 'new')",
     ] {
         let tx = a.transaction().await.unwrap();
         db::set_tenant(&tx, org_a).await.unwrap();
         let r = tx.batch_execute(sql).await;
-        assert!(r.is_err(), "muss scheitern: {sql}");
+        assert!(r.is_err(), "must fail: {sql}");
     }
 
-    // Auch der Eigentümer kann Stempel nicht ändern (Trigger).
+    // Not even the owner can change stamps (trigger).
     let tx = o.transaction().await.unwrap();
     db::set_tenant(&tx, org_a).await.unwrap();
     let r = tx.execute("UPDATE clock_event SET kind = 'out' WHERE id = $1", &[&clock_id]).await;
-    assert!(dberr(&r.unwrap_err()).contains("unveränderlich"));
+    assert!(dberr(&r.unwrap_err()).contains("immutable"));
 }
 
 #[tokio::test]
@@ -169,4 +172,68 @@ async fn tampered_migration_is_detected() {
     o.execute("UPDATE schema_migrations SET checksum = 'x' WHERE version = 1", &[]).await.unwrap();
     let a = app(&t).await;
     assert!(matches!(db::ensure_current(&a).await, Err(db::DbError::ChecksumMismatch { version: 1 })));
+}
+
+/// Functions, policies and privileges as text, to compare two databases.
+async fn catalog(c: &Client) -> Vec<String> {
+    let sql = "SELECT 'f ' || proname || ' ' || prosrc || ' ' || coalesce(proacl::text, '')
+                 FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+               UNION ALL SELECT 'p ' || tablename || ' ' || policyname || ' ' || cmd || ' ' || coalesce(qual, '')
+                 || ' ' || coalesce(with_check, '') FROM pg_policies
+               UNION ALL SELECT 't ' || relname || ' ' || coalesce(relacl::text, '')
+                 FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'S')
+               UNION ALL SELECT 'g ' || pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal
+               UNION ALL SELECT 'm ' || version || ' ' || name || ' ' || checksum FROM schema_migrations
+               ORDER BY 1";
+    c.query(sql, &[]).await.unwrap().iter().map(|r| r.get(0)).collect()
+}
+
+/// A database from up to 0.2.4 (names with `stechuhr`) keeps its data and ends up like a new one.
+#[tokio::test]
+async fn legacy_database_is_converted() {
+    let fresh = common::TestDb::start();
+    let mut o = owner(&fresh).await;
+    db::migrate(&mut o).await.unwrap();
+    let want = catalog(&o).await;
+
+    for applied in 1..=3 {
+        let t = common::TestDb::start();
+        let mut o = owner(&t).await;
+        o.batch_execute(
+            "CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, checksum text NOT NULL,
+                                             applied_at timestamptz NOT NULL DEFAULT now())",
+        )
+        .await
+        .unwrap();
+        for (m, checksum) in db::MIGRATIONS.iter().zip(db::LEGACY_CHECKSUMS).take(applied) {
+            // The roles have already been renamed when the conversion starts.
+            let sql = m.sql.replace("ppc_time", "stechuhr").replace("stechuhr_app", "ppc_time_app");
+            o.batch_execute(&sql).await.unwrap();
+            o.execute(
+                "INSERT INTO schema_migrations (version, name, checksum) VALUES ($1, $2, $3)",
+                &[&m.version, &m.name, &checksum],
+            )
+            .await
+            .unwrap();
+        }
+        let org = Uuid::now_v7();
+        o.batch_execute(&format!(
+            "BEGIN; SELECT set_config('stechuhr.org_id', '{org}', true);
+             INSERT INTO organization (id, name) VALUES ('{org}', 'old'); COMMIT;"
+        ))
+        .await
+        .unwrap();
+        let a = app(&t).await;
+        assert!(matches!(db::ensure_current(&a).await, Err(db::DbError::ChecksumMismatch { version: 1 })));
+
+        let pending: Vec<i32> = (1..=3).skip(applied).collect();
+        assert_eq!(db::migrate(&mut o).await.unwrap(), pending);
+        assert!(db::migrate(&mut o).await.unwrap().is_empty());
+        assert_eq!(db::ensure_current(&a).await.unwrap(), 3);
+        assert_eq!(catalog(&o).await, want, "after {applied} old migrations");
+        let tx = o.transaction().await.unwrap();
+        db::set_tenant(&tx, org).await.unwrap();
+        let name: String = tx.query_one("SELECT name FROM organization", &[]).await.unwrap().get(0);
+        assert_eq!(name, "old");
+    }
 }

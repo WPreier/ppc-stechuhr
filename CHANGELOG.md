@@ -4,157 +4,176 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Changelog
 
-Alle relevanten Änderungen an der PPC-Stechuhr werden hier dokumentiert.
+All notable changes to PPC-Time are documented here.
 
-Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
-die Versionierung [Semantic Versioning](https://semver.org/lang/de/) (siehe [docs/VERSIONING.md](docs/VERSIONING.md)).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+versioning follows [Semantic Versioning](https://semver.org/) (see [docs/VERSIONING.md](docs/VERSIONING.md)).
+Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of that time.
 
 ## [Unreleased]
+
+## [0.2.5] - 2026-12-25
+
+### Changed
+
+- **BREAKING:** the product is now called **PPC-Time**, and all technical names follow: programs `ppc-timed` and `ppc-time-ctl`, crates, `/etc/ppc-time/ppc-time.toml`, directories, system accounts, systemd unit, database `ppc_time` with its roles, functions and context variables, environment variables `PPC_TIME_*`, metrics `ppc_time_*`, cookie `__Host-ppc_time_session`. REST paths and fields were already in English and are unchanged.
+- **BREAKING:** existing installations are converted once with `deploy/rename-from-stechuhr`; data, accounts and `data_key` are kept ([docs/DEPLOY_KMBHELP.md](docs/DEPLOY_KMBHELP.md), part E). Browser sessions have to sign in again.
+- Documentation, changelog, configuration templates, scripts and code comments are in English only; `docs/en/` was merged into `docs/`, and the ADR files have English names. The 22 languages of the program are unchanged.
+- The application address is `https://time.ppc.at` on the host `kmbhelp.kmbcloud.at`.
+
+### Added
+
+- `ppc-time-ctl migrate` converts databases from up to 0.2.4 to the new names in one transaction.
+- German help texts of the programs moved to `i18n/ops/de.json`.
+
+### Removed
+
+- Configuration templates in two languages; `--resetconfig` always writes the English template.
 
 ## [0.2.4] - 2026-12-23
 
 ### Added
 
-- Web-Oberfläche als PWA unter `web/` ([docs/WEB.md](docs/WEB.md)), ohne Fremdbibliotheken: Anmeldung mit zweitem Faktor, Kommen/Pause/Gehen mit Tagesstreifen, Timer, Zeiteinträge je Woche (nachtragen, ändern, stornieren, fortsetzen), Zeiten anderer mit Begründung korrigieren, Projekte mit Tätigkeiten, Kunden, Tags, Mitglieder, Einladungslinks, Passwort und TOTP-Einrichtung mit QR-Code. Für Handy und Desktop, hell und dunkel. Noch nicht auf kmbhelp ausgeliefert.
-- 78 Oberflächentexte in allen 22 Sprachen (20 davon als Entwurf).
-- Service Worker für den Start ohne Netz; Daten von Personen werden nicht zwischengespeichert.
-- `scripts/web-dev.mjs`: Entwicklungsserver mit den Sicherheits-Headern des Betriebs.
+- Web interface as a PWA under `web/` ([docs/WEB.md](docs/WEB.md)), without third-party libraries: sign-in with second factor, clock in/break/clock out with a day strip, timer, time entries per week (add later, change, void, continue), correcting other people's times with a reason, projects with tasks, clients, tags, members, invitation links, password and TOTP setup with a QR code. For phone and desktop, light and dark. Not yet deployed on kmbhelp.
+- 78 interface texts in all 22 languages (20 of them as drafts).
+- Service worker for starting without a network; personal data is not cached.
+- `scripts/web-dev.mjs`: development server with the security headers of production.
 
 ### Changed
 
-- `scripts/bump-version.sh` und `scripts/check-version.sh` pflegen und prüfen auch die Version in `web/sw.js`.
+- `scripts/bump-version.sh` and `scripts/check-version.sh` also maintain and check the version in `web/sw.js`.
 
 ## [0.2.3] - 2026-12-23
 
 ### Added
 
-- Zeiteinträge nachtragen (`POST /time-entries`), ändern (`PATCH /time-entries/{id}`) und stornieren (`POST /time-entries/{id}/void`). Stornieren und Änderungen an Einträgen anderer Personen brauchen eine Begründung; Überschneidungen und Zeiten in der Zukunft werden abgewiesen. `include_voided=true` zeigt stornierte Einträge.
-- Neue Berechtigung `CorrectTeam` (Inhaber, Admin, Manager) für Korrekturen an Einträgen anderer.
-- Kunden, Tätigkeiten und Tags anlegen, ändern und archivieren; Projekte ändern, archivieren und Kunden zuordnen; Tags an Timern und Zeiteinträgen.
-- Mitglieder: Rolle und Status ändern, einladen, Einladung widerrufen und annehmen, mit neuem oder bestehendem Konto. Die einladende Person gibt das Token bis zum E-Mail-Versand über M-Con selbst weiter ([docs/SECURITY.md](docs/SECURITY.md)).
-- Audit-Kette enthält bei Änderungen den alten und neuen Wert je Feld.
-- Schema 0003: `invitation`, Kontext-Variable `stechuhr.invite_token`. Beim Update ist `stechuhr-ctl migrate` nötig (`stechuhr-install` erledigt das).
-- Zwölf neue Fehlertexte in allen 22 Sprachen (20 davon als Entwurf).
+- Add time entries later (`POST /time-entries`), change them (`PATCH /time-entries/{id}`) and void them (`POST /time-entries/{id}/void`). Voiding and changes to other people's entries need a reason; overlaps and times in the future are rejected. `include_voided=true` shows voided entries.
+- New permission `CorrectTeam` (owner, admin, manager) for corrections to other people's entries.
+- Create, change and archive clients, tasks and tags; change and archive projects and assign clients; tags on timers and time entries.
+- Members: change role and status, invite, revoke and accept invitations, with a new or an existing account. The inviting person passes on the token themselves until email is sent through M-Con ([docs/SECURITY.md](docs/SECURITY.md)).
+- For changes, the audit chain contains the old and new value per field.
+- Schema 0003: `invitation`, context variable `stechuhr.invite_token`. The update needs `stechuhr-ctl migrate` (`stechuhr-install` does this).
+- Twelve new error texts in all 22 languages (20 of them as drafts).
 
 ### Changed
 
-- `client_time` beim Stempeln verlangt vollständiges RFC 3339 mit Sekunden und Zeitzone; Werte wie `now` oder `infinity` werden abgewiesen.
-- Zeiteinträge in Antworten enthalten zusätzlich `tag_ids`, `voided_at` und `void_reason`, Projekte `client_id` und `archived`.
+- `client_time` when clocking requires full RFC 3339 with seconds and time zone; values such as `now` or `infinity` are rejected.
+- Time entries in responses additionally contain `tag_ids`, `voided_at` and `void_reason`, projects `client_id` and `archived`.
 
 ## [0.2.2] - 2026-12-23
 
 ### Added
 
-- `deploy/stechuhr-install`: Erstinstallation und Update auf dem Host in einem Lauf (Tests, Build, Prüfung der Konfiguration, Datenbanksicherung, Migration, Neustart, Bereitschaftsprüfung), dazu `status` und `logs`. Das Konto `stechuhr-deploy` darf als root nur dieses Skript aufrufen ([docs/DEPLOY_KMBHELP.md](docs/DEPLOY_KMBHELP.md), Teil B).
+- `deploy/stechuhr-install`: first installation and update on the host in one run (tests, build, configuration check, database backup, migration, restart, readiness check), plus `status` and `logs`. As root, the account `stechuhr-deploy` may only call this script ([docs/DEPLOY_KMBHELP.md](docs/DEPLOY_KMBHELP.md), part B).
 
 ## [0.2.1] - 2026-12-22
 
 ### Added
 
-- Mehrsprachigkeit ([docs/I18N.md](docs/I18N.md)): Kataloge für 22 Sprachen unter `i18n/`. Deutsch und Englisch vollständig; Katalanisch, Tschechisch, Dänisch, Spanisch, Estnisch, Finnisch, Französisch, Galicisch, Kroatisch, Ungarisch, Italienisch, Litauisch, Lettisch, Niederländisch, Polnisch, Portugiesisch, Rumänisch, Slowakisch, Slowenisch und Schwedisch als Entwurf, noch nicht von Muttersprachlern geprüft.
-- API: Fehlertexte nach `Accept-Language` mit `Content-Language` und `Vary`; `GET /api/v1/languages`, `GET /api/v1/i18n/{code}`; `PATCH /api/v1/me` ändert die eigene Sprache (auditiert).
-- `stechuhrd` und `stechuhr-ctl` mit `--lang de|en` und `STECHUHR_LANG`: Hilfe, Ausgaben, Konfigurationsfehler und Protokoll; `--resetconfig` schreibt die Vorlage in der gewählten Sprache.
-- `web/i18n.js`: Sprachwahl, Mehrzahl, Zahlen- und Datumsformat und Auswahlliste für die künftige Web-Oberfläche, ohne Fremdbibliotheken.
-- Englische Fassung der Dokumentation unter `docs/en/`, `README.en.md`, `SECURITY.en.md` und der Konfigurationsvorlagen; Verlinkung in beide Richtungen, von der CI geprüft.
+- Multilingual support ([docs/I18N.md](docs/I18N.md)): catalogues for 22 languages under `i18n/`. German and English complete; Catalan, Czech, Danish, Spanish, Estonian, Finnish, French, Galician, Croatian, Hungarian, Italian, Lithuanian, Latvian, Dutch, Polish, Portuguese, Romanian, Slovak, Slovenian and Swedish as drafts, not yet reviewed by native speakers.
+- API: error texts by `Accept-Language` with `Content-Language` and `Vary`; `GET /api/v1/languages`, `GET /api/v1/i18n/{code}`; `PATCH /api/v1/me` changes the person's own language (audited).
+- `stechuhrd` and `stechuhr-ctl` with `--lang de|en` and `STECHUHR_LANG`: help, output, configuration errors and log; `--resetconfig` writes the template in the chosen language.
+- `web/i18n.js`: language choice, plurals, number and date formats and a selection list for the future web interface, without third-party libraries.
+- English version of the documentation under `docs/en/`, `README.en.md`, `SECURITY.en.md` and of the configuration templates; links in both directions, checked by CI.
 
 ### Changed
 
-- `stechuhr-ctl` folgt der Systemsprache (`LC_ALL`, `LC_MESSAGES`, `LANG`): auf englisch eingestellten Systemen erscheinen Ausgaben jetzt auf Englisch. `stechuhrd` bleibt ohne Angabe bei Deutsch.
-- Einige Fehlertexte (`title`) sind neu formuliert; `code` ist unverändert.
-- `scripts/bump-version.sh` aktualisiert auch die Version in den README-Dateien.
+- `stechuhr-ctl` follows the system language (`LC_ALL`, `LC_MESSAGES`, `LANG`): on systems set to English the output is now in English. `stechuhrd` stays German unless told otherwise.
+- Some error texts (`title`) were reworded; `code` is unchanged.
+- `scripts/bump-version.sh` also updates the version in the README files.
 
 ## [0.2.0] - 2026-12-19
 
 ### Added
 
-- Anmeldung per E-Mail und Passwort (`POST /api/v1/auth/login`): Argon2id (64 MiB, t=3, RFC 9106), gleiche Antwort und Laufzeit für unbekannte Konten, Sperre nach Fehlversuchen (verdoppelnd, höchstens 24 h), Ratenbegrenzung je Client-IP.
-- Sessions für Browser (Cookie `__Host-stechuhr_session`, `HttpOnly`, `Secure`, `SameSite=Strict`, CSRF-Token) und Mobile Apps (Bearer-Token); nur SHA-256 der Tokens gespeichert, Leerlauf- und absolute Ablaufzeit, Abmelden.
-- Zweiter Faktor TOTP (RFC 6238, eigene Implementierung, Replay-Schutz); Secret verschlüsselt mit ChaCha20-Poly1305 und neuem `data_key` in `secrets.toml`.
-- Passwort ändern (beendet alle anderen Sessions), `GET /api/v1/me`.
-- Rollen und Berechtigungen je Mandant (`rbac.rs`), Prüfung bei jedem Mandanten-Endpunkt; fremde Mandanten antworten mit 404.
-- Stempeln `in`/`out`/`break_start`/`break_end` mit Zustandsprüfung, optionalem Ortsstempel (nur wenn der Mandant ihn erlaubt), Stempel-Liste.
-- Timer starten/stoppen, laufender Timer, Zeiteinträge, Projekte anlegen/auflisten, Mitgliederliste.
-- Audit-Hash-Kette je Mandant und für Anmeldungen; `stechuhr-ctl audit verify`.
+- Sign-in with email and password (`POST /api/v1/auth/login`): Argon2id (64 MiB, t=3, RFC 9106), same response and duration for unknown accounts, lock after failed attempts (doubling, 24 h at most), rate limit per client IP.
+- Sessions for browsers (cookie `__Host-stechuhr_session`, `HttpOnly`, `Secure`, `SameSite=Strict`, CSRF token) and mobile apps (bearer token); only the SHA-256 of tokens is stored, idle and absolute expiry, sign-out.
+- Second factor TOTP (RFC 6238, own implementation, replay protection); secret encrypted with ChaCha20-Poly1305 and the new `data_key` in `secrets.toml`.
+- Change password (ends all other sessions), `GET /api/v1/me`.
+- Roles and permissions per tenant (`rbac.rs`), checked at every tenant endpoint; other tenants answer with 404.
+- Clocking `in`/`out`/`break_start`/`break_end` with a state check, optional location stamp (only if the tenant allows it), list of stamps.
+- Start/stop timer, running timer, time entries, create/list projects, list of members.
+- Audit hash chain per tenant and for sign-ins; `stechuhr-ctl audit verify`.
 - `stechuhr-ctl org create`, `user add`, `user set-password`, `user reset-mfa`.
-- Schema 0002: `user_credential`, `user_session`, Kontext-Variablen `stechuhr.user_id`, `stechuhr.login_email`, `stechuhr.session_token`, `stechuhr.audit_system`.
-- `[auth]`-Abschnitt in der Konfiguration (Ablaufzeiten, Sperre, Ratenlimit, TOTP-Aussteller).
+- Schema 0002: `user_credential`, `user_session`, context variables `stechuhr.user_id`, `stechuhr.login_email`, `stechuhr.session_token`, `stechuhr.audit_system`.
+- `[auth]` section in the configuration (expiry times, lock, rate limit, TOTP issuer).
 
 ### Changed
 
-- `secrets.toml` braucht zusätzlich `data_key` (64 Hex-Zeichen); ohne ihn startet der Dienst nicht.
-- Neue Abhängigkeit `argon2` (RustCrypto, MIT/Apache-2.0) mit `blake2`, `base64ct`, `cpufeatures`, `zeroize`; `uuid` mit Feature `serde`.
+- `secrets.toml` additionally needs `data_key` (64 hex characters); without it the service does not start.
+- New dependency `argon2` (RustCrypto, MIT/Apache-2.0) with `blake2`, `base64ct`, `cpufeatures`, `zeroize`; `uuid` with the feature `serde`.
 
 ## [0.1.0] - 2026-12-19
 
 ### Added
 
-- Rust-Workspace mit `stechuhrd` (Daemon), `stechuhr-ctl` (Verwaltung) und `stechuhr-server` (Bibliothek).
-- TOML-Konfiguration Schema 1 mit fail-closed Validierung, `--validate`, `--resetconfig`, Reload per SIGHUP; Secrets-Datei mit Rechteprüfung.
-- Eigener PROXY-v1/v2-Parser, Peer-Allowlist, HTTP/1.1-Server mit Limits, Timeouts, Sicherheits-Headern und Request-ID.
-- Endpunkte `/api/v1/version`, `/healthz`, `/readyz`, `/version`, `/metrics` (Bearer).
-- PostgreSQL über Unix-Socket, eingebettete Migrationen mit Prüfsummen, `stechuhr-ctl migrate|status`.
-- Schema 0001 mit Mandantentrennung per Row-Level-Security, unveränderlichen Stempeln und Audit-Tabelle.
-- systemd-Unit (notify, Watchdog, Sandbox), sysusers/tmpfiles, `deny.toml`, CI mit PostgreSQL 17, Clippy, Format, cargo-deny.
+- Rust workspace with `stechuhrd` (daemon), `stechuhr-ctl` (administration) and `stechuhr-server` (library).
+- TOML configuration schema 1 with fail-closed validation, `--validate`, `--resetconfig`, reload via SIGHUP; secrets file with permission check.
+- Own PROXY v1/v2 parser, peer allowlist, HTTP/1.1 server with limits, timeouts, security headers and request ID.
+- Endpoints `/api/v1/version`, `/healthz`, `/readyz`, `/version`, `/metrics` (bearer).
+- PostgreSQL over a Unix socket, embedded migrations with checksums, `stechuhr-ctl migrate|status`.
+- Schema 0001 with tenant separation through row-level security, immutable stamps and audit table.
+- systemd unit (notify, watchdog, sandbox), sysusers/tmpfiles, `deny.toml`, CI with PostgreSQL 17, Clippy, format, cargo-deny.
 - `docs/STATUS.md`.
 
 ## [0.0.7] - 2026-12-19
 
 ### Fixed
 
-- Runbook kmbhelp: PostgreSQL-TCP nicht global abschalten (andere Dienste nutzen `localhost:5432`); stattdessen weisen `pg_hba.conf`-Zeilen TCP für die Stechuhr-Rollen ab.
+- Runbook kmbhelp: do not switch off PostgreSQL TCP globally (other services use `localhost:5432`); instead, `pg_hba.conf` lines reject TCP for the application roles.
 
 ## [0.0.6] - 2026-12-19
 
 ### Changed
 
-- kmbhelp vorbereitet (PostgreSQL-Rollen, Peer-Auth, Benutzer, Verzeichnisse); Stand im Runbook vermerkt.
-- Web-Oberfläche auf Seda-Port 8004, weil 8003 auf kmbhelp belegt ist; Hostname `zeit.ppc.at`.
-- Runbook A2: Prüfung auf andere PostgreSQL-Nutzer vor dem Abschalten von TCP.
+- kmbhelp prepared (PostgreSQL roles, peer authentication, users, directories); state noted in the runbook.
+- Web interface on Seda port 8004 because 8003 is in use on kmbhelp; host name `zeit.ppc.at`.
+- Runbook A2: check for other PostgreSQL users before switching off TCP.
 
 ## [0.0.5] - 2026-12-19
 
 ### Changed
 
-- GPS entschieden: Ortsstempel nur beim Kommen/Gehen, Opt-in je Mandant, kein Geofencing, kein Tracking.
+- GPS decided: location stamp only when clocking in/out, opt-in per tenant, no geofencing, no tracking.
 
 ## [0.0.4] - 2026-12-19
 
 ### Added
 
-- Runbook `docs/DEPLOY_KMBHELP.md`: Vorbereitung des Zielhosts kmbhelp (PostgreSQL, Rollen mit Peer-Auth, Systembenutzer, Verzeichnisse) und Deploy-Zugang ohne Weitergabe privater Schlüssel.
-- ADR-0006 Mandantenfähigkeit mit Row-Level-Security.
+- Runbook `docs/DEPLOY_KMBHELP.md`: preparation of the target host kmbhelp (PostgreSQL, roles with peer authentication, system user, directories) and deployment access without passing on private keys.
+- ADR-0006 multi-tenancy with row-level security.
 
 ### Changed
 
-- Datenbank **PostgreSQL** lokal über Unix-Socket statt SQLite (ADR-0002 angenommen); Backup mit `pg_dump` und WAL-Archiv; Migrationen über `stechuhr-ctl migrate` mit eigener Eigentümer-Rolle.
-- Konfiguration **TOML** angenommen (ADR-0003).
-- Mehrere Mandanten je Installation ab Phase 1 (F-TM-11 Muss).
-- IDs als UUIDv7 statt ULID (nativer PostgreSQL-Typ `uuid`).
-- Zielhost Debian 13 `kmbhelp`; Web-Oberfläche als neue Seda-Site `127.0.0.1:8003`.
+- Database **PostgreSQL**, local over a Unix socket, instead of SQLite (ADR-0002 accepted); backup with `pg_dump` and WAL archive; migrations through `stechuhr-ctl migrate` with a separate owner role.
+- Configuration **TOML** accepted (ADR-0003).
+- Several tenants per installation from phase 1 (F-TM-11 must).
+- IDs as UUIDv7 instead of ULID (native PostgreSQL type `uuid`).
+- Target host Debian 13 `kmbhelp`; web interface as a new Seda site `127.0.0.1:8003`.
 
 ## [0.0.3] - 2026-12-19
 
 ### Changed
 
-- Krypto-Provider `ring` festgelegt; `aws-lc-rs`/`aws-lc-sys` werden per `deny.toml` ausgeschlossen.
+- Crypto provider `ring` decided; `aws-lc-rs`/`aws-lc-sys` are excluded through `deny.toml`.
 
 ## [0.0.2] - 2026-12-19
 
 ### Changed
 
-- Server-Sprache **Rust** statt Go (ADR-0001 angenommen); Architektur als Cargo-Workspace, Abhängigkeitsregister auf geprüfte Crates aus SeDat/Seda umgestellt, `cargo deny`/`cargo audit`/`cargo fuzz` in Sicherheitsprozess und CI-Plan.
-- Lizenzrichtlinie: alle mit Apache-2.0 kompatiblen Lizenzen erlaubt (ASF-Kategorie A), MPL-2.0 mit Auflage.
-- Mobile: Android und iOS getrennt geführt, ohne gemeinsame Codebasis; gemeinsam sind nur API-, Sync- und Signaturverträge mit Testvektoren.
-- Konfiguration TOML wie SeDat/Seda vorgeschlagen (ADR-0003), SQLite über `rusqlite` (ADR-0002).
+- Server language **Rust** instead of Go (ADR-0001 accepted); architecture as a Cargo workspace, dependency register switched to vetted crates from SeDat/Seda, `cargo deny`/`cargo audit`/`cargo fuzz` in the security process and CI plan.
+- Licence policy: all licences compatible with Apache-2.0 allowed (ASF category A), MPL-2.0 with conditions.
+- Mobile: Android and iOS kept separate, without a shared code base; only API, sync and signature contracts with test vectors are shared.
+- Configuration in TOML like SeDat/Seda proposed (ADR-0003), SQLite through `rusqlite` (ADR-0002).
 
 ## [0.0.1] - 2026-12-19
 
 ### Added
 
-- Projektplan mit Phasen 0–6 und Clockify-Vergleich (`docs/PLAN.md`, `docs/REQUIREMENTS.md`).
-- Systemdokumentation: Architektur, Datenmodell, API-Entwurf inkl. MCP, Mobile/Kiosk, Betrieb.
-- Sicherheitskonzept, Bedrohungsmodell (STRIDE), Recht und Datenschutz (AZG, DSGVO).
-- Schnittstellenbeschreibung zu SeDat 0.3.1, Seda 0.2.11, M-Con 0.2.8, tannbru 0.1.0.7, secure-acme-dns 0.0.10.
-- Abhängigkeitsrichtlinie mit Lizenz-Allowlist und Register.
-- Versionierung: `VERSION`, `scripts/bump-version.sh`, CI-Prüfung der Versions-Konsistenz.
-- Architekturentscheidungen ADR-0001 bis ADR-0005.
+- Project plan with phases 0–6 and comparison with Clockify (`docs/PLAN.md`, `docs/REQUIREMENTS.md`).
+- System documentation: architecture, data model, API draft including MCP, mobile/kiosk, operation.
+- Security concept, threat model (STRIDE), law and data protection (AZG, GDPR).
+- Interface descriptions for SeDat 0.3.1, Seda 0.2.11, M-Con 0.2.8, tannbru 0.1.0.7, secure-acme-dns 0.0.10.
+- Dependency policy with licence allowlist and register.
+- Versioning: `VERSION`, `scripts/bump-version.sh`, CI check of version consistency.
+- Architecture decisions ADR-0001 to ADR-0005.

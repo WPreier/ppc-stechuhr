@@ -1,5 +1,0 @@
-# Copyright 2026 Ing. Wolfgang Preier
-# SPDX-License-Identifier: Apache-2.0
-d /etc/stechuhr          0750 root     stechuhr -
-d /var/lib/stechuhr      0700 stechuhr stechuhr -
-d /var/backups/stechuhr  0700 stechuhr stechuhr -

@@ -2,32 +2,30 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Schnittstellen zu den PPC-Repositories
+# Interfaces to the PPC repositories
 
-**Deutsch** · [English](en/INTEGRATIONS.md)
+State of the counterparts when this document was written:
 
-Stand der Gegenstücke bei Erstellung dieses Dokuments:
+| Repository | Version | Role for PPC-Time |
+|------------|---------|-------------------------|
+| [sedat](https://github.com/WPreier/sedat) | 0.3.1 | edge: TLS, ACME, rate limits, IP bans, routing, PROXY v2 |
+| [seda](https://github.com/WPreier/seda) | 0.2.11 | serves the web interface (PWA) and documentation from RAM |
+| [M-Con](https://github.com/WPreier/M-Con) | 0.2.8 | sending email (HMAC v2), delivery status through webhook v2 |
+| [tannbru](https://github.com/WPreier/tannbru) | 0.1.0.7 | ALTCHA bot protection, contact/demo request form |
+| [secure-acme-dns](https://github.com/WPreier/secure-acme-dns) | 0.0.10 | certificates for internal endpoints (kiosk mTLS, admin, replication) |
 
-| Repository | Version | Rolle für die Stechuhr |
-|------------|---------|------------------------|
-| [sedat](https://github.com/WPreier/sedat) | 0.3.1 | Edge: TLS, ACME, Rate-Limits, IP-Bans, Routing, PROXY v2 |
-| [seda](https://github.com/WPreier/seda) | 0.2.11 | Auslieferung der Web-Oberfläche (PWA) und Doku aus dem RAM |
-| [M-Con](https://github.com/WPreier/M-Con) | 0.2.8 | E-Mail-Versand (HMAC v2), Zustellstatus per Webhook v2 |
-| [tannbru](https://github.com/WPreier/tannbru) | 0.1.0.7 | ALTCHA-Bot-Schutz, Kontakt-/Demo-Anfrageformular |
-| [secure-acme-dns](https://github.com/WPreier/secure-acme-dns) | 0.0.10 | Zertifikate für interne Endpunkte (Kiosk-mTLS, Admin, Replikation) |
+Every interface gets **contract tests** in the PPC-Time CI that use the
+signature/protocol examples of the counterparts as test vectors. If a
+counterpart changes incompatibly, CI fails.
 
-Jede Schnittstelle bekommt **Contract-Tests** in der Stechuhr-CI, die die
-Signatur-/Protokollbeispiele der Gegenstücke als Testvektoren verwenden. Ändert
-sich ein Gegenstück inkompatibel, schlägt die CI fehl.
-
-## 1. SeDat (Edge)
+## 1. SeDat (edge)
 
 ```toml
 [proxy_protocol]
 outbound = "v2"
 
 [[routes.hosts]]
-host = "zeit.example.at"
+host = "time.ppc.at"
 
 [[routes.hosts.paths]]
 prefix = "/api/"
@@ -39,28 +37,28 @@ upstream = "http://127.0.0.1:8720"
 
 [[routes.hosts.paths]]
 prefix = "/"
-upstream = "http://127.0.0.1:8004"   # Seda-Site mit PWA (8003 ist auf kmbhelp belegt)
+upstream = "http://127.0.0.1:8004"   # Seda site with the PWA (8003 is in use on kmbhelp)
 ```
 
-- `stechuhrd` akzeptiert Verbindungen nur von `trust.allowed_peers` (Standard `127.0.0.1/32`, `::1/128`) und liest die Client-IP ausschließlich aus PROXY v1/v2 (Parser eigen, gefuzzt; Testvektoren aus `sedat/tests/proxy_protocol.rs`).
-- `x-request-id` von SeDat wird übernommen und in Logs/Audit korreliert; ungültige Werte werden ersetzt.
-- Body-Limits: `/api/` 1 MiB, `/api/v1/import` 20 MiB (eigene Route).
-- Rate-Limits zusätzlich in SeDat für `/api/v1/auth/*`.
-- Zertifikate für die öffentliche Domain holt SeDat selbst per ACME DNS-01.
+- `ppc-timed` accepts connections only from `trust.allowed_peers` (default `127.0.0.1/32`, `::1/128`) and reads the client IP exclusively from PROXY v1/v2 (own parser, fuzzed; test vectors from `sedat/tests/proxy_protocol.rs`).
+- `x-request-id` from SeDat is adopted and correlated in logs/audit; invalid values are replaced.
+- Body limits: `/api/` 1 MiB, `/api/v1/import` 20 MiB (own route).
+- Additional rate limits in SeDat for `/api/v1/auth/*`.
+- SeDat obtains certificates for the public domain itself through ACME DNS-01.
 
-## 2. Seda (Web-Oberfläche)
+## 2. Seda (web interface)
 
-- PWA-Dateien (HTML, CSS, JS-Module, Icons, `manifest.webmanifest`, Service Worker) werden als eigener `[[sites.site1.roots]]`-Eintrag beim Start/Reload in den RAM geladen.
-- Keine Symlinks im Root (Seda-Vorgabe); Deploy per atomarem Verzeichniswechsel + `seda reload`.
-- Die Stechuhr-Dokumentation wird nach HTML gebaut und unter `/stechuhr-doku` ausgeliefert (analog `/sedat`, `/seda`).
-- Sicherheits-Header (CSP etc.) setzt SeDat bzw. Seda-Konfiguration; die PWA kommt ohne Inline-Skripte aus. Was auszuliefern ist: [WEB.md](WEB.md#6-ausliefern).
+- PWA files (HTML, CSS, JS modules, icons, `manifest.webmanifest`, service worker) are loaded into RAM as a separate `[[sites.site1.roots]]` entry on start/reload.
+- No symlinks in the root (Seda rule); deployment by an atomic directory switch + `seda reload`.
+- The PPC-Time documentation is built to HTML and served at `/ppc-time-docs` (like `/sedat`, `/seda`).
+- Security headers (CSP etc.) are set by the SeDat or Seda configuration; the PWA needs no inline scripts. What to serve: [WEB.md](WEB.md#6-delivery).
 
-## 3. M-Con (E-Mail)
+## 3. M-Con (email)
 
-**Ausgehend** `stechuhrd → M-Con POST /v1/messages`:
+**Outgoing** `ppc-timed → M-Con POST /v1/messages`:
 
-- Header `X-MCon-Key`, `X-MCon-Timestamp`, `X-MCon-Nonce`, `X-MCon-Signature`, `Idempotency-Key`.
-- Kanonische Zeichenkette (ohne abschließendes LF):
+- Headers `X-MCon-Key`, `X-MCon-Timestamp`, `X-MCon-Nonce`, `X-MCon-Signature`, `Idempotency-Key`.
+- Canonical string (without a trailing LF):
 
   ```text
   mcon-request-v2
@@ -73,16 +71,16 @@ upstream = "http://127.0.0.1:8004"   # Seda-Site mit PWA (8003 ist auf kmbhelp b
   hex(sha256(body))
   ```
 
-- HMAC-SHA256, Secret ≥ 32 Byte, eigener Client-Key `stechuhr` in M-Con, `from` aus `allowed_from`.
-- Idempotency-Key = `stechuhr:<event-type>:<uuid>` → Wiederholungen nach Netzfehlern erzeugen keine Doppel-Mails.
-- `mcon.base_url` nur `https://` oder literal Loopback-`http://`, keine Weiterleitungen (wie tannbru).
-- Lokale Outbox in PostgreSQL mit Wiederholung (exponentielles Backoff), Status sichtbar im Admin-Bereich.
+- HMAC-SHA256, secret ≥ 32 bytes, own client key `ppc-time` in M-Con, `from` out of `allowed_from`.
+- Idempotency-Key = `ppc-time:<event-type>:<uuid>` → retries after network errors do not create duplicate mails.
+- `mcon.base_url` only `https://` or literal loopback `http://`, no redirects (like tannbru).
+- Local outbox in PostgreSQL with retries (exponential backoff), status visible in the admin area.
 
-Verwendung: Einladungen, Passwort-/Passkey-Wiederherstellung, Erinnerungen
-(Timer läuft, Stunden fehlen, Freigabe ausständig), Wochen-/Monatsberichte,
-Abwesenheitsanträge, täglicher Audit-Anker.
+Use: invitations, password/passkey recovery, reminders
+(timer running, hours missing, approval outstanding), weekly/monthly reports,
+time-off requests, daily audit anchor.
 
-**Eingehend** `M-Con → stechuhrd POST /api/v1/hooks/mcon` (webhook v2):
+**Incoming** `M-Con → ppc-timed POST /api/v1/hooks/mcon` (webhook v2):
 
 ```text
 mcon-webhook-v2
@@ -94,40 +92,40 @@ ENDPOINT
 hex(sha256(body))
 ```
 
-Prüfung: `X-MCon-Signature: sha256=<hex>`, Zeitfenster ± 300 s, `EVENT_ID` dedupliziert.
-Events `sent`, `blocked`, `dead` aktualisieren den Zustellstatus (z. B. Einladung nicht zustellbar).
+Check: `X-MCon-Signature: sha256=<hex>`, time window ± 300 s, `EVENT_ID` deduplicated.
+The events `sent`, `blocked`, `dead` update the delivery status (e.g. invitation undeliverable).
 
-## 4. tannbru / ALTCHA (Bot-Schutz)
+## 4. tannbru / ALTCHA (bot protection)
 
-- Öffentliche Formulare (Demo-/Kontaktanfrage auf der Produktseite) laufen direkt über **tannbru-contact** (`/api/contact`), keine Eigenentwicklung.
-- Für Login nach Fehlversuchen, Selbstregistrierung und Passwort-Reset implementiert `stechuhrd` die **ALTCHA-Challenge/Verifikation** selbst mit dem geprüften Krypto-Provider (SHA-256-Proof-of-Work + HMAC-Signatur, keine zusätzliche Crate), kompatibel zum ALTCHA-Widget, das tannbru mitliefert. Grund: keine zusätzliche Laufzeitabhängigkeit im Login-Pfad. Testvektoren aus `tannbru/contact/main_test.go`.
-- Wie tannbru: Lösung nur einmal gültig, Ablauf (`expires`), getrenntes Secret ≥ 32 Zeichen.
-- Alternative (Entscheidung offen): ALTCHA-Verifikation per internem Aufruf an tannbru auslagern.
+- Public forms (demo/contact request on the product page) run directly through **tannbru-contact** (`/api/contact`), no own development.
+- For sign-in after failed attempts, self-registration and password reset, `ppc-timed` implements the **ALTCHA challenge/verification** itself with the vetted crypto provider (SHA-256 proof of work + HMAC signature, no additional crate), compatible with the ALTCHA widget shipped with tannbru. Reason: no additional runtime dependency in the sign-in path. Test vectors from `tannbru/contact/main_test.go`.
+- Like tannbru: a solution is valid only once, expiry (`expires`), separate secret ≥ 32 characters.
+- Alternative (decision open): outsource ALTCHA verification to tannbru through an internal call.
 
-## 5. secure-acme-dns (interne Zertifikate)
+## 5. secure-acme-dns (internal certificates)
 
-Einsatz dort, wo **nicht** SeDat die TLS-Terminierung übernimmt:
+Used where SeDat does **not** terminate TLS:
 
-- Kiosk-Terminals und Admin-Zugang über internes Netz/WireGuard mit **mTLS** (`admin.zeit.intern`).
-- Replikation zum Standby-Server.
+- Kiosk terminals and admin access over the internal network/WireGuard with **mTLS** (`admin.zeit.intern`).
+- Replication to the standby server.
 
-Ablauf:
+Procedure:
 
-1. Domain in secure-acme-dns anlegen: `POST /api/v1/certs` mit `webhook_url=https://admin.zeit.intern/api/v1/hooks/acme` und eigenem `webhook_secret`.
-2. secure-acme-dns sendet nach Erneuerung `POST` mit `X-Acme-Event: cert.renewed` und `X-Signature-256: sha256=<hex>`.
-3. `stechuhrd` prüft Signatur (konstante Zeit) und Zeitstempel (`sent_at` ± 300 s), schreibt Zertifikat/Schlüssel atomar nach `/var/lib/stechuhr/tls/` (0600) und lädt den TLS-Listener ohne Neustart neu.
-4. Fallback: periodischer Abruf `GET /api/v1/certs/{id}/fullchain.pem` mit Bearer-Token.
+1. Create the domain in secure-acme-dns: `POST /api/v1/certs` with `webhook_url=https://admin.zeit.intern/api/v1/hooks/acme` and its own `webhook_secret`.
+2. After renewal secure-acme-dns sends a `POST` with `X-Acme-Event: cert.renewed` and `X-Signature-256: sha256=<hex>`.
+3. `ppc-timed` checks the signature (constant time) and timestamp (`sent_at` ± 300 s), writes certificate/key atomically to `/var/lib/ppc-time/tls/` (0600) and reloads the TLS listener without a restart.
+4. Fallback: periodic retrieval of `GET /api/v1/certs/{id}/fullchain.pem` with a bearer token.
 
-Hinweis an secure-acme-dns: Der Webhook überträgt den privaten Schlüssel; der
-Empfänger-Endpunkt darf daher nur intern erreichbar sein (WireGuard/LAN, nie über SeDat öffentlich).
+Note on secure-acme-dns: the webhook transmits the private key; the
+receiving endpoint may therefore only be reachable internally (WireGuard/LAN, never publicly through SeDat).
 
-## 6. Eigene Schnittstellen der Stechuhr
+## 6. PPC-Time's own interfaces
 
-- REST-API v1: [API.md](API.md)
-- Webhooks (ausgehend), Kanonisierung analog M-Con:
+- REST API v1: [API.md](API.md)
+- Webhooks (outgoing), canonicalisation as with M-Con:
 
   ```text
-  stechuhr-webhook-v1
+  ppc-time-webhook-v1
   ORGANIZATION_ID
   EVENT
   EVENT_ID
@@ -136,4 +134,4 @@ Empfänger-Endpunkt darf daher nur intern erreichbar sein (WireGuard/LAN, nie ü
   hex(sha256(body))
   ```
 
-- MCP-Server unter `/mcp`: [API.md#mcp](API.md#mcp)
+- MCP server at `/mcp`: [API.md#mcp](API.md#mcp)
