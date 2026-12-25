@@ -31,10 +31,20 @@ use crate::mail::{self, valid_address};
 use crate::password::{self, PasswordError};
 use crate::rbac::{Permission, Role};
 use crate::totp;
+use crate::worktime;
 
+/// Day number of an SQL date expression, see `worktime`.
+macro_rules! day_no {
+    ($date:literal) => {
+        concat!("(", $date, " - date '2000-01-01')")
+    };
+}
+
+mod absences;
 mod accounts;
 mod catalog;
 mod entries;
+mod holidays;
 mod members;
 mod reports;
 mod reset;
@@ -207,6 +217,15 @@ enum Route {
     Schedules(Uuid, Uuid),
     ScheduleRemove(Uuid, Uuid, Uuid),
     Bookings(Uuid, Uuid),
+    Holidays(Uuid),
+    HolidayRemove(Uuid, Uuid),
+    Absences(Uuid),
+    AbsenceDecide(Uuid, Uuid, absences::Decision),
+    LeaveAccounts(Uuid),
+    LeaveAccount(Uuid, Uuid),
+    Entitlements(Uuid, Uuid),
+    EntitlementRemove(Uuid, Uuid, Uuid),
+    LeaveBookings(Uuid, Uuid),
 }
 
 impl Route {
@@ -256,6 +275,17 @@ impl Route {
                     ["time-accounts", u, "schedules"] => Self::Schedules(org, id(u)?),
                     ["time-accounts", u, "schedules", i, "remove"] => Self::ScheduleRemove(org, id(u)?, id(i)?),
                     ["time-accounts", u, "bookings"] => Self::Bookings(org, id(u)?),
+                    ["holidays"] => Self::Holidays(org),
+                    ["holidays", h, "remove"] => Self::HolidayRemove(org, id(h)?),
+                    ["absences"] => Self::Absences(org),
+                    ["absences", a, "approve"] => Self::AbsenceDecide(org, id(a)?, absences::Decision::Approve),
+                    ["absences", a, "reject"] => Self::AbsenceDecide(org, id(a)?, absences::Decision::Reject),
+                    ["absences", a, "cancel"] => Self::AbsenceDecide(org, id(a)?, absences::Decision::Cancel),
+                    ["leave-accounts"] => Self::LeaveAccounts(org),
+                    ["leave-accounts", u] => Self::LeaveAccount(org, id(u)?),
+                    ["leave-accounts", u, "entitlements"] => Self::Entitlements(org, id(u)?),
+                    ["leave-accounts", u, "entitlements", i, "remove"] => Self::EntitlementRemove(org, id(u)?, id(i)?),
+                    ["leave-accounts", u, "bookings"] => Self::LeaveBookings(org, id(u)?),
                     _ => return None,
                 }
             }
@@ -276,14 +306,18 @@ impl Route {
             | Self::Members(_)
             | Self::Report(..)
             | Self::Accounts(_)
-            | Self::Account(..) => GET,
+            | Self::Account(..)
+            | Self::LeaveAccounts(_)
+            | Self::LeaveAccount(..) => GET,
             Self::Clock(_)
             | Self::TimeEntries(_)
             | Self::Projects(_)
             | Self::Tasks(..)
             | Self::Clients(_)
             | Self::Tags(_)
-            | Self::Invitations(_) => BOTH,
+            | Self::Invitations(_)
+            | Self::Holidays(_)
+            | Self::Absences(_) => BOTH,
             Self::TimeEntry(..)
             | Self::Project(..)
             | Self::Task(..)
@@ -438,6 +472,11 @@ fn is_day(s: &str) -> bool {
     is_rfc3339(&format!("{s}T00:00:00Z")) && !s.starts_with("0000")
 }
 
+/// Number of a day given as `YYYY-MM-DD`.
+fn parse_day(s: &str) -> Result<worktime::Day, ApiError> {
+    worktime::parse(s).ok_or_else(|| ApiError::bad_request("invalid_input", "error.invalid_input"))
+}
+
 /// Percent-decoding for query values (`+` stays `+` so that time zone offsets work).
 fn pct_decode(s: &str) -> Option<String> {
     let b = s.as_bytes();
@@ -531,6 +570,17 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::Schedules(org, user) => accounts::schedule_create(ctx, &tx, &session, org, user).await,
         Route::ScheduleRemove(org, user, id) => accounts::schedule_remove(&tx, &session, org, user, id).await,
         Route::Bookings(org, user) => accounts::book(ctx, &tx, &session, org, user).await,
+        Route::Holidays(org) if get => holidays::list(ctx, &tx, &session, org).await,
+        Route::Holidays(org) => holidays::create(ctx, &tx, &session, org).await,
+        Route::HolidayRemove(org, id) => holidays::remove(&tx, &session, org, id).await,
+        Route::Absences(org) if get => absences::list(ctx, &tx, &session, org).await,
+        Route::Absences(org) => absences::create(ctx, &tx, &session, org).await,
+        Route::AbsenceDecide(org, id, decision) => absences::decide(ctx, &tx, &session, org, id, decision).await,
+        Route::LeaveAccounts(org) => absences::leave_list(&tx, &session, org).await,
+        Route::LeaveAccount(org, user) => absences::leave_get(&tx, &session, org, user).await,
+        Route::Entitlements(org, user) => absences::entitlement_create(ctx, &tx, &session, org, user).await,
+        Route::EntitlementRemove(org, user, id) => absences::entitlement_remove(&tx, &session, org, user, id).await,
+        Route::LeaveBookings(org, user) => absences::book(ctx, &tx, &session, org, user).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;

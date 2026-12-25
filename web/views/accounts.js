@@ -6,6 +6,7 @@
 import { addDays, dayKey, duration, period, signed } from "../time.js";
 import { parseHours } from "../timesheet.js";
 import { busy, field, formDialog, h, iconButton, select, toast } from "../ui.js";
+import { holidayName } from "./holidays.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -151,11 +152,17 @@ export async function accountsView(app, signal) {
     const hours = (seconds) => duration(seconds * 1000);
     const booked = (b) =>
       line("tr", [b.reason, h("span.hint", {}, ` ${app.day(b.day, { dateStyle: "short" })}, ${b.created_by}`)], "", "", signed(b.minutes * MINUTE));
-    const shown = account.days.filter((d) => d.target_seconds !== null && d.day <= account.today && (d.target_seconds || d.actual_seconds));
+    const shown = account.days.filter((d) => d.day <= account.today && (d.agreed_seconds || (d.target_seconds !== null && d.actual_seconds)));
+    /** Why the target hours differ from the agreed ones. */
+    const reasons = (d) =>
+      [
+        ...(d.holiday ? [[holidayName(app, d.holiday), d.holiday.half_day]] : []),
+        ...d.absences.map((a) => [t(`ui.absence.kind.${a.kind}`), a.half_day]),
+      ].map(([name, half]) => (half ? `${name} (${t("ui.absence.half")})` : name));
     const day = (d) =>
       line(
         d.counted ? "tr" : "tr.muted",
-        app.day(d.day, { weekday: "short", day: "numeric", month: "short" }),
+        [app.day(d.day, { weekday: "short", day: "numeric", month: "short" }), h("span.hint", {}, ` ${reasons(d).join(", ")}`)],
         hours(d.target_seconds),
         hours(d.actual_seconds),
         d.counted ? balance(d.actual_seconds - d.target_seconds) : "–",

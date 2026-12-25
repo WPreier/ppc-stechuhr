@@ -551,7 +551,8 @@ ppc-time-language .code {
 
 .tabs {
   display: flex;
-  gap: 1.25rem;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
   margin-block-end: 1rem;
   border-block-end: 1px solid var(--line);
 }
@@ -825,6 +826,8 @@ dialog .tag-list {
 
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   align-items: center;
   justify-content: flex-end;
 }

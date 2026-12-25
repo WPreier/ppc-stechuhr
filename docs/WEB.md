@@ -19,12 +19,13 @@ needs no third-party libraries and no build step, and is served by Seda in produ
 | – other people's times | choose the person; add, change and void with a reason | owner, admin, manager; accounting read-only |
 | Timesheet `#/timesheet` | hours of a week per project, task and day in one table; add rows; description and exact times per cell | everyone except kiosk; own times only |
 | Time account `#/account` | target and actual hours per day of a month, balance, bookings; managers see the balances of everyone first; set target hours, book hours by hand | everyone except kiosk; other people only for owner, admin, manager, accounting; changes only owner, admin |
+| Absences `#/absences` | request holiday, time in lieu or special leave, report sick leave; holiday left, absences and public holidays of a year. Managers see open requests, who is away and the holiday left of everyone first, approve, reject, cancel and enter absences for others; owner and admin set the holiday entitlement and book days | everyone except kiosk; other people only for owner, admin, manager, accounting (read-only) |
 | Reports | hours by person, client, project, task, week or day, or single entries; filter by period, person, client, project; save as PDF or CSV | everyone except kiosk; other people's times only for owner, admin, manager, accounting |
 | Projects, clients, tags | create, change, archive; tasks per project | owner, admin, manager |
 | Members | role and status; invite by email or with a link to pass on, delivery status, revoke | owner, admin; manager and accounting read-only |
 | Header of every page | switch the language (globe); when signed in, the choice is stored in the account | everyone |
 | Settings | language, password, second factor with QR code | everyone |
-| Organisation `#/organization` | mandatory fields (project, task, description), allow location stamps, basis of the time accounts, reminder of running timers (only if email is set up) | owner, admin |
+| Organisation `#/organization` | mandatory fields (project, task, description), allow location stamps, basis of the time accounts, public holidays, further days off for everyone, reminder of running timers (only if email is set up) | owner, admin |
 
 The interface only hides what a role may not do; the server always checks.
 
@@ -42,8 +43,11 @@ The interface only hides what a role may not do; the server always checks.
 - **Mandatory fields:** a timer can be started without them but only stopped once they are filled in. The timesheet asks for the description
   if it is mandatory and the cell has none yet. Tasks are only demanded for projects that have some. The rules are in [API.md](API.md).
 - **Time account:** without target hours there is none. The balance leaves out the current day. The organisation chooses whether time entries (default,
-  because they can be corrected) or stamps are compared with the target hours. Public holidays and absences are not known yet (F-TM-05, F-TM-06);
-  until then they are offset by a booking. The account does not distinguish between additional hours and overtime with a surcharge. The rules are in [API.md](API.md).
+  because they can be corrected) or stamps are compared with the target hours. Public holidays and
+  approved absences reduce the target hours; the day says why. The account does not distinguish between additional hours and overtime with a surcharge. The rules are in [API.md](API.md).
+- **Absences:** sick leave applies at once and has no field for a note, so that nobody writes down a diagnosis. Everything else a member or manager enters
+  for themselves has to be approved by someone else; owners and administrators need no approval. Approved absences are not changed but cancelled and
+  entered again; to extend sick leave, add another one. Holiday left counts what is already planned until the end of the holiday year. The rules are in [API.md](API.md).
 - **Location stamps** only if the tenant allows them **and** the person ticks "Send location" (default: off). Without permission or reception the stamp is made without a location.
 - **Texts** only through keys from `i18n/messages` ([I18N.md](I18N.md)).
 

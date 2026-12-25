@@ -6,6 +6,7 @@
 import { Api } from "./api.js";
 import { I18n, negotiate } from "./i18n.js";
 import { h, icon, select, toast } from "./ui.js";
+import { absencesView } from "./views/absences.js";
 import { accountsView } from "./views/accounts.js";
 import { catalogView } from "./views/catalog.js";
 import { inviteView } from "./views/invite.js";
@@ -34,6 +35,7 @@ const ROUTES = [
   { hash: "#/", icon: "clock", label: "ui.nav.time", view: timeView, can: "track" },
   { hash: "#/timesheet", parent: "#/", label: "ui.timesheet.title", view: timesheetView, can: "track" },
   { hash: "#/account", parent: "#/", label: "ui.account.title", view: accountsView, can: "track" },
+  { hash: "#/absences", parent: "#/", label: "ui.absence.title", view: absencesView, can: "track" },
   { hash: "#/reports", icon: "chart", label: "ui.reports.title", view: reportsView, can: "track" },
   { hash: "#/projects", icon: "folder", label: "ui.projects.title", view: catalogView("projects"), can: "manageProjects" },
   { hash: "#/clients", parent: "#/projects", label: "ui.clients.title", view: catalogView("clients"), can: "manageProjects" },
