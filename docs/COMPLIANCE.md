@@ -21,19 +21,42 @@ ECJ C‑55/18 (CCOO, 2019): objective, reliable and accessible system.
 | Presentation to the labour inspectorate | export per period/person, checksum and audit verification |
 | Flexitime / balance records | working-time models, time accounts |
 
-### Rule checks (warnings, AZG/ARG defaults — configurable)
+### Rule checks (since 0.2.18)
 
-| Rule | Default |
-|------|---------|
-| Maximum daily working time | 12 h |
-| Maximum weekly working time | 60 h; average 48 h within the reference period |
-| Break | 30 min for working time > 6 h |
-| Daily rest period | 11 h |
-| Weekend rest | 36 h (ARG) |
-| Public holidays | statutory holidays AT (§ 7 ARG); further days, e.g. of a federal state, per organisation |
+Checked on 2026-12-25 against the versions in force of the
+[AZG](https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10008238) and the
+[ARG](https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10008541).
+The arithmetic is in `crates/server/src/labour.rs`.
 
-Violations are **not blocked** (reality must remain recordable) but
-flagged as a warning and shown in the report.
+| Rule | Default | Source | Can be set |
+|------|---------|--------|------------|
+| Maximum daily working time | 12 h | § 9 (1) AZG | 8 to 24 h |
+| Maximum weekly working time, Monday to Sunday | 60 h | § 9 (1), § 2 (1) AZG | 40 to 84 h |
+| Average weekly working time | 48 h in every period of 17 consecutive weeks | § 9 (4) AZG, ECJ C‑254/18, [labour inspectorate](https://www.arbeitsinspektion.gv.at/arbeitsschutz/arbeitszeit/arbeitszeit_arbeitsruhe/tagesarbeitszeit_wochenarbeitszeit_ueberstunden.html) | 17, 26 or 52 weeks |
+| Break for more than 6 h of work | 30 min, parts of at least 10 min | § 11 (1) and (5) AZG | 15 to 60 min or off (§ 26 (5) AZG) |
+| Daily rest period | 11 h | § 12 AZG | 8 to 24 h |
+| Weekly rest period | 36 h | §§ 3 to 5 ARG, § 12 (3) AZG | 24 to 48 h |
+| Work on Sundays | any | § 3 ARG | on or off, together with public holidays |
+| Work on statutory public holidays | after 6:00 | § 7 ARG | |
+
+How the rules are applied:
+
+- A working day lasts until the next rest period, also past midnight, and belongs to the day on which it begins. An interruption that is shorter than the rest period counts as one that is too short if it lasts at least 3 hours and work goes on on another calendar day; otherwise it is a break.
+- Lengths are compared in whole minutes, rounded in favour of what was recorded.
+- Breaks are only judged once the working day is over, weekly rest and average once the week is over. The other warnings appear at once.
+- A weekly rest period belongs to the week in which at least half of the demanded hours lie, so it may begin on Saturday evening or end on Monday morning.
+- In the average, days of holiday, sick and special leave count with the agreed hours (without a schedule 8 hours from Monday to Friday), time in lieu and public holidays with none. Of the two accepted ways of treating absences, meeting the limit with either one is enough ([WKO](https://www.wko.at/tourismus-freizeitwirtschaft/hotellerie/durchrechnung-der-hoechstarbeitszeit)); this is the more lenient one. Weeks before the first recorded one count as zero, so there is only a warning if the limit is exceeded for certain.
+- The basis is the one of the time accounts: time entries or stamps. Running timers and open stamps do not count, but they end a rest period.
+
+Violations are **not blocked** (reality must remain recordable) but flagged as a warning.
+
+**Not covered**, among others:
+
+- whether an exception applies: permitted Sunday and holiday work (§§ 10 to 18 ARG), extraordinary cases (§ 20 AZG), standby, shift work with varying rest periods
+- compensation for shortened rest (§ 12 (2) AZG, § 6 ARG), start of the weekend rest on Saturday at 13:00 (§ 3 (2) ARG)
+- limits of normal working time, overtime and surcharges, night work (§§ 12a to 12d AZG)
+- special rules for young people (KJBG), expectant and breastfeeding mothers (MSchG), drivers, hospitals (KA-AZG), bakeries and the public service
+- work for other employers or in other organisations of the installation (§ 2 (2) AZG)
 
 ## 2. GDPR
 

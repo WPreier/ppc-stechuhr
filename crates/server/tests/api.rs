@@ -1039,7 +1039,9 @@ async fn settings() {
     let r = e.org(&anna, "GET", "settings", Value::Null).await;
     let off = json!({ "location_stamping": false, "require_project": false, "require_task": false, "require_description": false,
                       "timer_reminder_hours": 10, "time_account_source": "entries", "public_holidays": "AT",
-                      "mail_enabled": false });
+                      "labour_rules": "AT", "max_daily_hours": 12, "max_weekly_hours": 60, "average_weeks": 17,
+                      "min_break_minutes": 30, "min_daily_rest_hours": 11, "min_weekly_rest_hours": 36,
+                      "warn_days_off": true, "mail_enabled": false });
     assert_eq!((r.status, &r.body), (200, &off));
     for who in [&anna, &lead] {
         check!(e.org(who, "PATCH", "settings", json!({ "require_project": true })).await, 403, "forbidden");
@@ -1498,5 +1500,160 @@ async fn absences_and_holidays() {
     check!(e.org(&lead, "POST", &remove, Value::Null).await, 403, "forbidden");
     assert_eq!(e.org(&boss, "POST", &remove, Value::Null).await.status, 204);
     check!(e.org(&boss, "POST", &remove, Value::Null).await, 404, "not_found");
+    e.audit_ok().await;
+}
+
+#[tokio::test]
+async fn working_time_warnings() {
+    let people = [
+        ("boss", Role::Owner),
+        ("lead", Role::Manager),
+        ("anna", Role::Member),
+        ("bert", Role::Member),
+        ("rita", Role::Accountant),
+        ("wall", Role::Kiosk),
+    ];
+    let mut e = Team::start(&people).await;
+    let (boss, lead, anna, bert, rita, wall) = (
+        e.login("boss").await,
+        e.login("lead").await,
+        e.login("anna").await,
+        e.login("bert").await,
+        e.login("rita").await,
+        e.login("wall").await,
+    );
+    let r = e.org(&boss, "GET", "members", Value::Null).await;
+    let id = |name: &str| {
+        let list = r.body["members"].as_array().unwrap();
+        list.iter().find(|m| m["name"] == name).unwrap()["user_id"].as_str().unwrap().to_owned()
+    };
+    let (anna_id, boss_id, wall_id) = (id("anna"), id("boss"), id("wall"));
+    let lines = |r: &Resp| {
+        let list = r.body["warnings"].as_array().unwrap_or_else(|| panic!("{}", r.body)).iter();
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        list.map(|w| format!("{} {} {} {}", text(&w["name"]), text(&w["day"]), text(&w["rule"]), w["minutes"]))
+            .collect::<Vec<_>>()
+    };
+
+    // --- From time entries, in the time zone of the person
+    let entry = |from: &str, to: &str| json!({ "start_at": from, "end_at": to });
+    for (from, to) in [
+        ("2026-03-02T06:00:00Z", "2026-03-02T18:30:00Z"),
+        ("2026-03-03T04:00:00Z", "2026-03-03T08:00:00Z"),
+        // Sunday from midnight on in Vienna, Saturday in UTC
+        ("2026-03-07T23:00:00Z", "2026-03-08T01:00:00Z"),
+        ("2026-04-06T08:00:00Z", "2026-04-06T09:00:00Z"),
+    ] {
+        e.create(&anna, "time-entries", entry(from, to)).await;
+    }
+    e.create(&bert, "time-entries", entry("2026-03-02T06:00:00Z", "2026-03-02T13:00:00Z")).await;
+    let voided = e.create(&bert, "time-entries", entry("2026-03-08T06:00:00Z", "2026-03-08T07:00:00Z")).await;
+    let void = format!("time-entries/{voided}/void");
+    assert_eq!(e.org(&bert, "POST", &void, json!({ "reason": "wrong day" })).await.status, 200);
+
+    let march = "warnings?from=2026-03-01&to=2026-03-31";
+    let own = [
+        "anna 2026-03-02 daily_max 750",
+        "anna 2026-03-02 break 0",
+        "anna 2026-03-03 daily_rest 570",
+        "anna 2026-03-08 sunday 120",
+    ];
+    let r = e.org(&anna, "GET", march, Value::Null).await;
+    assert_eq!(lines(&r), own);
+    assert_eq!((&r.body["warnings"][0]["limit_minutes"], &r.body["people"][0]["checked"]), (&json!(720), &json!(true)));
+    let everyone = [own[0], own[1], "bert 2026-03-02 break 0", own[2], own[3]];
+    let r = e.org(&rita, "GET", march, Value::Null).await;
+    assert_eq!((lines(&r), r.body["people"].as_array().unwrap().len()), (everyone.map(str::to_owned).to_vec(), 5));
+    let r = e.org(&lead, "GET", &format!("{march}&user_id={anna_id}"), Value::Null).await;
+    assert_eq!(lines(&r), own);
+    let r = e.org(&anna, "GET", "warnings?from=2026-04-01&to=2026-04-30", Value::Null).await;
+    assert_eq!(lines(&r), ["anna 2026-04-06 holiday 60"]);
+    assert_eq!(r.body["warnings"][0]["holiday"], "easter_monday");
+    let r = e.org(&lead, "GET", &format!("{march}&user_id={wall_id}"), Value::Null).await;
+    assert_eq!((r.status, &r.body["people"]), (200, &json!([])), "no kiosk");
+
+    check!(e.org(&bert, "GET", &format!("{march}&user_id={anna_id}"), Value::Null).await, 403, "forbidden");
+    check!(e.org(&wall, "GET", march, Value::Null).await, 403, "forbidden");
+    for (query, status, code) in [
+        ("", 400, "invalid_input"),
+        ("?from=2026-03-02&to=2026-03-01", 422, "invalid_range"),
+        ("?from=2026-01-01&to=2027-01-02", 422, "report_too_large"),
+        ("?from=2026-03-01&to=2026-03-02&user_id=x", 400, "invalid_input"),
+    ] {
+        check!(e.org(&lead, "GET", &format!("warnings{query}"), Value::Null).await, status, code);
+    }
+
+    // --- Limits of the tenant
+    let r = e.org(&anna, "GET", "settings", Value::Null).await;
+    let limits = ["max_daily_hours", "max_weekly_hours", "average_weeks", "min_break_minutes", "min_daily_rest_hours"];
+    assert_eq!(limits.map(|k| r.body[k].as_i64().unwrap()), [12, 60, 17, 30, 11]);
+    assert_eq!((&r.body["min_weekly_rest_hours"], &r.body["labour_rules"]), (&json!(36), &json!("AT")));
+    for bad in [
+        json!({ "max_daily_hours": 7 }),
+        json!({ "average_weeks": 18 }),
+        json!({ "min_break_minutes": 5 }),
+        json!({ "labour_rules": "DE" }),
+    ] {
+        check!(e.org(&boss, "PATCH", "settings", bad).await, 422, "invalid_value");
+    }
+    check!(e.org(&boss, "PATCH", "settings", json!({ "max_daily_hours": null })).await, 400, "invalid_json");
+    let change = json!({
+        "max_daily_hours": 13, "min_daily_rest_hours": 9, "min_break_minutes": null, "warn_days_off": false,
+    });
+    check!(e.org(&lead, "PATCH", "settings", change.clone()).await, 403, "forbidden");
+    let r = e.org(&boss, "PATCH", "settings", change).await;
+    assert_eq!((r.status, &r.body["min_break_minutes"], &r.body["max_weekly_hours"]), (200, &Value::Null, &json!(60)));
+    let r = e.org(&rita, "GET", march, Value::Null).await;
+    assert_eq!(lines(&r), [""; 0]);
+    let back =
+        json!({ "max_daily_hours": 12, "min_daily_rest_hours": 11, "min_break_minutes": 30, "warn_days_off": true });
+    assert_eq!(e.org(&boss, "PATCH", "settings", back).await.status, 200);
+
+    // --- People the acts do not apply to, oneself included
+    let person = format!("warnings/{anna_id}");
+    check!(e.org(&lead, "PATCH", &person, json!({ "checked": false })).await, 403, "forbidden");
+    check!(e.org(&boss, "PATCH", &person, json!({})).await, 400, "invalid_json");
+    let nobody = format!("warnings/{}", Uuid::now_v7());
+    check!(e.org(&boss, "PATCH", &nobody, json!({ "checked": false })).await, 404, "not_found");
+    let r = e.org(&boss, "PATCH", &person, json!({ "checked": false })).await;
+    assert_eq!((r.status, &r.body["checked"]), (200, &json!(false)));
+    assert_eq!(e.audit("membership.update").await["changes"]["labour_rules"], json!({ "from": true, "to": false }));
+    let r = e.org(&rita, "GET", march, Value::Null).await;
+    assert_eq!((lines(&r), &r.body["people"][0]["checked"]), (vec![everyone[2].to_owned()], &json!(false)));
+    assert_eq!(e.org(&boss, "PATCH", &person, json!({ "checked": true })).await.status, 200);
+    let mine = format!("warnings/{boss_id}");
+    assert_eq!(e.org(&boss, "PATCH", &mine, json!({ "checked": false })).await.status, 200);
+
+    // --- From the stamps: a night shift across the change to summer time, 11 hours of rest by the clock are 10
+    let stamp = |kind: &str, at: &str| {
+        format!(
+            "INSERT INTO clock_event (organization_id, id, user_id, kind, source, server_time)
+             VALUES ('{}', '{}', '{anna_id}', '{kind}', 'web', '{at}');",
+            e.org,
+            Uuid::now_v7()
+        )
+    };
+    let night = [
+        stamp("in", "2026-03-28T14:00:00Z"),
+        stamp("break_start", "2026-03-28T17:00:00Z"),
+        stamp("break_end", "2026-03-28T17:20:00Z"),
+        stamp("out", "2026-03-28T21:00:00Z"),
+        stamp("in", "2026-03-29T07:00:00Z"),
+        stamp("out", "2026-03-29T09:00:00Z"),
+        stamp("in", "2026-03-30T04:00:00Z"),
+    ];
+    e.t.psql("ppc_time", &night.concat());
+    assert_eq!(e.org(&boss, "PATCH", "settings", json!({ "time_account_source": "clock" })).await.status, 200);
+    let r = e.org(&anna, "GET", march, Value::Null).await;
+    assert_eq!(
+        lines(&r),
+        ["anna 2026-03-28 break 20", "anna 2026-03-29 daily_rest 600", "anna 2026-03-29 sunday 120"],
+        "work still going on does not count"
+    );
+
+    // --- Switched off
+    assert_eq!(e.org(&boss, "PATCH", "settings", json!({ "labour_rules": "none" })).await.status, 200);
+    let r = e.org(&anna, "GET", march, Value::Null).await;
+    assert_eq!((lines(&r), &r.body["labour_rules"]), (Vec::new(), &json!("none")));
     e.audit_ok().await;
 }

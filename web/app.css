@@ -968,7 +968,8 @@ dialog .tag-list {
   color: var(--soft);
 }
 
-.report .link {
+.report .link,
+.row-meta .link {
   min-block-size: 2rem;
   padding: 0;
   border: 0;
@@ -978,6 +979,24 @@ dialog .tag-list {
   text-align: start;
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+
+.limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  align-items: end;
+  gap: 0.75rem;
+  margin-block-start: 0.75rem;
+}
+
+.warnings ul {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warning-day {
+  font-weight: 600;
 }
 
 .weekdays {

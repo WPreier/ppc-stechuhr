@@ -12,6 +12,18 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.18] - 2026-12-25
+
+### Added
+
+- Warnings according to the Austrian Working Hours Act (AZG) and Rest Act (ARG): daily and weekly maximum, average of 48 hours in every period of 17 weeks, breaks, daily and weekly rest, work on Sundays and public holidays. They have a tab of their own and appear above the time entries of the week; nothing is blocked ([docs/COMPLIANCE.md](docs/COMPLIANCE.md)).
+- Organisation settings for the limits that a collective or works agreement may change. The check can be switched off for the organisation or for people the acts do not apply to.
+- `/orgs/{org}/warnings` and further fields in the settings ([docs/API.md](docs/API.md)).
+
+### Changed
+
+- Schema 0009: limits per organisation, check per member. It is switched on with the statutory values for everyone, also for the past. Older versions do not start with it.
+
 ## [0.2.17] - 2026-12-25
 
 ### Added

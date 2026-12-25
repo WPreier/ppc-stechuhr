@@ -1,12 +1,14 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Settings of a tenant: mandatory fields of time entries, location stamps, timer reminder, time account, public holidays.
+//! Settings of a tenant: mandatory fields of time entries, location stamps, timer reminder, time account, public holidays,
+//! working-time rules.
 
 use super::*;
 
 const COLUMNS: &str = "location_stamping, require_project, require_task, require_description,
-     timer_reminder_hours, time_account_source, public_holidays";
+     timer_reminder_hours, time_account_source, public_holidays, labour_rules, max_daily_hours, max_weekly_hours,
+     average_weeks, min_break_minutes, min_daily_rest_hours, min_weekly_rest_hours, warn_days_off";
 
 #[derive(Debug, Clone, Serialize)]
 pub(super) struct Settings {
@@ -21,6 +23,18 @@ pub(super) struct Settings {
     pub time_account_source: String,
     /// Statutory public holidays that apply: `AT` or `none`.
     pub public_holidays: String,
+    /// Working-time acts that are checked: `AT` or `none`.
+    pub labour_rules: String,
+    /// Limits for the warnings, see `labour`.
+    pub max_daily_hours: i16,
+    pub max_weekly_hours: i16,
+    pub average_weeks: i16,
+    /// `null` if breaks are not checked.
+    pub min_break_minutes: Option<i16>,
+    pub min_daily_rest_hours: i16,
+    pub min_weekly_rest_hours: i16,
+    /// Warn about work on Sundays and public holidays.
+    pub warn_days_off: bool,
 }
 
 /// With the information whether emails are sent at all: without M-Con the reminder has no effect.
@@ -40,6 +54,14 @@ impl Settings {
             timer_reminder_hours: r.get(4),
             time_account_source: r.get(5),
             public_holidays: r.get(6),
+            labour_rules: r.get(7),
+            max_daily_hours: r.get(8),
+            max_weekly_hours: r.get(9),
+            average_weeks: r.get(10),
+            min_break_minutes: r.get(11),
+            min_daily_rest_hours: r.get(12),
+            min_weekly_rest_hours: r.get(13),
+            warn_days_off: r.get(14),
         }
     }
 
@@ -73,6 +95,22 @@ struct SettingsPatch {
     time_account_source: Option<String>,
     #[serde(default, deserialize_with = "present")]
     public_holidays: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    labour_rules: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    max_daily_hours: Option<i16>,
+    #[serde(default, deserialize_with = "present")]
+    max_weekly_hours: Option<i16>,
+    #[serde(default, deserialize_with = "present")]
+    average_weeks: Option<i16>,
+    #[serde(default, deserialize_with = "present")]
+    min_break_minutes: Option<Option<i16>>,
+    #[serde(default, deserialize_with = "present")]
+    min_daily_rest_hours: Option<i16>,
+    #[serde(default, deserialize_with = "present")]
+    min_weekly_rest_hours: Option<i16>,
+    #[serde(default, deserialize_with = "present")]
+    warn_days_off: Option<bool>,
 }
 
 pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
@@ -89,7 +127,15 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
                         require_description = coalesce($5, require_description),
                         timer_reminder_hours = CASE WHEN $6 THEN $7 ELSE timer_reminder_hours END,
                         time_account_source = coalesce($8, time_account_source),
-                        public_holidays = coalesce($9, public_holidays), updated_at = now()
+                        public_holidays = coalesce($9, public_holidays),
+                        labour_rules = coalesce($10, labour_rules),
+                        max_daily_hours = coalesce($11, max_daily_hours),
+                        max_weekly_hours = coalesce($12, max_weekly_hours),
+                        average_weeks = coalesce($13, average_weeks),
+                        min_break_minutes = CASE WHEN $14 THEN $15 ELSE min_break_minutes END,
+                        min_daily_rest_hours = coalesce($16, min_daily_rest_hours),
+                        min_weekly_rest_hours = coalesce($17, min_weekly_rest_hours),
+                        warn_days_off = coalesce($18, warn_days_off), updated_at = now()
                  WHERE id = $1 RETURNING {COLUMNS}"
             ),
             &[
@@ -102,6 +148,15 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
                 &req.timer_reminder_hours.flatten(),
                 &req.time_account_source,
                 &req.public_holidays,
+                &req.labour_rules,
+                &req.max_daily_hours,
+                &req.max_weekly_hours,
+                &req.average_weeks,
+                &req.min_break_minutes.is_some(),
+                &req.min_break_minutes.flatten(),
+                &req.min_daily_rest_hours,
+                &req.min_weekly_rest_hours,
+                &req.warn_days_off,
             ],
         )
         .await?;

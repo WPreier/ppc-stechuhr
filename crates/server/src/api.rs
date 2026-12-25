@@ -40,6 +40,19 @@ macro_rules! day_no {
     };
 }
 
+/// Presence from the stamps as rows `user_id, zone, since, until`: from `in` or the end of a break to the
+/// next stamp, `until` is null while it is going on. `$1` is the tenant, `$2` the person or null for everyone.
+macro_rules! clock_spans {
+    () => {
+        "(SELECT * FROM (
+              SELECT c.user_id, c.kind, u.time_zone AS zone, c.server_time AS since,
+                     lead(c.server_time) OVER (PARTITION BY c.user_id ORDER BY c.server_time, c.id) AS until
+              FROM clock_event c JOIN app_user u ON u.id = c.user_id
+              WHERE c.organization_id = $1 AND ($2::uuid IS NULL OR c.user_id = $2)) stamps
+          WHERE kind IN ('in', 'break_end'))"
+    };
+}
+
 mod absences;
 mod accounts;
 mod catalog;
@@ -49,6 +62,7 @@ mod members;
 mod reports;
 mod reset;
 mod settings;
+mod warnings;
 
 use catalog::Kind as Catalog;
 
@@ -226,6 +240,8 @@ enum Route {
     Entitlements(Uuid, Uuid),
     EntitlementRemove(Uuid, Uuid, Uuid),
     LeaveBookings(Uuid, Uuid),
+    Warnings(Uuid),
+    WarningsPerson(Uuid, Uuid),
 }
 
 impl Route {
@@ -286,6 +302,8 @@ impl Route {
                     ["leave-accounts", u, "entitlements"] => Self::Entitlements(org, id(u)?),
                     ["leave-accounts", u, "entitlements", i, "remove"] => Self::EntitlementRemove(org, id(u)?, id(i)?),
                     ["leave-accounts", u, "bookings"] => Self::LeaveBookings(org, id(u)?),
+                    ["warnings"] => Self::Warnings(org),
+                    ["warnings", u] => Self::WarningsPerson(org, id(u)?),
                     _ => return None,
                 }
             }
@@ -308,7 +326,8 @@ impl Route {
             | Self::Accounts(_)
             | Self::Account(..)
             | Self::LeaveAccounts(_)
-            | Self::LeaveAccount(..) => GET,
+            | Self::LeaveAccount(..)
+            | Self::Warnings(_) => GET,
             Self::Clock(_)
             | Self::TimeEntries(_)
             | Self::Projects(_)
@@ -323,7 +342,8 @@ impl Route {
             | Self::Task(..)
             | Self::Client(..)
             | Self::Tag(..)
-            | Self::Member(..) => PATCH,
+            | Self::Member(..)
+            | Self::WarningsPerson(..) => PATCH,
             _ => POST,
         }
     }
@@ -581,6 +601,8 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::Entitlements(org, user) => absences::entitlement_create(ctx, &tx, &session, org, user).await,
         Route::EntitlementRemove(org, user, id) => absences::entitlement_remove(&tx, &session, org, user, id).await,
         Route::LeaveBookings(org, user) => absences::book(ctx, &tx, &session, org, user).await,
+        Route::Warnings(org) => warnings::list(ctx, &tx, &session, org).await,
+        Route::WarningsPerson(org, user) => warnings::person(ctx, &tx, &session, org, user).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;

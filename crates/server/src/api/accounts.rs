@@ -28,21 +28,19 @@ const ENTRIES_SQL: &str = concat!(
      GROUP BY 1, 2"
 );
 
-/// Seconds per person and day from the stamps: from `in` or the end of a break to the next stamp,
-/// split at midnight. Work that is still going on does not count.
+/// Seconds per person and day from the stamps, split at midnight. Work that is still going on does not count.
 const CLOCK_SQL: &str = concat!(
     "SELECT s.user_id, ",
     day_no!("d.day"),
     ", floor(sum(extract(epoch FROM least(s.until, (d.day + 1)::timestamp AT TIME ZONE s.zone)
                                   - greatest(s.since, d.day::timestamp AT TIME ZONE s.zone))))::bigint
-     FROM (SELECT c.user_id, c.kind, u.time_zone AS zone, c.server_time AS since,
-                  lead(c.server_time) OVER (PARTITION BY c.user_id ORDER BY c.server_time, c.id) AS until
-           FROM clock_event c JOIN app_user u ON u.id = c.user_id
-           WHERE c.organization_id = $1 AND ($2::uuid IS NULL OR c.user_id = $2)) s
+     FROM ",
+    clock_spans!(),
+    " s
      CROSS JOIN LATERAL (
          SELECT (s.since AT TIME ZONE s.zone)::date + i AS day
          FROM generate_series(0, (s.until AT TIME ZONE s.zone)::date - (s.since AT TIME ZONE s.zone)::date) i) d
-     WHERE s.kind IN ('in', 'break_end') AND s.until IS NOT NULL
+     WHERE s.until IS NOT NULL
      GROUP BY 1, 2"
 );
 
@@ -132,7 +130,7 @@ fn week_minutes(s: &Schedule) -> i64 {
     s.minutes.iter().map(|m| i64::from(*m)).sum()
 }
 
-async fn source(tx: &Transaction<'_>, org: Uuid) -> Result<String, ApiError> {
+pub(super) async fn source(tx: &Transaction<'_>, org: Uuid) -> Result<String, ApiError> {
     Ok(tx.query_one("SELECT time_account_source FROM organization WHERE id = $1", &[&org]).await?.get(0))
 }
 
