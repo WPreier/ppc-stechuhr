@@ -30,7 +30,7 @@ ECJ C‑55/18 (CCOO, 2019): objective, reliable and accessible system.
 | Break | 30 min for working time > 6 h |
 | Daily rest period | 11 h |
 | Weekend rest | 36 h (ARG) |
-| Public holidays | statutory holidays AT, extensible per federal state |
+| Public holidays | statutory holidays AT (§ 7 ARG); further days, e.g. of a federal state, per organisation |
 
 Violations are **not blocked** (reality must remain recordable) but
 flagged as a warning and shown in the report.
@@ -41,7 +41,7 @@ flagged as a warning and shown in the report.
 |-------|----------------|
 | Legal basis | Art. 6(1)(c) (legal obligation) for working time; project times (b)/(f) — document in the record of processing activities |
 | Data minimisation | no screenshots, no activity tracking; location stamp only when clocking in/out, opt-in per tenant (works agreement), own short deletion period |
-| Special categories | sick leave without a diagnosis; kiosk without biometrics |
+| Special categories | sick leave without a diagnosis or note, visible only to the person, owner, admin, manager and accounting; kiosk without biometrics |
 | Access / export (Art. 15, 20) | `GET /me/export` (JSON + CSV) |
 | Rectification (Art. 16) | traceable correction workflow |
 | Erasure (Art. 17) | automatic after the retention period; before that, restriction instead of deletion |

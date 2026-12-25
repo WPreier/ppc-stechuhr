@@ -1038,7 +1038,8 @@ async fn settings() {
     // --- Reading and changing
     let r = e.org(&anna, "GET", "settings", Value::Null).await;
     let off = json!({ "location_stamping": false, "require_project": false, "require_task": false, "require_description": false,
-                      "timer_reminder_hours": 10, "time_account_source": "entries", "mail_enabled": false });
+                      "timer_reminder_hours": 10, "time_account_source": "entries", "public_holidays": "AT",
+                      "mail_enabled": false });
     assert_eq!((r.status, &r.body), (200, &off));
     for who in [&anna, &lead] {
         check!(e.org(who, "PATCH", "settings", json!({ "require_project": true })).await, 403, "forbidden");
@@ -1142,7 +1143,8 @@ async fn time_accounts() {
     assert_eq!((&r.body["balance_seconds"], &r.body["closing_seconds"]), (&Value::Null, &Value::Null));
     assert_eq!(
         r.body["days"][0],
-        json!({ "day": "2026-03-02", "target_seconds": null, "actual_seconds": 32_400, "counted": false })
+        json!({ "day": "2026-03-02", "agreed_seconds": null, "target_seconds": null, "actual_seconds": 32_400,
+                "counted": false, "holiday": null, "absences": [] })
     );
 
     // --- Who may agree on hours
@@ -1264,5 +1266,237 @@ async fn time_accounts() {
     check!(e.org(&boss, "POST", &remove, Value::Null).await, 404, "not_found");
     let r = e.org(&anna, "GET", &week, Value::Null).await;
     assert_eq!((&r.body["target_seconds"], &r.body["days"][0]["target_seconds"]), (&json!(0), &Value::Null));
+    e.audit_ok().await;
+}
+
+#[tokio::test]
+async fn absences_and_holidays() {
+    let people = [
+        ("boss", Role::Owner),
+        ("lead", Role::Manager),
+        ("anna", Role::Member),
+        ("bert", Role::Member),
+        ("rita", Role::Accountant),
+        ("wall", Role::Kiosk),
+    ];
+    let mut e = Team::start(&people).await;
+    let (boss, lead, anna, bert, rita, wall) = (
+        e.login("boss").await,
+        e.login("lead").await,
+        e.login("anna").await,
+        e.login("bert").await,
+        e.login("rita").await,
+        e.login("wall").await,
+    );
+    let r = e.org(&boss, "GET", "members", Value::Null).await;
+    let id = |name: &str| {
+        let list = r.body["members"].as_array().unwrap();
+        list.iter().find(|m| m["name"] == name).unwrap()["user_id"].as_str().unwrap().to_owned()
+    };
+    let (anna_id, bert_id, lead_id, wall_id) = (id("anna"), id("bert"), id("lead"), id("wall"));
+    let off = |kind: &str, from: &str, to: &str| json!({ "kind": kind, "from": from, "to": to });
+    let with = |mut a: Value, more: Value| {
+        a.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        a
+    };
+
+    // --- Public holidays: statutory by default, further days off by the administration
+    let year = |r: &Resp| {
+        let list = r.body["holidays"].as_array().unwrap().iter();
+        list.map(|h| h["day"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    let r = e.org(&anna, "GET", "holidays?year=2026", Value::Null).await;
+    assert_eq!((r.status, year(&r).len()), (200, 13), "{}", r.body);
+    assert_eq!(
+        r.body["holidays"][2],
+        json!({ "day": "2026-04-06", "code": "easter_monday", "id": null, "name": null, "half_day": false })
+    );
+    for bad in ["", "?year=x", "?year=1999", "?year=2100"] {
+        check!(e.org(&anna, "GET", &format!("holidays{bad}"), Value::Null).await, 400, "invalid_input");
+    }
+    check!(e.org(&wall, "GET", "holidays?year=2026", Value::Null).await, 403, "forbidden");
+    let eve = |day: &str| json!({ "day": day, "name": " Christmas Eve ", "half_day": true });
+    check!(e.org(&lead, "POST", "holidays", eve("2025-12-24")).await, 403, "forbidden");
+    check!(e.org(&boss, "POST", "holidays", eve("2025-02-29")).await, 400, "invalid_input");
+    check!(e.org(&boss, "POST", "holidays", json!({ "day": "2025-12-24", "name": " " })).await, 422, "invalid_value");
+    let own = e.create(&boss, "holidays", eve("2025-12-24")).await;
+    check!(e.org(&boss, "POST", "holidays", eve("2025-12-24")).await, 409, "conflict");
+    let r = e.org(&anna, "GET", "holidays?year=2025", Value::Null).await;
+    assert_eq!(
+        r.body["holidays"][11],
+        json!({ "day": "2025-12-24", "code": null, "id": own, "name": "Christmas Eve", "half_day": true })
+    );
+
+    // --- Requests: the member asks, the manager decides
+    let r = e
+        .org(&anna, "POST", "absences", with(off("vacation", "2025-12-22", "2026-01-02"), json!({ "note": " Ski " })))
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    // 22, 23, half of the 24th, 29 to 31 December, 2 January
+    assert_eq!(
+        (&r.body["status"], &r.body["days"], &r.body["note"], &r.body["decided_by"]),
+        (&json!("requested"), &json!(6.5), &json!("Ski"), &Value::Null)
+    );
+    let leave = r.body["id"].as_str().unwrap().to_owned();
+    let path = |id: &str, what: &str| format!("absences/{id}/{what}");
+    check!(e.org(&anna, "POST", &path(&leave, "approve"), Value::Null).await, 403, "forbidden");
+    check!(e.org(&rita, "POST", &path(&leave, "approve"), Value::Null).await, 403, "forbidden");
+    check!(e.org(&bert, "POST", &path(&leave, "cancel"), Value::Null).await, 404, "not_found");
+    check!(e.org(&lead, "POST", &path(&Uuid::now_v7().to_string(), "approve"), Value::Null).await, 404, "not_found");
+    let r = e.org(&rita, "GET", "absences?status=requested", Value::Null).await;
+    assert_eq!((r.body["absences"].as_array().unwrap().len(), &r.body["absences"][0]["name"]), (1, &json!("anna")));
+    let r = e.org(&lead, "POST", &path(&leave, "approve"), Value::Null).await;
+    assert_eq!((r.status, &r.body["status"], &r.body["decided_by"]), (200, &json!("approved"), &json!("lead")));
+    check!(e.org(&lead, "POST", &path(&leave, "approve"), Value::Null).await, 409, "absence_closed");
+    check!(e.org(&lead, "POST", &path(&leave, "reject"), json!({ "reason": "too late" })).await, 409, "absence_closed");
+    check!(e.org(&anna, "POST", &path(&leave, "cancel"), Value::Null).await, 403, "forbidden");
+
+    let other = e.create(&anna, "absences", off("special", "2026-03-02", "2026-03-02")).await;
+    check!(e.org(&lead, "POST", &path(&other, "reject"), Value::Null).await, 422, "reason_required");
+    let r = e.org(&lead, "POST", &path(&other, "reject"), json!({ "reason": "fair that day" })).await;
+    assert_eq!((&r.body["status"], &r.body["decision_reason"]), (&json!("rejected"), &json!("fair that day")));
+    let other = e.create(&anna, "absences", off("time_in_lieu", "2026-03-02", "2026-03-02")).await;
+    let r = e.org(&anna, "POST", &path(&other, "cancel"), Value::Null).await;
+    assert_eq!((r.status, &r.body["status"]), (200, &json!("cancelled")), "own requests can be withdrawn");
+    assert_eq!(e.audit("absence.cancel").await["from_status"], "requested");
+
+    // --- Managers do not decide on their own time off, owners do
+    let mine = e.create(&lead, "absences", off("vacation", "2026-03-02", "2026-03-03")).await;
+    check!(e.org(&lead, "POST", &path(&mine, "approve"), Value::Null).await, 403, "forbidden");
+    let r = e.org(&boss, "POST", "absences", off("vacation", "2026-03-02", "2026-03-03")).await;
+    assert_eq!((&r.body["status"], &r.body["decided_by"]), (&json!("approved"), &json!("boss")));
+
+    // --- Input
+    let request = |b: Value| e.org(&anna, "POST", "absences", b);
+    check!(request(off("holiday", "2026-05-04", "2026-05-04")).await, 422, "invalid_value");
+    check!(request(off("vacation", "2026-05-04", "2026-05-03")).await, 422, "invalid_range");
+    check!(request(off("vacation", "2026-05-04", "2027-05-05")).await, 422, "invalid_value");
+    check!(request(off("vacation", "2026-05-04", "soon")).await, 400, "invalid_input");
+    check!(
+        request(with(off("vacation", "2026-05-04", "2026-05-05"), json!({ "half_day": true }))).await,
+        422,
+        "invalid_value"
+    );
+    check!(
+        request(with(off("sick", "2026-05-04", "2026-05-04"), json!({ "note": "flu" }))).await,
+        422,
+        "invalid_value"
+    );
+    check!(
+        request(with(off("sick", "2026-05-04", "2026-05-04"), json!({ "user_id": bert_id }))).await,
+        403,
+        "forbidden"
+    );
+    check!(request(off("vacation", "2026-01-02", "2026-01-09")).await, 409, "absence_overlap");
+    let kiosk = with(off("sick", "2026-05-04", "2026-05-04"), json!({ "user_id": wall_id }));
+    check!(e.org(&lead, "POST", "absences", kiosk).await, 422, "invalid_reference");
+
+    // --- Two half days fit on one day, a third does not
+    let half = |kind: &str| with(off(kind, "2026-05-04", "2026-05-04"), json!({ "half_day": true }));
+    e.create(&anna, "absences", half("vacation")).await;
+    e.create(&anna, "absences", half("special")).await;
+    check!(request(half("time_in_lieu")).await, 409, "absence_overlap");
+
+    // --- Time account: from Monday, 22 December 2025, 8 hours a day
+    let schedule = json!({ "valid_from": "2025-12-22", "minutes": [480, 480, 480, 480, 480, 0, 0] });
+    e.create(&boss, &format!("time-accounts/{anna_id}/schedules"), schedule).await;
+    let account = format!("time-accounts/{anna_id}?from=2025-12-22&to=2026-01-11");
+    let hours = |n: i64| json!(n * 3600);
+    let r = e.org(&anna, "GET", &account, Value::Null).await;
+    // Only 5, 7, 8 and 9 January are left: Epiphany is a holiday.
+    assert_eq!((&r.body["target_seconds"], &r.body["closing_seconds"]), (&hours(32), &hours(-32)), "{}", r.body);
+    let day = |r: &Resp, i: usize| r.body["days"][i].clone();
+    assert_eq!((&day(&r, 2)["agreed_seconds"], &day(&r, 2)["target_seconds"]), (&hours(8), &hours(0)));
+    assert_eq!(day(&r, 2)["holiday"]["name"], "Christmas Eve");
+    assert_eq!(day(&r, 2)["absences"], json!([{ "kind": "vacation", "half_day": false }]));
+    assert_eq!(day(&r, 3)["holiday"]["code"], "christmas");
+    assert_eq!((&day(&r, 14)["holiday"], &day(&r, 14)["target_seconds"]), (&Value::Null, &hours(8)));
+
+    // Sick leave applies at once; time in lieu leaves the target hours as they are.
+    let r = request(off("sick", "2026-01-05", "2026-01-07")).await;
+    assert_eq!((r.status, &r.body["status"], &r.body["days"]), (201, &json!("approved"), &json!(2.0)));
+    let sick = r.body["id"].as_str().unwrap().to_owned();
+    let lieu = with(off("time_in_lieu", "2026-01-08", "2026-01-08"), json!({ "user_id": anna_id }));
+    e.create(&lead, "absences", lieu).await;
+    let r = e.org(&anna, "GET", &account, Value::Null).await;
+    assert_eq!(r.body["target_seconds"], hours(16));
+    assert_eq!(day(&r, 17)["absences"][0]["kind"], "time_in_lieu");
+    let r = e.org(&rita, "GET", "time-accounts", Value::Null).await;
+    assert!(r.body["accounts"][0]["balance_seconds"].as_i64().unwrap() < 0, "the overview uses the same rules");
+
+    // --- Without statutory holidays
+    check!(e.org(&boss, "PATCH", "settings", json!({ "public_holidays": "DE" })).await, 422, "invalid_value");
+    assert_eq!(e.org(&boss, "PATCH", "settings", json!({ "public_holidays": "none" })).await.status, 200);
+    let r = e.org(&anna, "GET", "holidays?year=2025", Value::Null).await;
+    assert_eq!(year(&r), ["2025-12-24"]);
+    let r = e.org(&anna, "GET", &account, Value::Null).await;
+    assert_eq!(r.body["target_seconds"], hours(16), "25 and 26 December and 1 January are leave, 6 January sick");
+    assert_eq!(e.org(&boss, "PATCH", "settings", json!({ "public_holidays": "AT" })).await.status, 200);
+
+    // --- Leave account
+    let leave_account = format!("leave-accounts/{anna_id}");
+    let (entitlements, bookings) = (format!("{leave_account}/entitlements"), format!("{leave_account}/bookings"));
+    let r = e.org(&anna, "GET", &leave_account, Value::Null).await;
+    assert_eq!((r.status, &r.body["year"]), (200, &Value::Null));
+    let grant = |from: &str, days: f64| json!({ "valid_from": from, "days": days });
+    let book = |days: f64| json!({ "day": "2025-01-01", "days": days, "reason": "brought along" });
+    for who in [&anna, &lead, &rita] {
+        check!(e.org(who, "POST", &entitlements, grant("2025-01-01", 25.0)).await, 403, "forbidden");
+        check!(e.org(who, "POST", &bookings, book(1.0)).await, 403, "forbidden");
+    }
+    for bad in [-1.0, 0.25, 100.5, 1e300] {
+        check!(e.org(&boss, "POST", &entitlements, grant("2025-01-01", bad)).await, 422, "invalid_value");
+    }
+    check!(e.org(&boss, "POST", &bookings, book(0.0)).await, 422, "invalid_value");
+    let b = json!({ "day": "2099-01-01", "days": 1, "reason": "too early" });
+    check!(e.org(&boss, "POST", &bookings, b).await, 422, "in_future");
+    e.create(&boss, &entitlements, grant("2025-01-01", 20.0)).await;
+    e.create(&boss, &entitlements, grant("2025-01-01", 25.0)).await;
+    assert_eq!(e.audit("leave_entitlement.create").await["replaced_days"], 20.0);
+    e.create(&boss, &bookings, book(3.5)).await;
+    let r = e.org(&anna, "GET", &leave_account, Value::Null).await;
+    let y = &r.body["year"];
+    let sum = |y: &Value, names: &[&str]| names.iter().map(|n| y[format!("{n}_days")].as_f64().unwrap()).sum::<f64>();
+    assert_eq!(
+        sum(y, &["left"]),
+        sum(y, &["carried", "granted", "booked"]) - sum(y, &["taken", "planned"]),
+        "{}",
+        r.body
+    );
+    assert_eq!((&y["granted_days"], &r.body["bookings"][0]["days"]), (&json!(25.0), &json!(3.5)));
+    let list = e.org(&rita, "GET", "leave-accounts", Value::Null).await;
+    let accounts = list.body["accounts"].as_array().unwrap();
+    assert_eq!((accounts.len(), &accounts[0]["year"]), (5, y), "no kiosk, same numbers");
+    check!(e.org(&anna, "GET", "leave-accounts", Value::Null).await, 403, "forbidden");
+    check!(e.org(&anna, "GET", &format!("leave-accounts/{bert_id}"), Value::Null).await, 403, "forbidden");
+
+    // --- Four days of sickness during leave give the leave back
+    let days_of = |r: &Resp, id: &str| {
+        let list = r.body["absences"].as_array().unwrap().iter();
+        list.clone().find(|a| a["id"] == id).map(|a| a["days"].clone())
+    };
+    e.create(&anna, "absences", off("sick", "2025-12-29", "2025-12-31")).await;
+    let r = e.org(&anna, "GET", "absences?from=2026-01-02&to=2026-01-02", Value::Null).await;
+    assert_eq!(days_of(&r, &leave), Some(json!(6.5)), "three days are not enough: {}", r.body);
+    e.create(&anna, "absences", off("sick", "2026-01-01", "2026-01-01")).await;
+    let r = e.org(&anna, "GET", "absences?from=2026-01-02&to=2026-01-02", Value::Null).await;
+    assert_eq!(days_of(&r, &leave), Some(json!(3.5)));
+
+    // --- Who sees what; corrections
+    let r = e.org(&bert, "GET", "absences", Value::Null).await;
+    assert_eq!(r.body["absences"], json!([]), "members see only their own");
+    check!(e.org(&bert, "GET", &format!("absences?user_id={anna_id}"), Value::Null).await, 403, "forbidden");
+    check!(e.org(&wall, "GET", "absences", Value::Null).await, 403, "forbidden");
+    let r = e.org(&rita, "GET", &format!("absences?user_id={lead_id}"), Value::Null).await;
+    assert_eq!(r.body["absences"].as_array().unwrap().len(), 1);
+    check!(e.org(&lead, "POST", &path(&sick, "cancel"), Value::Null).await, 422, "reason_required");
+    let r = e.org(&lead, "POST", &path(&sick, "cancel"), json!({ "reason": "was at work" })).await;
+    assert_eq!(r.body["status"], "cancelled", "{}", r.body);
+    let r = e.org(&anna, "GET", &account, Value::Null).await;
+    assert_eq!(r.body["target_seconds"], hours(32));
+    let remove = format!("holidays/{own}/remove");
+    check!(e.org(&lead, "POST", &remove, Value::Null).await, 403, "forbidden");
+    assert_eq!(e.org(&boss, "POST", &remove, Value::Null).await.status, 204);
+    check!(e.org(&boss, "POST", &remove, Value::Null).await, 404, "not_found");
     e.audit_ok().await;
 }

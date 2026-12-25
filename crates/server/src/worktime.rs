@@ -26,6 +26,8 @@ pub struct Account {
     pub schedules: Vec<Schedule>,
     /// Seconds worked per day.
     pub actual: BTreeMap<Day, i64>,
+    /// Halves of a day by which holidays and absences reduce the target hours, 1 or 2.
+    pub off: BTreeMap<Day, i32>,
     /// Seconds booked by hand per day, positive or negative.
     pub booked: BTreeMap<Day, i64>,
     /// The current day: it is still under way and does not count yet.
@@ -36,7 +38,9 @@ pub struct Account {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DayLine {
     pub day: Day,
-    /// `None` before the account begins.
+    /// By the schedule alone; `None` before the account begins.
+    pub agreed: Option<i64>,
+    /// `agreed` without holidays and absences.
     pub target: Option<i64>,
     pub actual: i64,
     /// Whether target and actual hours are part of the balance.
@@ -62,14 +66,16 @@ impl Account {
     /// The schedule in force on a day.
     #[must_use]
     pub fn schedule(&self, day: Day) -> Option<&Schedule> {
-        self.schedules.iter().rev().find(|s| s.from <= day)
+        schedule_on(&self.schedules, day)
     }
 
     #[must_use]
     pub fn line(&self, day: Day) -> DayLine {
-        let target = self.schedule(day).map(|s| i64::from(s.minutes[weekday(day)]) * 60);
+        let agreed = self.schedule(day).map(|s| i64::from(s.minutes[weekday(day)]) * 60);
+        let off = self.off.get(&day).copied().unwrap_or(0);
+        let target = agreed.map(|a| a * i64::from(2 - off) / 2);
         let actual = self.actual.get(&day).copied().unwrap_or(0);
-        DayLine { day, target, actual, counted: target.is_some() && day < self.today }
+        DayLine { day, agreed, target, actual, counted: target.is_some() && day < self.today }
     }
 
     /// Sums from `from` to `to`, both included. Only days that count, but all bookings.
@@ -95,15 +101,21 @@ impl Account {
     }
 }
 
+/// The schedule in force on a day; `schedules` in ascending order of `from`.
+#[must_use]
+pub fn schedule_on(schedules: &[Schedule], day: Day) -> Option<&Schedule> {
+    schedules.iter().rev().find(|s| s.from <= day)
+}
+
 /// Monday is 0.
 #[must_use]
 pub fn weekday(day: Day) -> usize {
     usize::try_from((day + 5).rem_euclid(7)).unwrap_or(0)
 }
 
-/// `YYYY-MM-DD` of a day from the year 2000 on.
+/// Year, month and day of the month.
 #[must_use]
-pub fn iso(day: Day) -> String {
+pub fn civil(day: Day) -> (i32, i32, i32) {
     // Years run from March to February here, so that the leap day comes last (1 March 2000 is day 60).
     let days = day - 60;
     let era = days.div_euclid(146_097);
@@ -113,7 +125,34 @@ pub fn iso(day: Day) -> String {
     let month = (5 * in_year + 2) / 153;
     let dom = in_year - (153 * month + 2) / 5 + 1;
     let (month, next) = if month < 10 { (month + 3, 0) } else { (month - 9, 1) };
-    format!("{:04}-{month:02}-{dom:02}", 2000 + era * 400 + year + next)
+    (2000 + era * 400 + year + next, month, dom)
+}
+
+/// Number of a day; days beyond the end of a month run on into the next one.
+#[must_use]
+pub fn day_of(year: i32, month: i32, day: i32) -> Day {
+    // As in `civil`: years begin in March.
+    let (year, month) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let y = year - 2000;
+    365 * y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + (153 * month + 2) / 5 + day - 1 + 60
+}
+
+/// `YYYY-MM-DD`
+#[must_use]
+pub fn iso(day: Day) -> String {
+    let (year, month, day) = civil(day);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Reads `YYYY-MM-DD`; `None` if there is no such day.
+#[must_use]
+pub fn parse(text: &str) -> Option<Day> {
+    if text.len() != 10 {
+        return None;
+    }
+    let mut parts = text.split('-').map(|p| p.parse().ok());
+    let day = day_of(parts.next()??, parts.next()??, parts.next()??);
+    (iso(day) == text).then_some(day)
 }
 
 #[cfg(test)]
@@ -135,6 +174,16 @@ mod tests {
             (36_524, "2099-12-31", 3),
         ] {
             assert_eq!((iso(day).as_str(), weekday(day)), (text, wd), "{day}");
+            assert_eq!(parse(text), Some(day));
+        }
+        for day in -80_000..80_000 {
+            let (y, m, d) = civil(day);
+            assert_eq!(day_of(y, m, d), day);
+        }
+        for text in
+            ["2026-02-29", "2026-13-01", "2026-1-01", "2026-01-00", "2026-01-01-01", "now", "", "99999999999-01-01"]
+        {
+            assert_eq!(parse(text), None, "{text}");
         }
     }
 
@@ -148,6 +197,7 @@ mod tests {
                 Schedule { from: MONDAY + 7, minutes: [240, 240, 240, 240, 240, 0, 0] },
             ],
             actual: [(MONDAY, 5 * HOUR), (MONDAY + 1, 9 * HOUR), (MONDAY + 5, 2 * HOUR), (MONDAY + 7, 3 * HOUR)].into(),
+            off: BTreeMap::new(),
             booked: [(MONDAY - 30, 10 * HOUR), (MONDAY + 7, -HOUR)].into(),
             today: MONDAY + 8,
         }
@@ -165,6 +215,17 @@ mod tests {
         assert!(!line(8).counted, "today is still under way");
         let week = a.totals(MONDAY, MONDAY + 6);
         assert_eq!(week, Totals { target: 30 * HOUR + HOUR / 2, actual: 11 * HOUR, booked: 0 });
+    }
+
+    #[test]
+    fn holidays_and_absences_reduce_the_target() {
+        let a = Account { off: [(MONDAY + 1, 2), (MONDAY + 4, 1), (MONDAY + 5, 2)].into(), ..account() };
+        let line = |d| (a.line(MONDAY + d).agreed, a.line(MONDAY + d).target);
+        assert_eq!(line(1), (Some(8 * HOUR), Some(0)));
+        assert_eq!(line(4), (Some(13 * HOUR / 2), Some(13 * HOUR / 4)));
+        assert_eq!(line(5), (Some(0), Some(0)));
+        // Work on a holiday counts in full.
+        assert_eq!(a.balance(MONDAY + 1), Some(19 * HOUR));
     }
 
     #[test]

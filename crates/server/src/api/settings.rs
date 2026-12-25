@@ -1,12 +1,12 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-//! Settings of a tenant: mandatory fields of time entries, location stamps, timer reminder, time account.
+//! Settings of a tenant: mandatory fields of time entries, location stamps, timer reminder, time account, public holidays.
 
 use super::*;
 
 const COLUMNS: &str = "location_stamping, require_project, require_task, require_description,
-     timer_reminder_hours, time_account_source";
+     timer_reminder_hours, time_account_source, public_holidays";
 
 #[derive(Debug, Clone, Serialize)]
 pub(super) struct Settings {
@@ -19,6 +19,8 @@ pub(super) struct Settings {
     pub timer_reminder_hours: Option<i16>,
     /// What target hours are compared with: `entries` or `clock`.
     pub time_account_source: String,
+    /// Statutory public holidays that apply: `AT` or `none`.
+    pub public_holidays: String,
 }
 
 /// With the information whether emails are sent at all: without M-Con the reminder has no effect.
@@ -37,6 +39,7 @@ impl Settings {
             require_description: r.get(3),
             timer_reminder_hours: r.get(4),
             time_account_source: r.get(5),
+            public_holidays: r.get(6),
         }
     }
 
@@ -68,6 +71,8 @@ struct SettingsPatch {
     timer_reminder_hours: Option<Option<i16>>,
     #[serde(default, deserialize_with = "present")]
     time_account_source: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    public_holidays: Option<String>,
 }
 
 pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid) -> ApiResult {
@@ -83,7 +88,8 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
                         require_project = coalesce($3, require_project), require_task = coalesce($4, require_task),
                         require_description = coalesce($5, require_description),
                         timer_reminder_hours = CASE WHEN $6 THEN $7 ELSE timer_reminder_hours END,
-                        time_account_source = coalesce($8, time_account_source), updated_at = now()
+                        time_account_source = coalesce($8, time_account_source),
+                        public_holidays = coalesce($9, public_holidays), updated_at = now()
                  WHERE id = $1 RETURNING {COLUMNS}"
             ),
             &[
@@ -95,6 +101,7 @@ pub(super) async fn update(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org
                 &req.timer_reminder_hours.is_some(),
                 &req.timer_reminder_hours.flatten(),
                 &req.time_account_source,
+                &req.public_holidays,
             ],
         )
         .await?;

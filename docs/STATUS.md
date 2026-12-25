@@ -39,6 +39,7 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 | Weekly timesheet | table project/task × day in the web interface on top of the existing API; hours become entries in free time | Node; browser flows checked with a script outside CI |
 | Email through M-Con | invitation, forgotten password, reminder of a running timer; encrypted outbox with retries, delivery reports; off until configured; schema 0006 | unit + E2E against a replica (also TLS); checked with M-Con 0.2.9 without sending outside CI |
 | Target hours and time account | schedules per person from a day on, balance, immutable bookings, overview for managers; from time entries or stamps; schema 0007 | unit + E2E + Node; browser flows checked with a script outside CI |
+| Absences and public holidays | requests with approval, sick leave, time in lieu, special leave, leave account, statutory holidays AT and own days off; they reduce the target hours; schema 0008 | unit + E2E + Node; browser flows and the upgrade from 0.2.16 checked with a script outside CI |
 | Organisation settings | mandatory fields for time entries, location stamps; page for owner and admin; schema 0005 | E2E; browser flows checked with a script outside CI |
 
 ## Open in phase 1

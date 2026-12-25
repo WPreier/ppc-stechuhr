@@ -12,6 +12,20 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.17] - 2026-12-25
+
+### Added
+
+- Absences on a tab next to the time account: request holiday, time in lieu or special leave, report sick leave, half days included. Managers approve or reject with a reason and enter absences for others; owners and administrators need no approval ([docs/WEB.md](docs/WEB.md)).
+- Holiday entitlement per person and year, with holiday left, taken and planned; days can be booked by hand, for example those brought along.
+- The statutory public holidays of Austria are entered; organisations can switch them off and add their own days off, whole or half.
+- `/orgs/{org}/absences`, `/orgs/{org}/leave-accounts`, `/orgs/{org}/holidays` and `public_holidays` in the settings ([docs/API.md](docs/API.md)).
+
+### Changed
+
+- Time account: public holidays and approved absences reduce the target hours, also for the past; time in lieu lowers the balance. Whoever offset holidays or absences by a booking until now has to take it back with a counter-booking.
+- Schema 0008: absences, holiday entitlement and bookings, own days off. Older versions do not start with it.
+
 ## [0.2.16] - 2026-12-25
 
 ### Added
