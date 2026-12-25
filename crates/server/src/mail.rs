@@ -15,6 +15,7 @@ use tokio::sync::watch;
 use tokio_postgres::{GenericClient, Transaction};
 use uuid::Uuid;
 
+use crate::api::budgets::{self, Notice};
 use crate::crypto::{CryptoError, DataKey};
 use crate::db::{self, DbError};
 use crate::http::AppState;
@@ -24,13 +25,15 @@ use crate::report;
 
 /// How often the task looks for due messages.
 const POLL: Duration = Duration::from_secs(5);
-/// How often it looks for forgotten timers and cleans up, in rounds of `POLL`.
+/// How often it looks for forgotten timers and budgets running out and cleans up, in rounds of `POLL`.
 const SCAN_ROUNDS: u32 = 12;
 /// A claimed message is taken up again after this time if the service stopped in between.
 /// Longer than one attempt can take.
 const CLAIM_SECS: i32 = 60;
 /// A reminder that could not be sent for this long is out of date.
 const REMINDER_MINUTES: i32 = 120;
+/// The same for news about a budget.
+const BUDGET_MINUTES: i32 = 24 * 60;
 /// How long the delivery status is kept.
 const KEEP_DAYS: i32 = 90;
 
@@ -47,6 +50,7 @@ pub enum Kind {
     Invitation,
     PasswordReset,
     TimerReminder,
+    Budget,
 }
 
 impl Kind {
@@ -55,6 +59,7 @@ impl Kind {
             Self::Invitation => "invitation",
             Self::PasswordReset => "password_reset",
             Self::TimerReminder => "timer_reminder",
+            Self::Budget => "budget",
         }
     }
 }
@@ -117,6 +122,29 @@ pub fn timer_reminder(lang: Lang, name: &str, organization: &str, date: &str, ti
         lang,
         message(lang, "mail.timer.subject", &args),
         &[message(lang, "mail.greeting", &args), message(lang, "mail.timer.text", &args), link.to_owned()],
+    )
+}
+
+#[must_use]
+pub(crate) fn budget(lang: Lang, name: &str, organization: &str, notice: &Notice, link: &str) -> Message {
+    let text = |value: i64| match notice.currency {
+        Some(_) => report::money(value, lang),
+        None => report::hours(value, 2, lang),
+    };
+    let unit = notice.currency.as_deref().unwrap_or("h");
+    let args = [
+        ("name", plain(name)),
+        ("organization", plain(organization)),
+        ("project", plain(&notice.project)),
+        ("percent", notice.usage.percent().to_string()),
+        ("used", format!("{} {unit}", text(notice.usage.used))),
+        ("budget", format!("{} {unit}", text(notice.usage.budget))),
+    ];
+    compose(
+        Kind::Budget,
+        lang,
+        message(lang, "mail.budget.subject", &args),
+        &[message(lang, "mail.greeting", &args), message(lang, "mail.budget.text", &args), link.to_owned()],
     )
 }
 
@@ -230,7 +258,7 @@ pub async fn run(state: Arc<AppState>, mut stop: watch::Receiver<bool>) {
     }
 }
 
-/// One round: optionally look for forgotten timers, then send everything that is due.
+/// One round: optionally look for forgotten timers and budgets running out, then send everything that is due.
 pub async fn work(state: &AppState, scan: bool) -> Result<(), MailError> {
     let runtime = state.runtime.load_full();
     let (Some(mailer), Some(pool)) = (&runtime.mail, &state.pool) else { return Ok(()) };
@@ -240,6 +268,7 @@ pub async fn work(state: &AppState, scan: bool) -> Result<(), MailError> {
     if scan {
         clean_up(client).await?;
         remind(client, key, mailer).await?;
+        budgets_running_out(client, key, mailer).await?;
     }
     while let Some(due) = claim(client).await? {
         let result = match key.open(&due.sealed, due.id.as_bytes()) {
@@ -400,6 +429,35 @@ async fn remind(client: &mut tokio_postgres::Client, key: &DataKey, mailer: &Mai
     Ok(())
 }
 
+/// Tells everyone who manages projects about budgets that have reached a threshold.
+async fn budgets_running_out(
+    client: &mut tokio_postgres::Client,
+    key: &DataKey,
+    mailer: &Mailer,
+) -> Result<(), MailError> {
+    let tx = client.transaction().await?;
+    as_worker(&tx).await?;
+    let orgs = tx.query("SELECT id, name FROM organization WHERE status = 'active' AND budget_mail", &[]).await?;
+    tx.commit().await?;
+    for row in orgs {
+        let (org, organization): (Uuid, String) = (row.get(0), row.get(1));
+        let tx = client.transaction().await?;
+        db::set_tenant(&tx, org).await?;
+        let notices = budgets::due(&tx, org).await?;
+        let recipients = if notices.is_empty() { Vec::new() } else { budgets::recipients(&tx, org).await? };
+        let link = format!("{}/#/budgets", mailer.public_url);
+        for notice in &notices {
+            for r in recipients.iter().filter(|r| notice.concerns(r)) {
+                let lang = Lang::from_tag(&r.locale).unwrap_or_else(Lang::fallback);
+                let msg = budget(lang, &r.name, &organization, notice, &link);
+                enqueue(&tx, key, mailer, Some(org), Uuid::now_v7(), &r.email, &msg, BUDGET_MINUTES).await?;
+            }
+        }
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,6 +481,14 @@ mod tests {
             let r = password_reset(lang, "Eva", "https://t/#/reset/1", 60);
             assert!(r.text.contains("60") && !r.text.contains('{'), "{r:?}");
             let t = timer_reminder(lang, "Eva", "PPC", "2026-12-25", "08:00", "https://t/");
+            let notice = Notice {
+                project: "Web\nBcc: x".into(),
+                usage: budgets::Usage { budget: 100_000, used: 82_550 },
+                currency: Some("EUR".into()),
+            };
+            let b = budget(lang, "Eva", "PPC", &notice, "https://t/#/budgets");
+            assert!(!b.subject.contains(['\n', '{']) && b.subject.contains("82"), "{b:?}");
+            assert!(b.text.contains("50 EUR") && !b.text.contains('{'), "{b:?}");
             assert!(t.text.contains("08:00") && !t.text.contains('{'), "{t:?}");
         }
     }

@@ -470,6 +470,79 @@ async fn reminder_of_a_running_timer() {
 }
 
 #[tokio::test]
+async fn budgets_running_out() {
+    let mut e = Env::start(true).await;
+    admin::add_user(&mut e.o, e.org, "lead@ppc.at", "lead", Role::Manager, Some(PW)).await.unwrap();
+    let (boss, anna, lead) = (e.login("boss").await, e.login("anna").await, e.login("lead").await);
+    for who in [&boss, &lead] {
+        assert_eq!(e.call("PATCH", "me", Some(who), json!({ "locale": "en-IE" }), "").await.status, 200);
+    }
+    let r = e.org(&boss, "POST", "projects", json!({ "name": "Web" })).await;
+    let web = r.body["id"].as_str().unwrap().to_owned();
+    let budget = format!("budgets/{web}");
+    let work = async |day: u8, hours: u8| {
+        let r = e
+            .org(
+                &anna,
+                "POST",
+                "time-entries",
+                json!({ "start_at": format!("2026-03-{day:02}T06:00:00Z"), "end_at": format!("2026-03-{day:02}T{:02}:00:00Z", 6 + hours),
+                        "project_id": web, "billable": true }),
+            )
+            .await;
+        assert_eq!(r.status, 201, "{}", r.body);
+    };
+    /// Addresses and subjects of what was sent, in the order of the addresses.
+    async fn sent(e: &Env) -> Vec<(String, String)> {
+        e.work(true).await;
+        let mut list: Vec<_> = e
+            .mcon
+            .take()
+            .iter()
+            .map(|m| (m.body["to"][0].as_str().unwrap().into(), m.body["subject"].as_str().unwrap().into()))
+            .collect();
+        list.sort();
+        list
+    }
+    let both = |percent: u32| {
+        ["boss@ppc.at", "lead@ppc.at"].map(|to| (to.to_owned(), format!("{percent}% of the budget of Web used")))
+    };
+
+    assert_eq!(e.org(&boss, "PATCH", &budget, json!({ "minutes": 600 })).await.status, 200);
+    work(2, 7).await;
+    assert!(sent(&e).await.is_empty(), "below the threshold");
+    work(3, 1).await;
+    e.work(true).await;
+    let mails = e.mcon.take();
+    assert_eq!(mails.len(), 2, "whoever manages projects, not anna and bert");
+    assert!(mails.iter().all(|m| m.text().contains("8.00 h of 10.00 h") && m.text().contains("/#/budgets")));
+    assert!(sent(&e).await.is_empty(), "once per threshold");
+    work(4, 3).await;
+    assert_eq!(sent(&e).await, both(110));
+
+    // --- A larger budget is a new one; passing both thresholds at once is one message
+    e.org(&boss, "PATCH", &budget, json!({ "minutes": 780 })).await;
+    assert_eq!(sent(&e).await, both(84));
+    e.org(&boss, "PATCH", &budget, json!({ "minutes": 60 })).await;
+    assert_eq!(sent(&e).await, both(1100));
+
+    // --- Amounts only go to those who may see them
+    let rate = json!({ "kind": "hourly", "scope": "organization", "valid_from": "2026-01-01", "cents": 10_000 });
+    assert_eq!(e.org(&boss, "POST", "rates", rate).await.status, 201);
+    e.org(&boss, "PATCH", &budget, json!({ "minutes": null, "cents": 120_000 })).await;
+    e.work(true).await;
+    let m = e.mcon.one();
+    assert_eq!(m.body["to"], json!(["boss@ppc.at"]));
+    assert!(m.text().contains("1100.00 EUR of 1200.00 EUR"), "{}", m.text());
+
+    // --- The organisation decides
+    e.org(&boss, "PATCH", "settings", json!({ "budget_mail": false })).await;
+    e.org(&boss, "PATCH", &budget, json!({ "minutes": 120 })).await;
+    assert!(sent(&e).await.is_empty(), "switched off");
+    e.audit_ok().await;
+}
+
+#[tokio::test]
 async fn the_outbox_is_separated_by_tenant() {
     let e = Env::start(true).await;
     let boss = e.login("boss").await;

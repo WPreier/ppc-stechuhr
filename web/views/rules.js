@@ -1,7 +1,7 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-/** Rules of the organisation: working week, days off, absences, time account, limits, approval, record, rights. */
+/** Rules of the organisation: working week, days off, absences, time account, limits, approval, record, budgets, rights. */
 
 import { MONDAY, addDays, clockTime, duration } from "../time.js";
 import { parseHours } from "../timesheet.js";
@@ -108,6 +108,8 @@ export async function rulesView(app, signal) {
 
   const minutes = [15, 20, 25, 30, 45, 60];
   if (saved.min_break_minutes && !minutes.includes(saved.min_break_minutes)) minutes.push(saved.min_break_minutes);
+  const percents = [50, 60, 70, 75, 80, 85, 90, 95];
+  if (saved.budget_warn_percent && !percents.includes(saved.budget_warn_percent)) percents.push(saved.budget_warn_percent);
   /** Two labels name a limit that is set right beside them. */
   const averageLabel = h("span", {});
   const breakLabel = h("span", {});
@@ -222,6 +224,15 @@ export async function rulesView(app, signal) {
         t("ui.record.title"),
         box("record_signatures", t("ui.rules.signatures")),
         box("record_absence_kinds", t("ui.rules.record_kinds")),
+      ),
+      card(
+        "budgets",
+        t("ui.budget.title"),
+        choice("budget_warn_percent", t("ui.rules.budget_warn"), [...percents.map((n) => [n, app.i18n.number(n / 100, { style: "percent" })]), [null, t("ui.org.reminder_off")]]),
+        box("budget_billable_only", t("ui.rules.budget_billable")),
+        box("budgets_public", t("ui.rules.budgets_public")),
+        // Without M-Con it would promise something that does not happen.
+        saved.mail_enabled && box("budget_mail", t("ui.rules.budget_mail")),
       ),
       card("rights", t("ui.rules.rights"), h("p", {}, t("ui.rules.rights_hint")), rights),
     ),

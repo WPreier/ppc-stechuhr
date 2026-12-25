@@ -12,6 +12,21 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.23] - 2026-12-25
+
+### Added
+
+- Budgets per project on a tab next to the reports: hours, an amount or both, for the whole project or anew every month or year, optionally counting only from a day on. Bars show what is used and what is left; the list of projects names the percentage and sets budgets as well ([docs/WEB.md](docs/WEB.md)).
+- Budgets are marked as almost used up from 80 % on and as used up from 100 % on. If email is set up, everyone who manages projects gets a message for each. A budget blocks nothing.
+- Rules for budgets per organisation: the percentage, whether only billable hours count, whether members see the budgets in hours, emails on or off ([docs/API.md](docs/API.md#settings)).
+- Budgets as an amount are only visible to those who see amounts ([docs/SECURITY.md](docs/SECURITY.md)).
+- `/orgs/{org}/budgets` ([docs/API.md](docs/API.md)).
+
+### Changed
+
+- `/me` can name the right `view_budgets`.
+- Schema 0013: budgets. Older versions do not start with it.
+
 ## [0.2.22] - 2026-12-25
 
 ### Added

@@ -201,10 +201,10 @@ const CONDITIONS: &str = "
       AND ($8::boolean IS NULL OR e.billable = $8)";
 
 /// Whole seconds per entry, so that the lines of a report add up to its total.
-const SECONDS: &str = "floor(extract(epoch FROM e.end_at - e.start_at))::bigint";
+pub(super) const SECONDS: &str = "floor(extract(epoch FROM e.end_at - e.start_at))::bigint";
 
 /// Whole cents per entry, for the same reason; null without a rate.
-const AMOUNT: &str = "round(floor(extract(epoch FROM e.end_at - e.start_at)) * r.hourly / 3600)::bigint";
+pub(super) const AMOUNT: &str = "round(floor(extract(epoch FROM e.end_at - e.start_at)) * r.hourly / 3600)::bigint";
 const COST: &str = "round(floor(extract(epoch FROM e.end_at - e.start_at)) * r.cost / 3600)::bigint";
 
 struct Filter {

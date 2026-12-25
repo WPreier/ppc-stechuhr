@@ -54,8 +54,9 @@ test("Duration", () => {
 
 test("Amounts", () => {
   const i18n = { number: (value, options) => new Intl.NumberFormat("de-AT", options).format(value) };
-  assert.deepEqual([" 85 ", "85,5", "85.50", "0", "999999,99"].map(parseMoney), [8500, 8550, 8550, 0, 99_999_999]);
-  assert.deepEqual(["", "-1", "1.234", "1.234,50", "85 €", "1e3", "1000000", ","].map(parseMoney), Array(8).fill(null));
+  assert.deepEqual([" 85 ", "85,5", "85.50", "0", "999999,99"].map((x) => parseMoney(x)), [8500, 8550, 8550, 0, 99_999_999]);
+  assert.deepEqual(["", "-1", "1.234", "1.234,50", "85 €", "1e3", "1000000", ","].map((x) => parseMoney(x)), Array(8).fill(null));
+  assert.deepEqual([parseMoney("1500000", 9), parseMoney("1000000000", 9)], [150_000_000, null]);
   assert.equal(moneyInput(123_450, i18n), "1234,50");
   assert.equal(parseMoney(moneyInput(123_450, i18n)), 123_450);
   assert.match(money(-8505, "EUR", i18n), /85,05/);

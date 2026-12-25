@@ -24,13 +24,14 @@ needs no third-party libraries and no build step, and is served by Seda in produ
 | Approval `#/approval` | months with hours and status: submit, withdraw; managers see what waits for approval and a month of everyone first, approve, reject, open again; link to the working-time record of the month | everyone except kiosk; other people only for owner, admin, manager, accounting (read-only) |
 | Reports | hours by person, client, project, task, week or day, or single entries; filter by period, person, client, project, billable or not; amounts and, on request, costs and surplus; save as PDF or CSV | everyone except kiosk; other people's times only for owner, admin, manager, accounting; amounts only for owner, admin, accounting; costs only for owner, admin |
 | Working-time record `#/record` | a month of one person with start, end and breaks per day, totals per week, work during the weekend and public holiday rest; save as PDF to sign or as CSV | everyone except kiosk; other people only for owner, admin, manager, accounting |
+| Budgets `#/budgets` | hours, amount or both per project, what is used and what is left, the tightest first; set and remove. The list of projects shows the percentage too | owner, admin, manager; accounting read-only; amounts only for owner, admin, accounting; members see the hours if the organisation wants so |
 | Hourly rates `#/rates` | default for everyone, rates for people, projects and tasks, each from a day on, with the next change; cost rates for everyone and per person; currency | owner, admin; accounting read-only and without cost rates |
 | Projects, clients, tags | create, change, archive; tasks per project | owner, admin, manager |
 | Members | role and status; invite by email or with a link to pass on, delivery status, revoke | owner, admin; manager and accounting read-only |
 | Header of every page | switch the language (globe); when signed in, the choice is stored in the account | everyone |
 | Settings | language, password, second factor with QR code | everyone |
 | Organisation `#/organization` | mandatory fields (project, task, description), allow location stamps, reminder of running timers (only if email is set up) | owner, admin |
-| Rules `#/rules` | usual hours per weekday, rest days, usual start; public holidays and further days off, once or every year; absences; basis of the time accounts; limits of the working-time rules; lock; working-time record; rights of managers and accounting | owner, admin |
+| Rules `#/rules` | usual hours per weekday, rest days, usual start; public holidays and further days off, once or every year; absences; basis of the time accounts; limits of the working-time rules; lock; working-time record; budgets; rights of managers and accounting | owner, admin |
 
 The interface only hides what a role may not do; the server always checks.
 
@@ -59,6 +60,7 @@ The interface only hides what a role may not do; the server always checks.
 - **Approval:** a submitted or approved month is locked (submitted ones only if the organisation wants so, which is the default). The time entries of its days have no buttons for changing, its cells in the timesheet are disabled, and both pages say so. Whoever could approve a month approves it directly, also without a submission; managers need someone else for their own. The rules are in [API.md](API.md).
 - **Working-time record:** the page leaves out days without work, holiday or absence, the PDF contains all of them. The rules are in [COMPLIANCE.md](COMPLIANCE.md).
 - **Rates and amounts:** the reports show amounts as soon as there is an hourly rate, costs only after they have been chosen, so that they do not end up in a file for a customer by accident. Billable time without a rate is named above the table. A rate from a day in the past also applies to the entries that already exist. Surplus is the amount minus the costs of all entries, billable or not. The rules are in [API.md](API.md).
+- **Budgets** count entries that are over, not the running timer, and block nothing. An empty field means no budget. Emails can only be switched on or off if email is set up. The rules are in [API.md](API.md).
 - **Location stamps** only if the tenant allows them **and** the person ticks "Send location" (default: off). Without permission or reception the stamp is made without a location.
 - **Texts** only through keys from `i18n/messages` ([I18N.md](I18N.md)).
 

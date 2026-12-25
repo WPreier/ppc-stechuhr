@@ -99,6 +99,7 @@ and there is no "Forgotten password?" on the sign-in page.
 | `invitation` | a person is invited by email; language of the inviting person | 23 hours |
 | `password_reset` | "Forgotten password?" with the address of an active account; at most three per hour and account | 60 minutes |
 | `timer_reminder` | a timer runs longer than the organisation allows (10 hours by default); once per timer | 2 hours |
+| `budget` | a budget reaches the threshold of the organisation (80 % by default) or is used up; to everyone who manages projects, once each | 24 hours |
 
 Later: reminders of missing hours and approvals, weekly/monthly reports, time-off requests, daily audit anchor.
 
