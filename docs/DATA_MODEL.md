@@ -30,7 +30,7 @@ global: session, webauthn_credential, totp_secret, audit_log, mail_outbox, passw
 
 | Table | Important fields | Notes |
 |-------|------------------|-------|
-| `organization` | name, status, time_zone, location_stamping, require_project, require_task, require_description, timer_reminder_hours, time_account_source, public_holidays | mandatory fields since schema 0005, reminder since 0006 (`NULL` = never), basis of the time accounts (`entries`/`clock`) since 0007, statutory holidays (`AT`/`none`) since 0008 |
+| `organization` | name, status, time_zone, location_stamping, require_project, require_task, require_description, timer_reminder_hours, time_account_source, public_holidays, labour_rules and its limits | mandatory fields since schema 0005, reminder since 0006 (`NULL` = never), basis of the time accounts (`entries`/`clock`) since 0007, statutory holidays (`AT`/`none`) since 0008, working-time rules since 0009; `membership.labour_rules` switches them off for a person |
 | `user` (`app_user`) | email (unique, case-insensitive), name, locale, tz, status | credentials separate in `user_credential` |
 | `user_credential` | password_hash (Argon2id PHC), failed_logins, locked_until, totp_secret_enc, totp_enabled_at, totp_last_step | RLS: visible only with the person's `ppc_time.user_id` (since 0.2.0) |
 | `user_session` | token_sha256, csrf_sha256 (browser only), kind (`web`/`app`), expires_at, idle_secs, last_seen_at, client_ip, user_agent, revoked_at | only hashes of the tokens; RLS by token hash or own person (since 0.2.0) |
@@ -56,7 +56,7 @@ global: session, webauthn_credential, totp_secret, audit_log, mail_outbox, passw
 - At most one running timer per user (partial index `WHERE end_at IS NULL`).
 - Overlapping entries of the same user are forbidden, checked in the service under a lock per person (since 0.2.3; an exception per tenant is planned).
 - The hourly rate is stored as `rate_snapshot` on saving; later rate changes do not alter old reports.
-- The time account is always calculated (`crates/server/src/worktime.rs`), day by day; no balance is stored. The same goes for holidays, days of leave and what is left of them (`crates/server/src/leave.rs`).
+- The time account is always calculated (`crates/server/src/worktime.rs`), day by day; no balance is stored. The same goes for holidays, days of leave and what is left of them (`crates/server/src/leave.rs`) and for warnings (`crates/server/src/labour.rs`).
 - Amounts of money as `bigint` in cents + ISO 4217 currency.
 - Context per transaction (always `set_config(…, true)`, valid only until the end of the transaction): `ppc_time.org_id` (tenant), `ppc_time.user_id` (signed-in person), `ppc_time.login_email` (only during sign-in), `ppc_time.session_token` (hash of the presented token), `ppc_time.invite_token` (hash of the presented invitation token), `ppc_time.reset_token` (hash of the presented password reset token), `ppc_time.mail_worker` (only while the service works on the outbox), `ppc_time.audit_system` (tenant-less audit chain).
 - Audit chain: `hash = SHA-256(prev_hash ‖ canonical JSON)` per tenant and for sign-ins; check with `ppc-time-ctl audit verify`.

@@ -20,12 +20,13 @@ needs no third-party libraries and no build step, and is served by Seda in produ
 | Timesheet `#/timesheet` | hours of a week per project, task and day in one table; add rows; description and exact times per cell | everyone except kiosk; own times only |
 | Time account `#/account` | target and actual hours per day of a month, balance, bookings; managers see the balances of everyone first; set target hours, book hours by hand | everyone except kiosk; other people only for owner, admin, manager, accounting; changes only owner, admin |
 | Absences `#/absences` | request holiday, time in lieu or special leave, report sick leave; holiday left, absences and public holidays of a year. Managers see open requests, who is away and the holiday left of everyone first, approve, reject, cancel and enter absences for others; owner and admin set the holiday entitlement and book days | everyone except kiosk; other people only for owner, admin, manager, accounting (read-only) |
+| Warnings `#/warnings` | warnings according to AZG and ARG per month, for managers of everyone first; owner and admin switch the check off for people the acts do not apply to. Those of the week shown are also above the time entries | everyone except kiosk; other people only for owner, admin, manager, accounting |
 | Reports | hours by person, client, project, task, week or day, or single entries; filter by period, person, client, project; save as PDF or CSV | everyone except kiosk; other people's times only for owner, admin, manager, accounting |
 | Projects, clients, tags | create, change, archive; tasks per project | owner, admin, manager |
 | Members | role and status; invite by email or with a link to pass on, delivery status, revoke | owner, admin; manager and accounting read-only |
 | Header of every page | switch the language (globe); when signed in, the choice is stored in the account | everyone |
 | Settings | language, password, second factor with QR code | everyone |
-| Organisation `#/organization` | mandatory fields (project, task, description), allow location stamps, basis of the time accounts, public holidays, further days off for everyone, reminder of running timers (only if email is set up) | owner, admin |
+| Organisation `#/organization` | mandatory fields (project, task, description), allow location stamps, basis of the time accounts, public holidays, further days off for everyone, limits of the working-time rules, reminder of running timers (only if email is set up) | owner, admin |
 
 The interface only hides what a role may not do; the server always checks.
 
@@ -48,6 +49,7 @@ The interface only hides what a role may not do; the server always checks.
 - **Absences:** sick leave applies at once and has no field for a note, so that nobody writes down a diagnosis. Everything else a member or manager enters
   for themselves has to be approved by someone else; owners and administrators need no approval. Approved absences are not changed but cancelled and
   entered again; to extend sick leave, add another one. Holiday left counts what is already planned until the end of the holiday year. The rules are in [API.md](API.md).
+- **Warnings** block nothing and are recalculated each time. They use the same basis as the time accounts, so breaks have to be visible there: as a gap between time entries or as a stamped break. The rules and what is not covered are in [COMPLIANCE.md](COMPLIANCE.md).
 - **Location stamps** only if the tenant allows them **and** the person ticks "Send location" (default: off). Without permission or reception the stamp is made without a location.
 - **Texts** only through keys from `i18n/messages` ([I18N.md](I18N.md)).
 

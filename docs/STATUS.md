@@ -40,6 +40,7 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 | Email through M-Con | invitation, forgotten password, reminder of a running timer; encrypted outbox with retries, delivery reports; off until configured; schema 0006 | unit + E2E against a replica (also TLS); checked with M-Con 0.2.9 without sending outside CI |
 | Target hours and time account | schedules per person from a day on, balance, immutable bookings, overview for managers; from time entries or stamps; schema 0007 | unit + E2E + Node; browser flows checked with a script outside CI |
 | Absences and public holidays | requests with approval, sick leave, time in lieu, special leave, leave account, statutory holidays AT and own days off; they reduce the target hours; schema 0008 | unit + E2E + Node; browser flows and the upgrade from 0.2.16 checked with a script outside CI |
+| Warnings according to AZG/ARG | daily and weekly maximum, average, breaks, rest periods, Sundays and public holidays; limits per organisation, switch per person; schema 0009 | unit + E2E + Node; browser flows and the upgrade from 0.2.17 checked with a script outside CI |
 | Organisation settings | mandatory fields for time entries, location stamps; page for owner and admin; schema 0005 | E2E; browser flows checked with a script outside CI |
 
 ## Open in phase 1

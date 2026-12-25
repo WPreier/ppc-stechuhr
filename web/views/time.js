@@ -8,6 +8,7 @@ import { busy, check, h, iconButton, select, toast } from "../ui.js";
 import { dot } from "./catalog.js";
 import { entryDialog, voidDialog } from "./entry-dialogs.js";
 import { Catalog, entryFields } from "./entry-fields.js";
+import { warningNote } from "./warnings.js";
 
 const LOCATION_KEY = "ppc-time.location";
 
@@ -285,17 +286,18 @@ export async function timeView(app, signal) {
       to: new Date(dayStart(addDays(week, 7), zone)).toISOString(),
       user_id: person === app.me.id ? undefined : person,
     };
-    const [{ entries }, { events }] = await Promise.all([
+    const [{ entries }, { events }, { warnings }] = await Promise.all([
       api.get(app.path("/time-entries"), { ...query, include_voided: includeVoided || undefined }),
       api.get(app.path("/clock/events"), query),
+      api.get(app.path("/warnings"), { from: week, to: addDays(week, 6), user_id: person }),
     ]);
     const projects = new Set(entries.filter((e) => e.task_id).map((e) => e.project_id));
     const lists = await Promise.all([...projects].map((p) => catalog.tasks(p)));
     if (signal.aborted || shown !== `${week}/${person}/${includeVoided}`) return;
-    drawWeek(entries, events, new Map(lists.flat().map((x) => [x.id, x.name])));
+    drawWeek(entries, events, warnings, new Map(lists.flat().map((x) => [x.id, x.name])));
   }
 
-  function drawWeek(entries, events, tasks) {
+  function drawWeek(entries, events, warnings, tasks) {
     const own = person === app.me.id;
     const editable = own || app.can("correctTeam");
     const from = dayStart(week, zone);
@@ -404,6 +406,7 @@ export async function timeView(app, signal) {
           live(h("strong"), (now) => total(entries, now), open(entries)),
         ),
       ),
+      warnings.length ? warningNote(app, warnings) : "",
       ...days,
       days.every((d) => d === "") ? h("p.empty.card", {}, t("ui.entries.empty")) : "",
       check(t("ui.entries.show_voided"), includeVoided, (e) => {

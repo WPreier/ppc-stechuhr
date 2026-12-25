@@ -18,6 +18,7 @@ import { resetView } from "./views/reset.js";
 import { settingsView } from "./views/settings.js";
 import { timeView } from "./views/time.js";
 import { timesheetView } from "./views/timesheet.js";
+import { warningsView } from "./views/warnings.js";
 
 const ORG_KEY = "ppc-time.org";
 
@@ -36,6 +37,7 @@ const ROUTES = [
   { hash: "#/timesheet", parent: "#/", label: "ui.timesheet.title", view: timesheetView, can: "track" },
   { hash: "#/account", parent: "#/", label: "ui.account.title", view: accountsView, can: "track" },
   { hash: "#/absences", parent: "#/", label: "ui.absence.title", view: absencesView, can: "track" },
+  { hash: "#/warnings", parent: "#/", label: "ui.warnings.title", view: warningsView, can: "track" },
   { hash: "#/reports", icon: "chart", label: "ui.reports.title", view: reportsView, can: "track" },
   { hash: "#/projects", icon: "folder", label: "ui.projects.title", view: catalogView("projects"), can: "manageProjects" },
   { hash: "#/clients", parent: "#/projects", label: "ui.clients.title", view: catalogView("clients"), can: "manageProjects" },
