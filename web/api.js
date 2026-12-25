@@ -51,9 +51,16 @@ export class Api extends EventTarget {
     return Date.now() + this.#skew;
   }
 
-  get(path, query = {}) {
+  get(path, query = {}, options) {
     const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null));
-    return this.#send("GET", q.size ? `${path}?${q}` : path);
+    return this.#send("GET", q.size ? `${path}?${q}` : path, undefined, options);
+  }
+
+  /** Fetches a file; `name` is the file name suggested by the server. */
+  async download(path, query) {
+    const response = await this.get(path, query, { file: true });
+    const name = response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1];
+    return { blob: await response.blob(), name };
   }
 
   post(path, body = {}) {
@@ -64,7 +71,7 @@ export class Api extends EventTarget {
     return this.#send("PATCH", path, body);
   }
 
-  async #send(method, path, body) {
+  async #send(method, path, body, { file = false } = {}) {
     const headers = { accept: "application/json", "accept-language": this.language };
     if (body) headers["content-type"] = "application/json";
     const csrf = this.csrf;
@@ -85,6 +92,7 @@ export class Api extends EventTarget {
     // The Date header only has seconds; small deviations do not count.
     if (date) this.#skew = Math.abs(date - Date.now()) > 2000 ? date - Date.now() : 0;
     if (response.status === 204) return null;
+    if (file && response.ok) return response;
     const data = await response.json().catch(() => null);
     if (response.ok && data) return data;
     // If a proxy in front answers instead of ppc-timed, there is no problem text.

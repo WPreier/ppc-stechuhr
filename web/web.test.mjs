@@ -7,7 +7,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 
 import { qrMatrix } from "./qr.js";
-import { addDays, dayStart, duration, fromInput, presence, snapStart, sum, toInput, weekStart } from "./time.js";
+import { addDays, dayStart, duration, fromInput, period, presence, snapStart, sum, toInput, weekStart } from "./time.js";
 
 const VIENNA = "Europe/Vienna";
 const web = new URL("./", import.meta.url);
@@ -32,6 +32,14 @@ test("Weeks start on Monday", () => {
   assert.equal(weekStart("2026-12-27"), "2026-12-21");
   assert.equal(weekStart("2027-01-01"), "2026-12-28");
   assert.equal(addDays("2026-12-28", 7), "2027-01-04");
+});
+
+test("Periods for reports", () => {
+  assert.deepEqual(period("week", "2027-01-01"), ["2026-12-28", "2027-01-03"]);
+  assert.deepEqual(period("last_week", "2027-01-01"), ["2026-12-21", "2026-12-27"]);
+  assert.deepEqual(period("month", "2028-02-29"), ["2028-02-01", "2028-02-29"]);
+  assert.deepEqual(period("last_month", "2027-01-31"), ["2026-12-01", "2026-12-31"]);
+  assert.deepEqual(period("year", "2026-07-01"), ["2026-01-01", "2026-12-31"]);
 });
 
 test("Duration", () => {

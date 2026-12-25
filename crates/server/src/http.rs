@@ -465,7 +465,7 @@ fn localize(r: &mut Resp, lang: Lang) {
     r.headers_mut().insert(header::VARY, HeaderValue::from_static("accept-language"));
 }
 
-fn build(status: StatusCode, content_type: &'static str, body: Bytes) -> Resp {
+pub(crate) fn build(status: StatusCode, content_type: &'static str, body: Bytes) -> Resp {
     let mut r = Response::new(Full::new(body));
     *r.status_mut() = status;
     r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));

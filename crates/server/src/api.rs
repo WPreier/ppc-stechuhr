@@ -34,6 +34,7 @@ use crate::totp;
 mod catalog;
 mod entries;
 mod members;
+mod reports;
 
 use catalog::Kind as Catalog;
 
@@ -181,6 +182,7 @@ enum Route {
     Member(Uuid, Uuid),
     Invitations(Uuid),
     InvitationRevoke(Uuid, Uuid),
+    Report(Uuid, reports::View),
 }
 
 impl Route {
@@ -220,6 +222,7 @@ impl Route {
                     ["members", u] => Self::Member(org, id(u)?),
                     ["invitations"] => Self::Invitations(org),
                     ["invitations", i, "revoke"] => Self::InvitationRevoke(org, id(i)?),
+                    ["reports", v] => Self::Report(org, reports::View::parse(v)?),
                     _ => return None,
                 }
             }
@@ -235,7 +238,7 @@ impl Route {
         const BOTH: &[Method] = &[Method::GET, Method::POST];
         match self {
             Self::Me => ME,
-            Self::ClockEvents(_) | Self::Timer(_) | Self::Members(_) => GET,
+            Self::ClockEvents(_) | Self::Timer(_) | Self::Members(_) | Self::Report(..) => GET,
             Self::Clock(_)
             | Self::TimeEntries(_)
             | Self::Projects(_)
@@ -463,6 +466,7 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::Invitations(org) if get => members::invitations(&tx, &session, org).await,
         Route::Invitations(org) => members::invite(ctx, &tx, &session, org).await,
         Route::InvitationRevoke(org, id) => members::invitation_revoke(&tx, &session, org, id).await,
+        Route::Report(org, view) => reports::get(ctx, &tx, &session, org, view).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;

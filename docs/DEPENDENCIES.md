@@ -90,6 +90,13 @@ sd_notify/watchdog, minimal PDF generator for tabular reports, CSV.
 
 Not used: ORMs, JWT libraries, OpenSSL bindings (`openssl`, `openssl-sys` banned in `deny.toml`), `chrono`, MD5/SHA-1/RC4/DES crates (ban list like Seda).
 
+### Embedded files
+
+| File | Licence | Purpose | Source and checksum (SHA-256) | Exit plan |
+|------|---------|---------|-------------------------------|-----------|
+| `crates/server/assets/fonts/Roboto-Regular.ttf`, version 2.138, unmodified | Apache-2.0 (Copyright 2011 Google Inc.) | text in PDF reports; the standard PDF fonts lack letters of several supported languages. Data only, no code; read by the PDF writer in `crates/server/src/pdf.rs`, which puts the glyphs in use into each file | [release v2.138](https://github.com/googlefonts/roboto/releases/tag/v2.138), `roboto-unhinted.zip`; `f3edb8058e523f5612bfd99d0745e661568ad85e1b6217bc62f786fabae624c6` | any TrueType font with a compatible licence |
+| `crates/server/assets/fonts/Roboto-Bold.ttf`, version 2.138, unmodified | as above | headings and totals | as above; `2ca2b3bfc2c2d43fa8f2b7227982d735fd537ecf113a4c56cc2d292bcc3106c8` | as above |
+
 ### System software on the host
 
 | Software | Licence | Source | Maintenance |

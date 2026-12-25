@@ -32,7 +32,7 @@ SPDX-License-Identifier: Apache-2.0
 | T05 | T | Manipulated client time on a mobile device | server time is authoritative, monotonic clock + deviation stored, flag |
 | T06 | R | Employee disputes a stamp | device signature, audit, signable working-time record |
 | T07 | I | IDOR: access to another organisation/person | tenant filter in the store **plus** PostgreSQL row-level security, app role without `BYPASSRLS`, UUIDv7, automated foreign-access tests |
-| T08 | I | Data leak through reports/exports/shared links | rights check on export, shared links with expiry and revocation, audit |
+| T08 | I | Data leak through reports/exports/shared links | rights check on export (since 0.2.11), shared links with expiry and revocation, audit |
 | T09 | I | Data leak through MCP/AI client | token scopes, read scopes only by default, logging of every tool use, no mass exports via MCP |
 | T10 | I | Loss/theft of a mobile device | keys not exportable, device can be blocked on the server, local DB encrypted, biometrics |
 | T11 | D | Overload of the API | SeDat limits/bans, own limits, write worker with a queue limit |

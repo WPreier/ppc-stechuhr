@@ -114,6 +114,7 @@ Forbidden methods: MD5, SHA-1 (except HMAC-SHA1 for TOTP compatibility, see ADR)
 - Strict **Content Security Policy** (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`), no inline scripts, no CDNs.
 - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, minimal `Permissions-Policy` (`geolocation=(self)` for location stamps, nothing else), `Cross-Origin-Opener-Policy: same-origin`.
 - Output is escaped according to context (server side only a JSON API without HTML generation, client side `textContent`).
+- Report exports: the same rights as on screen, every CSV or PDF export is in the audit chain, texts that start like a formula are neutralised in CSV.
 - Uploads (import) only CSV/JSON, size limit, own parser, no formula export (CSV injection protection: leading `= + - @` are neutralised).
 
 ## 7. Operational security of the process
