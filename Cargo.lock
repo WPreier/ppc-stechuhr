@@ -665,7 +665,7 @@ dependencies = [
 
 [[package]]
 name = "ppc-time-ctl"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "clap",
  "ppc-time-server",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "ppc-time-server"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "arc-swap",
  "argon2",
@@ -700,7 +700,7 @@ dependencies = [
 
 [[package]]
 name = "ppc-timed"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "clap",
  "ppc-time-server",

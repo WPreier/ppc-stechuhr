@@ -10,7 +10,7 @@ self-hosted on Linux, legally sound for Austria and the EU,
 tamper-evident, data-minimising, with offline-capable mobile apps and under
 the Apache 2.0 licence.
 
-**Version:** [`0.2.9`](VERSION) · **Status:** phase 1 (core server) in progress, see [docs/STATUS.md](docs/STATUS.md) · **Licence:** [Apache-2.0](LICENSE)
+**Version:** [`0.2.10`](VERSION) · **Status:** phase 1 (core server) in progress, see [docs/STATUS.md](docs/STATUS.md) · **Licence:** [Apache-2.0](LICENSE)
 
 ```text
 Browser / PWA / Android / iOS / Kiosk / MCP client

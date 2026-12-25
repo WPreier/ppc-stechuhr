@@ -340,5 +340,7 @@ python3 /opt/ppc-time/deploy/setup-web --apply
 - It copies `web/` to `/var/www/ppc-time`, checks the extended configuration with `seda --validate`, saves the
   previous `/etc/seda/seda.toml` under `/root/seda-ppc-time-*` and restarts Seda. All Seda sites are away for
   a few seconds. If a site does not come back, it restores the previous configuration.
-- From then on `ppc-time-install` updates the files and reloads Seda. An older copy of the script does not
-  do that yet: replace it with the block in part B.
+- From then on `ppc-time-install` updates the files, restarts Seda if they changed and checks what Seda serves. An
+  older copy of the script does not do that yet: replace it with the block in part B.
+- `systemctl reload seda` is not enough on kmbhelp: `/var/lib/seda` belongs to root, Seda runs as `seda` and cannot
+  store the active configuration there. It then keeps the old files, and systemd still reports success.
