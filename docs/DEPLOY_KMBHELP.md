@@ -25,7 +25,7 @@ host configuration in Git.
 | API (behind SeDat) | `127.0.0.1:8720` |
 | Admin/metrics | `127.0.0.1:8721` |
 | Public name | `time.ppc.at` (A record to `185.44.54.99`) |
-| Web interface | new Seda site `127.0.0.1:8006` (SeDat already forwards `time.ppc.at` there, set up on 2026-12-25) |
+| Web interface | new Seda site `127.0.0.1:8006` (8003 and 8004 are in use; SeDat already forwards `time.ppc.at` there, set up on 2026-12-25) |
 | Database | PostgreSQL local, Unix socket `/run/postgresql` only, DB `ppc_time` |
 | System user | `ppc-time` (no shell, no login) |
 
@@ -75,6 +75,28 @@ install -d -m 0700 -o ppc-time -g ppc-time /var/lib/ppc-time
 install -d -m 0700 -o ppc-time -g ppc-time /var/backups/ppc-time
 git clone https://github.com/WPreier/ppc-time /opt/ppc-time
 ```
+
+**Private repository:** without access, `git clone` and `git fetch` over HTTPS fail. Root on the host then
+needs its own **read-only deploy key**; the private key never leaves the host:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C kmbhelp-ppc-time -f /root/.ssh/ppc_time_repo
+cat /root/.ssh/ppc_time_repo.pub     # GitHub: repository settings, Deploy keys, without write access
+cat >> /root/.ssh/config <<'EOF'
+Host github-ppc-time
+    HostName github.com
+    User git
+    IdentityFile /root/.ssh/ppc_time_repo
+    IdentitiesOnly yes
+EOF
+# new clone:
+git clone github-ppc-time:WPreier/ppc-time.git /opt/ppc-time
+# or existing clone (before the conversion in part E: /opt/ppc-stechuhr):
+git -C /opt/ppc-time remote set-url origin github-ppc-time:WPreier/ppc-time.git
+```
+
+On the first connection compare the host key with
+[GitHub's fingerprints](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints).
 
 ### A4. Database, roles and peer mapping
 
@@ -271,7 +293,7 @@ and reload): see [INTEGRATIONS.md](INTEGRATIONS.md#1-sedat-edge).
 ## Part E — one-time conversion from PPC-Stechuhr (up to 0.2.4)
 
 Version 0.2.5 renamed the product and with it all technical names. An existing installation
-is converted once, as root on the host:
+is converted once, as root on the host. If the repository is private, set up the deploy key first (part A3):
 
 ```bash
 cd /opt/ppc-stechuhr && git fetch origin main

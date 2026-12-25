@@ -28,6 +28,17 @@ HBA=$(sql -c 'show hba_file')
 IDENT=$(sql -c 'show ident_file')
 cd /
 
+say "Check access to the sources"
+SRC=/opt/ppc-stechuhr
+[ -d "$SRC" ] || SRC=/opt/ppc-time
+# The GitHub repository was renamed as well.
+case "$(git -C "$SRC" remote get-url origin)" in
+  https://github.com/WPreier/ppc-stechuhr | https://github.com/WPreier/ppc-stechuhr.git)
+    git -C "$SRC" remote set-url origin https://github.com/WPreier/ppc-time ;;
+esac
+GIT_TERMINAL_PROMPT=0 git -C "$SRC" fetch --quiet origin main \
+  || die "cannot fetch origin/main; nothing was changed (private repository: docs/DEPLOY_KMBHELP.md, part A3)"
+
 say "Stop the old service"
 if [ -e /etc/systemd/system/stechuhr.service ]; then
   systemctl disable --now stechuhr
@@ -83,12 +94,6 @@ psql -X -d ppc_time -U ppc_time_owner -Atc 'select current_user'
 runuser -u ppc-time -- psql -X -d ppc_time -U ppc_time_app -Atc 'select current_user'
 
 say "New installation script and deployment access"
-# The GitHub repository was renamed as well.
-case "$(git -C /opt/ppc-time remote get-url origin)" in
-  https://github.com/WPreier/ppc-stechuhr | https://github.com/WPreier/ppc-stechuhr.git)
-    git -C /opt/ppc-time remote set-url origin https://github.com/WPreier/ppc-time ;;
-esac
-git -C /opt/ppc-time fetch --quiet origin main
 git -C /opt/ppc-time show origin/main:deploy/ppc-time-install > "$SAVE/ppc-time-install"
 install -m 0755 "$SAVE/ppc-time-install" /usr/local/sbin/ppc-time-install
 if id stechuhr-deploy >/dev/null 2>&1; then
