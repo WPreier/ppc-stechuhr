@@ -12,6 +12,18 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.20] - 2026-12-25
+
+### Added
+
+- Approval on a tab next to the warnings: members submit a month once it is over, managers approve or reject it with a reason. Submitted and approved months are locked; to correct something, the month has to be opened again with a reason. Nothing is locked without a submission ([docs/WEB.md](docs/WEB.md)).
+- The working-time record names who approved the month and when.
+- `/orgs/{org}/timesheets` ([docs/API.md](docs/API.md)).
+
+### Changed
+
+- Schema 0010: submitted months. Older versions do not start with it.
+
 ## [0.2.19] - 2026-12-25
 
 ### Added

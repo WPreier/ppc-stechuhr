@@ -1776,3 +1776,186 @@ async fn working_time_record() {
     assert_eq!(r.body["days"][4]["breaks"], json!([{ "start": "12:00:00", "end": "12:45:00" }]));
     e.audit_ok().await;
 }
+
+#[tokio::test]
+async fn submitting_approving_and_locking() {
+    let people = [
+        ("boss", Role::Owner),
+        ("lead", Role::Manager),
+        ("anna", Role::Member),
+        ("bert", Role::Member),
+        ("rita", Role::Accountant),
+        ("wall", Role::Kiosk),
+    ];
+    let mut e = Team::start(&people).await;
+    let (boss, lead, anna, bert, rita) = (
+        e.login("boss").await,
+        e.login("lead").await,
+        e.login("anna").await,
+        e.login("bert").await,
+        e.login("rita").await,
+    );
+    let r = e.org(&boss, "GET", "members", Value::Null).await;
+    let id = |name: &str| {
+        let list = r.body["members"].as_array().unwrap();
+        list.iter().find(|m| m["name"] == name).unwrap()["user_id"].as_str().unwrap().to_owned()
+    };
+    let (anna_id, bert_id, lead_id, wall_id) = (id("anna"), id("bert"), id("lead"), id("wall"));
+    let times = |from: &str, to: &str| json!({ "start_at": from, "end_at": to });
+    let month = |m: &str| json!({ "month": m });
+    let why = || json!({ "reason": "Fahrt fehlt" });
+    let march = e.create(&anna, "time-entries", times("2026-03-02T07:00:00Z", "2026-03-02T09:00:00Z")).await;
+    // 23:00 to 01:00 in Vienna: belongs to March and April.
+    let night = e.create(&anna, "time-entries", times("2026-03-31T21:00:00Z", "2026-03-31T23:00:00Z")).await;
+    let april = e.create(&anna, "time-entries", times("2026-04-02T07:00:00Z", "2026-04-02T08:00:00Z")).await;
+    let sick = json!({ "kind": "sick", "from": "2026-03-30", "to": "2026-04-01" });
+    let sick = e.create(&anna, "absences", sick).await;
+
+    // --- Without a submission everything is open
+    let year = "timesheets?from=2026-02&to=2026-04";
+    let r = e.org(&anna, "GET", year, Value::Null).await;
+    let sheets = |r: &Resp| {
+        let list = r.body["timesheets"].as_array().unwrap().clone();
+        let line =
+            |s: &Value| format!("{} {} {} {}", s["name"], s["month"], s["status"], s["seconds"]).replace('"', "");
+        list.iter().map(line).collect::<Vec<_>>()
+    };
+    assert_eq!(sheets(&r), ["anna 2026-02 open 0", "anna 2026-03 open 10800", "anna 2026-04 open 7200"]);
+    assert_eq!((&r.body["timesheets"][0]["empty"], &r.body["timesheets"][1]["empty"]), (&json!(true), &json!(false)));
+    let r = e.org(&rita, "GET", "timesheets?from=2026-03&to=2026-03", Value::Null).await;
+    assert_eq!(sheets(&r).len(), 5, "everyone except the kiosk");
+    check!(e.org(&anna, "GET", &format!("{year}&user_id={bert_id}"), Value::Null).await, 403, "forbidden");
+    for (path, status, code) in [
+        ("timesheets", 400, "invalid_input"),
+        ("timesheets?status=open", 400, "invalid_input"),
+        ("timesheets?from=2026-03&to=2026-02", 422, "invalid_range"),
+        ("timesheets?from=2025-01&to=2026-01", 422, "report_too_large"),
+    ] {
+        check!(e.org(&boss, "GET", path, Value::Null).await, status, code);
+    }
+    let r = e.org(&anna, "GET", "timesheets?from=2098-12&to=2099-11", Value::Null).await;
+    assert_eq!(sheets(&r), [""; 0], "months that have not begun");
+
+    // --- What cannot be submitted
+    let submit = async |who: &Auth, body: Value| e.org(who, "POST", "timesheets", body).await;
+    check!(submit(&anna, month("2099-01")).await, 422, "month_not_over");
+    check!(submit(&anna, month("2026-3")).await, 400, "invalid_input");
+    check!(submit(&anna, json!({ "month": "2026-03", "user_id": bert_id })).await, 403, "forbidden");
+    check!(submit(&rita, json!({ "month": "2026-03", "user_id": bert_id })).await, 403, "forbidden");
+    check!(submit(&boss, json!({ "month": "2026-03", "user_id": wall_id })).await, 422, "invalid_reference");
+    let holiday = json!({ "kind": "vacation", "from": "2026-02-27", "to": "2026-03-01" });
+    let holiday = e.create(&anna, "absences", holiday).await;
+    check!(submit(&anna, month("2026-03")).await, 409, "absence_undecided");
+    let r = e.org(&anna, "POST", &format!("absences/{holiday}/cancel"), Value::Null).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    e.t.psql(
+        "ppc_time",
+        &format!(
+            "INSERT INTO clock_event (organization_id, id, user_id, kind, source, server_time)
+             VALUES ('{}', '{}', '{anna_id}', 'in', 'web', '2026-03-31T20:00:00Z');",
+            e.org,
+            Uuid::now_v7()
+        ),
+    );
+    check!(submit(&anna, month("2026-03")).await, 409, "still_running");
+    assert_eq!(submit(&anna, month("2026-02")).await.status, 201, "the open stamp is later");
+    assert_eq!(e.org(&anna, "POST", "clock", json!({ "kind": "out" })).await.status, 201);
+    let timer = e.create(&anna, "timer/start", json!({})).await;
+    let patch = json!({ "start_at": "2026-03-31T21:59:00Z" });
+    let voided = e.org(&anna, "POST", &format!("time-entries/{night}/void"), why()).await;
+    assert_eq!(voided.status, 200, "{}", voided.body);
+    let voided = e.org(&anna, "POST", &format!("time-entries/{april}/void"), why()).await;
+    assert_eq!(voided.status, 200, "{}", voided.body);
+    assert_eq!(e.org(&anna, "PATCH", &format!("time-entries/{timer}"), patch).await.status, 200);
+    check!(submit(&anna, month("2026-03")).await, 409, "still_running");
+    let stop = json!({ "end_at": "2026-03-31T23:00:00Z" });
+    assert_eq!(e.org(&anna, "PATCH", &format!("time-entries/{timer}"), stop).await.status, 200);
+    let night = timer;
+    let april = e.create(&anna, "time-entries", times("2026-04-02T07:00:00Z", "2026-04-02T08:00:00Z")).await;
+
+    // --- Submitted: locked for everyone, also what only partly lies in the month
+    let r = submit(&anna, month("2026-03")).await;
+    assert_eq!((r.status, &r.body["status"], &r.body["decided_by"]), (201, &json!("submitted"), &Value::Null));
+    let sheet = r.body["id"].as_str().unwrap().to_owned();
+    check!(submit(&anna, month("2026-03")).await, 409, "timesheet_state");
+    let act = async |who: &Auth, id: &str, what: &str, body: Value| {
+        e.org(who, "POST", &format!("timesheets/{id}/{what}"), body).await
+    };
+    for who in [&anna, &lead, &boss] {
+        let fix = json!({ "description": "x", "reason": "Fahrt fehlt" });
+        for entry in [&march, &night] {
+            check!(e.org(who, "PATCH", &format!("time-entries/{entry}"), fix.clone()).await, 409, "period_locked");
+            check!(e.org(who, "POST", &format!("time-entries/{entry}/void"), why()).await, 409, "period_locked");
+        }
+        let mut new = times("2026-03-20T07:00:00Z", "2026-03-20T08:00:00Z");
+        new["user_id"] = json!(anna_id);
+        new["reason"] = json!("Fahrt fehlt");
+        check!(e.org(who, "POST", "time-entries", new).await, 409, "period_locked");
+        let mut off = json!({ "kind": "sick", "from": "2026-02-20", "to": "2026-03-20" });
+        off["user_id"] = json!(anna_id);
+        check!(e.org(who, "POST", "absences", off).await, 409, "period_locked");
+    }
+    check!(e.org(&lead, "POST", &format!("absences/{sick}/cancel"), why()).await, 409, "period_locked");
+    let into = json!({ "start_at": "2026-03-31T21:30:00Z" });
+    let r = e.org(&anna, "PATCH", &format!("time-entries/{april}"), into).await;
+    assert_eq!((r.code(), r.body["title"].as_str().unwrap().contains("02/2026")), ("period_locked", false));
+    assert!(r.body["title"].as_str().unwrap().contains("03/2026"), "{}", r.body);
+    // The months around it and other people are not affected.
+    assert_eq!(
+        e.org(&anna, "PATCH", &format!("time-entries/{april}"), json!({ "description": "x" })).await.status,
+        200
+    );
+    e.create(&anna, "time-entries", times("2026-03-31T23:00:00Z", "2026-03-31T23:30:00Z")).await;
+    e.create(&bert, "time-entries", times("2026-03-03T07:00:00Z", "2026-03-03T09:00:00Z")).await;
+
+    // --- Deciding
+    let r = e.org(&rita, "GET", "timesheets?status=submitted", Value::Null).await;
+    assert_eq!(sheets(&r), ["anna 2026-02 submitted 0", "anna 2026-03 submitted 7260"]);
+    check!(act(&anna, &sheet, "approve", Value::Null).await, 403, "forbidden");
+    check!(act(&rita, &sheet, "approve", Value::Null).await, 403, "forbidden");
+    check!(act(&bert, &sheet, "approve", Value::Null).await, 404, "not_found");
+    check!(act(&lead, &sheet, "withdraw", Value::Null).await, 403, "forbidden");
+    check!(act(&lead, &sheet, "reject", Value::Null).await, 422, "reason_required");
+    let r = act(&lead, &sheet, "reject", why()).await;
+    assert_eq!((&r.body["status"], &r.body["reason"]), (&json!("rejected"), &json!("Fahrt fehlt")));
+    check!(act(&lead, &sheet, "approve", Value::Null).await, 409, "timesheet_state");
+    assert_eq!(
+        e.org(&anna, "PATCH", &format!("time-entries/{march}"), json!({ "description": "Fahrt" })).await.status,
+        200
+    );
+
+    let sheet = e.create(&anna, "timesheets", month("2026-03")).await;
+    assert_eq!(act(&anna, &sheet, "withdraw", Value::Null).await.body["status"], "open");
+    let sheet = e.create(&anna, "timesheets", month("2026-03")).await;
+    let record = format!("work-records/{anna_id}?from=2026-03-01&to=2026-03-31");
+    assert_eq!(e.org(&anna, "GET", &record, Value::Null).await.body["approval"], Value::Null);
+    let r = act(&lead, &sheet, "approve", Value::Null).await;
+    assert_eq!((&r.body["status"], &r.body["decided_by"]), (&json!("approved"), &json!("lead")));
+    assert_eq!(e.org(&anna, "GET", &record, Value::Null).await.body["approval"]["by"], "lead");
+    check!(act(&anna, &sheet, "withdraw", Value::Null).await, 409, "timesheet_state");
+    check!(e.org(&boss, "POST", &format!("time-entries/{march}/void"), why()).await, 409, "period_locked");
+
+    // --- Correction: only after opening the month again, with a reason
+    check!(act(&anna, &sheet, "reopen", why()).await, 403, "forbidden");
+    check!(act(&lead, &sheet, "reopen", Value::Null).await, 422, "reason_required");
+    assert_eq!(act(&lead, &sheet, "reopen", why()).await.body["status"], "reopened");
+    let fix = json!({ "description": "Bahn", "reason": "Fahrt fehlt" });
+    assert_eq!(e.org(&lead, "PATCH", &format!("time-entries/{march}"), fix).await.status, 200);
+    let r = submit(&lead, json!({ "month": "2026-03", "user_id": anna_id })).await;
+    assert_eq!((r.status, &r.body["status"]), (201, &json!("approved")), "without a new submission");
+
+    // --- One's own month: managers need somebody else, owners do not
+    assert_eq!(submit(&lead, month("2026-03")).await.body["status"], "submitted");
+    let r = e.org(&boss, "GET", &format!("timesheets?status=submitted&user_id={lead_id}"), Value::Null).await;
+    let sheet = r.body["timesheets"][0]["id"].as_str().unwrap().to_owned();
+    check!(act(&lead, &sheet, "approve", Value::Null).await, 403, "forbidden");
+    assert_eq!(act(&boss, &sheet, "approve", Value::Null).await.status, 200);
+    assert_eq!(submit(&boss, month("2026-03")).await.body["status"], "approved");
+
+    let log = e.audit("timesheet.reopen").await;
+    assert_eq!(
+        (&log["month"], &log["seconds"], &log["reason"]),
+        (&json!("2026-03"), &json!(7260), &json!("Fahrt fehlt"))
+    );
+    e.audit_ok().await;
+}

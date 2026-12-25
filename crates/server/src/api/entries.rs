@@ -102,7 +102,7 @@ async fn check_task(tx: &Transaction<'_>, org: Uuid, task: Uuid, project: Option
     .ok_or_else(|| ApiError::unprocessable("invalid_reference", "error.task_not_in_project"))
 }
 
-/// Checks order, future and overlap with other entries of the same person.
+/// Checks order, future, locked months and overlap with other entries of the same person.
 /// `end = None` stands for a running timer. One minute of tolerance for differing clocks.
 async fn check_times(
     tx: &Transaction<'_>,
@@ -115,6 +115,7 @@ async fn check_times(
     if !is_rfc3339(start) || end.is_some_and(|e| !is_rfc3339(e)) {
         return Err(ApiError::bad_request("invalid_input", "error.invalid_time"));
     }
+    timesheets::check_entry(tx, org, user, start, end).await?;
     let row = tx
         .query_one(
             "WITH v AS (SELECT $4::text::timestamptz AS s, $5::text::timestamptz AS e)
@@ -424,7 +425,7 @@ struct Editable {
     reason: Option<String>,
 }
 
-/// Loads an entry for changing. Other people's entries need `CorrectTeam`; whoever may not even
+/// Loads an entry for changing; not possible in a locked month. Other people's entries need `CorrectTeam`; whoever may not even
 /// read them gets 404. A reason is mandatory for other people's entries and for voiding.
 async fn editable(
     tx: &Transaction<'_>,
@@ -458,6 +459,7 @@ async fn editable(
     if row.get::<_, Option<String>>(9).is_some() {
         return Err(ApiError::conflict("voided", "error.entry_voided"));
     }
+    timesheets::check_entry(tx, org, owner, row.get(5), row.get(6)).await?;
     Ok(Editable { member, owner, row, reason })
 }
 

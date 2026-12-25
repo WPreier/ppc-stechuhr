@@ -44,6 +44,8 @@ struct Sheets<'a> {
     lines: Vec<Line>,
     holidays: Vec<holidays::Holiday>,
     person: crate::leave::Person,
+    /// Who approved the month and when.
+    approval: Option<(String, String)>,
 }
 
 pub(super) async fn get(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: Uuid, user: Uuid) -> ApiResult {
@@ -98,6 +100,7 @@ pub(super) async fn get(ctx: &Ctx<'_>, tx: &Transaction<'_>, s: &Session, org: U
         running: work.iter().any(|w| w.to.is_none() && w.day <= to),
         holidays,
         person: absences::load(tx, m.org, Some(user)).await?.remove(&user).unwrap_or_default(),
+        approval: timesheets::approval(tx, m.org, user, from, to).await?,
     };
 
     let lang = language(ctx);
@@ -225,6 +228,7 @@ impl Sheets<'_> {
         json!({
             "user_id": user, "name": self.name, "time_zone": self.zone, "source": self.source, "today": self.created.0,
             "from": iso(self.from), "to": iso(self.to), "running": self.running, "seconds": self.seconds(), "days": days,
+            "approval": self.approval.as_ref().map(|(name, day)| json!({ "by": name, "day": day })),
         })
     }
 
@@ -290,6 +294,10 @@ impl Sheets<'_> {
             format!("{}: {period}", t("ui.reports.period")),
             format!("{}: {source}", t("ui.record.source")),
         ];
+        if let Some((name, day)) = &self.approval {
+            let (title, status) = (t("ui.approval.title"), t("ui.approval.status.approved"));
+            notes.push(format!("{title}: {status}, {}, {name}", report::date(day, lang)));
+        }
         let exact = |list: &Times| list.iter().all(|(a, b)| a.ends_with(":00") && b.ends_with(":00"));
         let seconds = self.lines.iter().any(|l| !exact(&l.work) || l.record.seconds % 60 != 0);
         for (when, key) in

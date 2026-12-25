@@ -8,6 +8,7 @@ import { I18n, negotiate } from "./i18n.js";
 import { h, icon, select, toast } from "./ui.js";
 import { absencesView } from "./views/absences.js";
 import { accountsView } from "./views/accounts.js";
+import { approvalView } from "./views/approval.js";
 import { catalogView } from "./views/catalog.js";
 import { inviteView } from "./views/invite.js";
 import { loginView } from "./views/login.js";
@@ -39,6 +40,7 @@ const ROUTES = [
   { hash: "#/account", parent: "#/", label: "ui.account.title", view: accountsView, can: "track" },
   { hash: "#/absences", parent: "#/", label: "ui.absence.title", view: absencesView, can: "track" },
   { hash: "#/warnings", parent: "#/", label: "ui.warnings.title", view: warningsView, can: "track" },
+  { hash: "#/approval", parent: "#/", label: "ui.approval.title", view: approvalView, can: "track" },
   { hash: "#/reports", icon: "chart", label: "ui.reports.title", view: reportsView, can: "track" },
   { hash: "#/record", parent: "#/reports", label: "ui.record.title", view: recordView, can: "track" },
   { hash: "#/projects", icon: "folder", label: "ui.projects.title", view: catalogView("projects"), can: "manageProjects" },
@@ -52,6 +54,8 @@ const ROUTES = [
 class App {
   me = null;
   org = null;
+  /** `{person, month}` for the working-time record when another page leads there. */
+  recordOf = null;
   /** Notice for the sign-in page, e.g. "Session expired". */
   notice = "";
   #root = document.getElementById("app");
