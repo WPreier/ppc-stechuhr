@@ -2,19 +2,19 @@
 Copyright 2026 Ing. Wolfgang Preier
 SPDX-License-Identifier: Apache-2.0
 -->
-# Mobile apps and kiosk
+# Mobile apps
 
 ## 1. Strategy
 
 | Stage | Platform | When | Purpose |
 |-------|----------|------|---------|
 | 1 | **PWA** (installable web interface) | phase 2 | on all devices immediately, offline cache, no store |
-| 2 | **Android** native (Kotlin, Jetpack Compose) | phase 4 | offline stamping with a hardware key, NFC, kiosk mode, widgets |
+| 2 | **Android** native (Kotlin, Jetpack Compose) | phase 4 | offline stamping with a hardware key, widgets |
 | 3 | **iOS/iPadOS** native (Swift, SwiftUI) | phase 4 | Secure Enclave, widgets, live activity for a running timer |
 
 **Decision (2026-12-19):** Android and iOS are **maintained separately**, without
 a shared code base. Only the platform SDKs offer direct access to
-Keystore/Secure Enclave, NFC and kiosk functions without additional
+Keystore/Secure Enclave without additional
 third-party libraries; the apps' dependency list stays close to zero.
 
 Only the **contracts** are shared, not the code: REST API (OpenAPI),
@@ -55,11 +55,8 @@ one source, the catalogues in `i18n/messages` ([I18N.md](I18N.md)).
 
 ## 4. Kiosk / terminal
 
-- Android tablet in **lock task mode** (device owner) or iPad with **Guided Access**.
-- Identification: personal NFC tag (UID **plus** a stored secret on an NTAG with password protection) or QR code from the personal app (rotating, valid for 30 s, signed) — each **plus PIN** (configurable).
-- The kiosk device authenticates with an **mTLS client certificate** (issued internally; server certificate for `kiosk.zeit.intern` via secure-acme-dns).
-- Offline-capable like the app; shows a stamp confirmation without further personal data.
-- No storage of photos/biometrics (GDPR Art. 9).
+Not planned (decided on 2026-12-25, see [PLAN.md](PLAN.md)). The role `kiosk` exists in the server
+but has no function in the interface.
 
 ## 5. Distribution
 

@@ -12,7 +12,7 @@ State of the counterparts when this document was written:
 | [seda](https://github.com/WPreier/seda) | 0.2.11 | serves the web interface (PWA) and documentation from RAM |
 | [M-Con](https://github.com/WPreier/M-Con) | 0.2.8 | sending email (HMAC v2), delivery status through webhook v2 |
 | [tannbru](https://github.com/WPreier/tannbru) | 0.1.0.7 | ALTCHA bot protection, contact/demo request form |
-| [secure-acme-dns](https://github.com/WPreier/secure-acme-dns) | 0.0.10 | certificates for internal endpoints (kiosk mTLS, admin, replication) |
+| [secure-acme-dns](https://github.com/WPreier/secure-acme-dns) | 0.0.10 | certificates for internal endpoints (admin, replication) |
 
 Every interface gets **contract tests** in the PPC-Time CI that use the
 signature/protocol examples of the counterparts as test vectors. If a
@@ -119,7 +119,7 @@ The events `sent`, `blocked`, `dead` update the delivery status (e.g. invitation
 
 Used where SeDat does **not** terminate TLS:
 
-- Kiosk terminals and admin access over the internal network/WireGuard with **mTLS** (`admin.zeit.intern`).
+- Admin access over the internal network/WireGuard with **mTLS** (`admin.zeit.intern`).
 - Replication to the standby server.
 
 Procedure:

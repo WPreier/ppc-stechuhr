@@ -12,6 +12,10 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+### Changed
+
+- Project plan: all functions from the Clockify comparison are decided; ten come next. The kiosk terminal, invoices, expenses, scheduling and OIDC, among others, are no longer planned ([docs/PLAN.md](docs/PLAN.md)).
+
 ## [0.2.10] - 2026-12-25
 
 ### Fixed

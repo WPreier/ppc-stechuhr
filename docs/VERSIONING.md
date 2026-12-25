@@ -17,7 +17,7 @@ SPDX-License-Identifier: Apache-2.0
 | 1 Core server | `0.1.x` |
 | 2 Web/reports | `0.2.x` |
 | 3 Team/law | `0.3.x` |
-| 4 Mobile/kiosk | `0.4.x` |
+| 4 Mobile | `0.4.x` |
 | 5 Integrations | `0.5.x` |
 | 6 Hardening | `0.9.x` → `1.0.0` |
 

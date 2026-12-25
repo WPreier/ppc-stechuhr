@@ -26,9 +26,7 @@ vulnerabilities: [SECURITY.md](../SECURITY.md).
 | Password + **TOTP** | fallback (implemented since 0.2.0) | Argon2id (`m=64 MiB, t=3, p=1`, 16-byte salt, RFC 9106), at most 4 calculations in parallel, minimum length 12 characters, no part of the email address; comparison with a local list of leaked passwords planned. TOTP according to RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step), replay protection through the last used step, secret encrypted with ChaCha20-Poly1305 and `data_key` |
 | Recovery codes | loss of MFA | 10 one-time codes, stored hashed |
 | **Device keys** | mobile apps | ECDSA P-256 in the Android Keystore (StrongBox) / iOS Secure Enclave, registration only after sign-in + confirmation |
-| Kiosk PIN + NFC/QR | terminal | PIN only valid on the registered kiosk device; the kiosk itself authenticates with an mTLS certificate |
 | **API tokens** | integrations, MCP | random 256 bits, only the hash (SHA-256) stored, scopes, expiry, prefix `ppt_` for secret scanning |
-| OIDC (optional) | company SSO | authorization code + PKCE, configured issuers only |
 
 **Mandatory MFA** for the roles owner, admin, manager, accounting.
 
@@ -58,7 +56,7 @@ for all browser requests other than `GET`. An additional `Origin` check is plann
 | Manager | read team/project data, approvals, corrections with a reason |
 | Employee | own times, own time-off requests, public projects |
 | Accounting | read reports and exports, no changes |
-| Kiosk | only stamp events for users with a valid PIN/tag |
+| Kiosk | reserved, no function (terminal not planned) |
 | API token / MCP | intersection of the token's scopes and the owner's rights |
 
 Implemented matrix (0.2.3, `crates/server/src/rbac.rs`, fixed by tests):

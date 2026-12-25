@@ -20,12 +20,14 @@ deviations are deliberate and explained.
 | F-ZE-04 | Calendar view with drag & drop | yes | S | 2 |
 | F-ZE-05 | Stamping in/out/break (working time, separate from project time) | partly | M | 1 |
 | F-ZE-06 | Reminder for a forgotten timer / missing hours | yes | M | 2 |
-| F-ZE-07 | Idle detection in the desktop/web client | yes | C | 5 |
-| F-ZE-08 | Pomodoro/focus timer | yes | C | 5 |
+| F-ZE-07 | Idle detection in the desktop/web client | yes | declined 2026-12-25 | – |
+| F-ZE-08 | Pomodoro/focus timer | yes | declined 2026-12-25 | – |
 | F-ZE-09 | Favourites and "continue last entry" | yes | S | 2 |
 | F-ZE-10 | Mandatory fields per organisation (project, task, description) | yes | M | 2 |
 | F-ZE-11 | Rounding (in reports only, raw data stays unchanged) | yes | S | 2 |
 | F-ZE-12 | Offline tracking with later synchronisation | yes (apps) | M | 4 |
+| F-ZE-13 | Add times for other people, with a reason | yes | M | 2 |
+| F-ZE-14 | Copy the previous week, split entries, bulk-edit entries | yes | S | 2 |
 
 ### 1.2 Projects and master data
 
@@ -61,21 +63,25 @@ deviations are deliberate and explained.
 | F-TM-05 | Time off: holiday, sick leave, time in lieu, special leave, requests, allowances | yes | M | 3 |
 | F-TM-06 | Public-holiday calendar for Austria per federal state, extensible | yes | M | 3 |
 | F-TM-07 | Working-time models, target/actual, flexitime, overtime, time accounts | partly | M | 3 |
-| F-TM-08 | Planning/shifts (scheduling) | yes | C | 5 |
-| F-TM-09 | Kiosk terminal (PIN, NFC, QR) | yes | M | 4 |
-| F-TM-10 | Expenses and invoices | yes | C | 5 |
+| F-TM-08 | Planning/shifts (scheduling) | yes | declined 2026-12-25 | – |
+| F-TM-09 | Kiosk terminal (PIN, NFC, QR) | yes | declined 2026-12-25 | – |
+| F-TM-10 | Expenses and invoices | yes | declined 2026-12-25 | – |
 | F-TM-11 | Several organisations (tenants) per installation, strictly separated | yes | M | 1 |
+| F-TM-12 | Organisation settings in the web interface | yes | M | 2 |
+| F-TM-13 | Reset a forgotten password by e-mail (M-Con) | yes | M | 2 |
+| F-TM-14 | Warnings according to AZG/ARG (breaks, rest periods, maximum limits) | not found | M | 3 |
 
 ### 1.5 Interfaces
 
 | ID | Requirement | Clockify | Prio | Phase |
 |----|-------------|----------|------|-------|
 | F-IF-01 | REST API v1 with OpenAPI specification | yes | M | 1 |
-| F-IF-02 | API tokens with scopes and expiry date | yes | M | 2 |
+| F-IF-02 | API tokens with scopes and expiry date | yes | M | 5 |
 | F-IF-03 | Signed webhooks (entry created/changed, approval, time off) | yes | S | 5 |
-| F-IF-04 | MCP server (Model Context Protocol) | no | S | 5 |
-| F-IF-05 | Import from Clockify | – | S | 5 |
+| F-IF-04 | MCP server (Model Context Protocol) | announced | S | 5 |
+| F-IF-05 | Import from Clockify | – | declined 2026-12-25 | – |
 | F-IF-06 | iCal feed for time off (token-protected) | partly | C | 5 |
+| F-IF-07 | Show appointments from Outlook and Google Calendar next to the times | yes | S | 5 |
 
 ## 2. Deliberate deviations from Clockify
 
@@ -83,6 +89,7 @@ deviations are deliberate and explained.
 |----------|--------------|--------|
 | Screenshots, app/URL tracking | **not planned** | GDPR data minimisation, works council |
 | Permanent GPS tracking, geofencing | only a location stamp when clocking in/out, opt-in per tenant, off by default | purpose limitation, works agreement |
+| Kiosk terminal, invoices, expenses, scheduling, single sign-on, third-party integrations (except calendar sync) | not planned | decision of 2026-12-25, see [PLAN.md](PLAN.md) |
 | Cloud SaaS | self-hosted | sovereignty |
 | Deleting entries | voiding with a reason, hash chain | verifiability (ECJ C‑55/18) |
 
