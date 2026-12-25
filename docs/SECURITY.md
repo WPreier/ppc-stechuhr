@@ -70,10 +70,17 @@ Implemented matrix (0.2.3, `crates/server/src/rbac.rs`, fixed by tests):
 | `ManageProjects` clients, projects, tasks, tags | ✔ | ✔ | ✔ | – | – | – |
 | `ManageMembers` | ✔ | ✔ | – | – | – | – |
 | `ManageOrg` | ✔ | ✔ | – | – | – | – |
+| `ViewAmounts` hourly rates and amounts | ✔ | ✔ | – | – | ✔ | – |
+| `ManageRates` set hourly rates, see and set cost rates | ✔ | ✔ | – | – | – | – |
 | `KioskClock` | ✔ | – | – | – | – | ✔ |
 
 Assigning roles: `owner` all, `admin` all except `owner`, nobody else. Nobody can change their own
 membership, so every tenant always keeps an owner.
+
+**Rates and amounts (since 0.2.21):** cost rates come close to wages, so only owner and admin see them. Managers and members see neither
+rates nor amounts, not even for their own entries, and no other answer hints at them. Reports and files contain amounts only if they
+are asked for (`money`), costs only with a value of their own, so that a file for a customer does not contain them by accident.
+Every change of a rate and every export is in the audit chain.
 
 **Invitations (0.2.3):** 256-bit token, stored only as SHA-256, valid for 7 days and once. If the
 inviting person loses the necessary rights, the invitation lapses. An existing account joins only

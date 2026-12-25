@@ -1041,7 +1041,7 @@ async fn settings() {
                       "timer_reminder_hours": 10, "time_account_source": "entries", "public_holidays": "AT",
                       "labour_rules": "AT", "max_daily_hours": 12, "max_weekly_hours": 60, "average_weeks": 17,
                       "min_break_minutes": 30, "min_daily_rest_hours": 11, "min_weekly_rest_hours": 36,
-                      "warn_days_off": true, "mail_enabled": false });
+                      "warn_days_off": true, "currency": "EUR", "mail_enabled": false });
     assert_eq!((r.status, &r.body), (200, &off));
     for who in [&anna, &lead] {
         check!(e.org(who, "PATCH", "settings", json!({ "require_project": true })).await, 403, "forbidden");
@@ -1957,5 +1957,199 @@ async fn submitting_approving_and_locking() {
         (&log["month"], &log["seconds"], &log["reason"]),
         (&json!("2026-03"), &json!(7260), &json!("Fahrt fehlt"))
     );
+    e.audit_ok().await;
+}
+
+#[tokio::test]
+async fn hourly_rates_and_amounts() {
+    let people = [
+        ("boss", Role::Owner),
+        ("vice", Role::Admin),
+        ("lead", Role::Manager),
+        ("anna", Role::Member),
+        ("bert", Role::Member),
+        ("rita", Role::Accountant),
+        ("wall", Role::Kiosk),
+    ];
+    let mut e = Team::start(&people).await;
+    let mut auth = Vec::new();
+    for (name, _) in people {
+        auth.push(e.login(name).await);
+    }
+    let [boss, vice, lead, anna, bert, rita, wall] = auth.try_into().ok().unwrap();
+    let r = e.org(&boss, "GET", "members", Value::Null).await;
+    let anna_id =
+        r.body["members"].as_array().unwrap().iter().find(|m| m["name"] == "anna").unwrap()["user_id"].clone();
+    let web = e.create(&lead, "projects", json!({ "name": "Web" })).await;
+    let internal = e.create(&lead, "projects", json!({ "name": "Internal", "billable": false })).await;
+    let design = e.create(&lead, &format!("projects/{web}/tasks"), json!({ "name": "Design" })).await;
+
+    // --- Entries from before there were any rates
+    let entry = |day: &str, minutes: u32, more: Value| {
+        let mut b = json!({ "start_at": format!("{day}T08:00:00Z"),
+                            "end_at": format!("{day}T{:02}:{:02}:00Z", 8 + minutes / 60, minutes % 60) });
+        b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        b
+    };
+    e.create(&anna, "time-entries", entry("2026-03-02", 60, json!({ "project_id": web, "task_id": design }))).await;
+    e.create(&anna, "time-entries", entry("2026-03-03", 90, json!({ "project_id": web }))).await;
+    e.create(&anna, "time-entries", entry("2026-03-04", 60, json!({ "project_id": internal }))).await;
+    e.create(&anna, "time-entries", entry("2026-03-05", 60, json!({ "billable": true }))).await;
+    e.create(&bert, "time-entries", entry("2026-03-06", 20, json!({ "billable": true }))).await;
+    // 23:30 UTC on 31 March is already April in Vienna.
+    let late = json!({ "start_at": "2026-03-31T23:30:00Z", "end_at": "2026-04-01T00:30:00Z", "project_id": web });
+    e.create(&anna, "time-entries", late).await;
+
+    let report = "reports/summary?from=2026-03-01&to=2026-04-30&group=project&then=task";
+    let amounts = format!("{report}&money=amounts");
+    let costs = format!("{report}&money=costs");
+    let get = async |who: &Auth, path: &str| e.org(who, "GET", path, Value::Null).await;
+    let total = get(&boss, &amounts).await.body["total"].clone();
+    assert_eq!((&total["amount_cents"], &total["unrated_seconds"]), (&json!(0), &json!(290 * 60)));
+
+    // --- Who may do what: managers and members see neither rates nor amounts, not even their own
+    let rate = |kind: &str, scope: &str, subject: &Value, from: &str, cents: Value| json!({ "kind": kind, "scope": scope, "subject_id": subject, "valid_from": from, "cents": cents });
+    let standard = rate("hourly", "organization", &Value::Null, "2026-01-01", json!(8000));
+    for who in [&lead, &anna, &rita, &wall] {
+        check!(e.org(who, "POST", "rates", standard.clone()).await, 403, "forbidden");
+        check!(get(who, &costs).await, 403, "forbidden");
+        check!(get(who, &format!("{costs}&format=csv")).await, 403, "forbidden");
+    }
+    for who in [&lead, &anna, &wall] {
+        check!(get(who, "rates").await, 403, "forbidden");
+        for format in ["json", "csv", "pdf"] {
+            check!(get(who, &format!("{amounts}&format={format}")).await, 403, "forbidden");
+        }
+    }
+
+    // --- Invalid rates
+    let someone = json!(Uuid::now_v7());
+    for (bad, status, code) in [
+        (rate("hourly", "organization", &json!(web), "2026-01-01", json!(1)), 422, "invalid_reference"),
+        (rate("hourly", "project", &Value::Null, "2026-01-01", json!(1)), 422, "invalid_reference"),
+        (rate("hourly", "project", &someone, "2026-01-01", json!(1)), 422, "invalid_reference"),
+        (rate("hourly", "person", &json!(web), "2026-01-01", json!(1)), 422, "invalid_reference"),
+        (rate("cost", "project", &json!(web), "2026-01-01", json!(1)), 422, "invalid_value"),
+        (rate("wage", "person", &anna_id, "2026-01-01", json!(1)), 422, "invalid_value"),
+        (rate("hourly", "client", &json!(web), "2026-01-01", json!(1)), 422, "invalid_value"),
+        (rate("hourly", "person", &anna_id, "2026-01-01", json!(-1)), 422, "invalid_value"),
+        (rate("hourly", "person", &anna_id, "1999-12-31", json!(1)), 422, "invalid_value"),
+        (rate("hourly", "person", &anna_id, "2026-02-30", json!(1)), 400, "invalid_input"),
+        (rate("hourly", "person", &anna_id, "2026-01-01", json!(1.5)), 400, "invalid_json"),
+        (json!({ "kind": "hourly", "scope": "organization", "valid_from": "2026-01-01" }), 400, "invalid_json"),
+    ] {
+        let r = e.org(&boss, "POST", "rates", bad.clone()).await;
+        assert_eq!((r.status, r.code()), (status, code), "{bad}");
+    }
+
+    // --- The most specific rate counts, on the day the entry starts
+    let id = e.create(&boss, "rates", standard).await;
+    let total = get(&boss, &amounts).await.body["total"].clone();
+    // 1 h + 1.5 h + 1 h + 20 min (26.67) + 1 h; Internal is not billable
+    assert_eq!((&total["amount_cents"], &total["unrated_seconds"]), (&json!(38_667), &json!(0)));
+    e.create(&vice, "rates", rate("hourly", "person", &anna_id, "2026-01-01", json!(9000))).await;
+    e.create(&vice, "rates", rate("hourly", "project", &json!(web), "2026-01-01", json!(10_000))).await;
+    e.create(&vice, "rates", rate("hourly", "project", &json!(web), "2026-04-01", json!(11_000))).await;
+    e.create(&vice, "rates", rate("hourly", "task", &json!(design), "2026-01-01", json!(12_050))).await;
+    e.create(&boss, "rates", rate("cost", "organization", &Value::Null, "2026-01-01", json!(3000))).await;
+    e.create(&boss, "rates", rate("cost", "person", &anna_id, "2026-03-04", json!(4000))).await;
+
+    let r = get(&boss, &costs).await;
+    assert_eq!((r.status, &r.body["currency"]), (200, &json!("EUR")), "{}", r.body);
+    let money = |v: &Value| (v["amount_cents"].as_i64().unwrap(), v["cost_cents"].as_i64().unwrap());
+    let groups = r.body["groups"].as_array().unwrap();
+    // Internal; Web: 120.50 + 150.00 + 110.00; none: 90.00 + 26.67
+    assert_eq!(groups.iter().map(money).collect::<Vec<_>>(), [(0, 4000), (38_050, 11_500), (11_667, 5000)]);
+    assert_eq!(money(&groups[1]["groups"][0]), (12_050, 3000));
+    assert_eq!(money(&r.body["total"]), (49_717, 20_500));
+
+    let r = get(&boss, "reports/detailed?from=2026-03-04&to=2026-04-30&money=costs").await;
+    let lines = r.body["entries"].as_array().unwrap();
+    let line = |v: &Value| (v["rate_cents"].clone(), v["amount_cents"].clone(), v["cost_cents"].clone());
+    assert_eq!(line(&lines[0]), (Value::Null, Value::Null, json!(4000)), "not billable");
+    assert_eq!(line(&lines[2]), (json!(8000), json!(2667), json!(1000)));
+    assert_eq!(line(&lines[3]), (json!(11_000), json!(11_000), json!(4000)), "April in Vienna");
+
+    // --- Accounting sees amounts but no costs
+    let r = get(&rita, &amounts).await;
+    assert_eq!((r.status, &r.body["total"]["amount_cents"]), (200, &json!(49_717)));
+    assert!(!r.body.to_string().contains("cost"), "{}", r.body);
+    let r = get(&rita, "rates").await;
+    assert_eq!((r.status, r.body["rates"].as_array().unwrap().len()), (200, 5));
+    assert!(!r.body.to_string().contains("cost"), "{}", r.body);
+    let r = get(&boss, "rates").await;
+    let list = r.body["rates"].as_array().unwrap();
+    assert_eq!((list.len(), &list[0]["valid_from"], &list[0]["project_id"]), (7, &json!("2026-04-01"), &Value::Null));
+    assert_eq!(list.iter().find(|x| x["scope"] == "task").unwrap()["project_id"], json!(web));
+
+    // --- Without asking there are no amounts anywhere
+    for who in [&boss, &rita, &lead, &anna] {
+        for path in [report, "reports/detailed?from=2026-03-01&to=2026-04-30", "projects", "time-entries", "settings"] {
+            let r = get(who, path).await;
+            assert_eq!(r.status, 200);
+            assert!(!r.body.to_string().contains("_cents"), "{path}: {}", r.body);
+        }
+    }
+
+    // --- Only billable, only the rest
+    let r = get(&anna, &format!("{report}&billable=false")).await;
+    assert_eq!(r.body["total"]["seconds"], json!(3600));
+    let r = get(&anna, &format!("{report}&billable=true")).await;
+    assert_eq!(r.body["total"]["seconds"], json!(270 * 60));
+    check!(get(&anna, &format!("{report}&billable=x")).await, 400, "invalid_input");
+    check!(get(&boss, &format!("{report}&money=all")).await, 400, "invalid_input");
+
+    // --- Files
+    let german = Auth { lang: Some("de"), ..boss.clone() };
+    let base = format!("/api/v1/orgs/{}", e.org);
+    let csv = async |path: String| {
+        let (status, _, body) = raw(e.addr, "GET", &format!("{base}/{path}&format=csv"), &german, None).await;
+        assert_eq!(status, 200);
+        String::from_utf8(body).unwrap()
+    };
+    let text = csv("reports/summary?from=2026-03-01&to=2026-04-30&money=costs".into()).await;
+    assert_eq!(
+        text,
+        "\u{feff}Kunde;Projekt;Dauer;Stunden (dezimal);Abrechenbar;Betrag (EUR);Kosten (EUR);Überschuss (EUR)\r\n\
+         ;Internal;1:00:00;\"1,0000\";\"0,0000\";\"0,00\";\"40,00\";\"-40,00\"\r\n\
+         ;Web;3:30:00;\"3,5000\";\"3,5000\";\"380,50\";\"115,00\";\"265,50\"\r\n\
+         ;Kein Projekt;1:20:00;\"1,3333\";\"1,3333\";\"116,67\";\"50,00\";\"66,67\"\r\n"
+    );
+    let text = csv("reports/detailed?from=2026-03-04&to=2026-03-06&money=amounts".into()).await;
+    assert!(text.lines().next().unwrap().ends_with(";Abrechenbar;Stundensatz (EUR);Betrag (EUR)"), "{text}");
+    assert!(text.lines().nth(1).unwrap().ends_with(";\"0,0000\";;"), "{text}");
+    assert!(text.lines().nth(2).unwrap().ends_with(";\"90,00\";\"90,00\""), "{text}");
+    for path in [amounts.clone(), costs.clone(), "reports/detailed?from=2026-03-01&to=2026-04-30&money=costs".into()] {
+        let (status, _, body) = raw(e.addr, "GET", &format!("{base}/{path}&format=pdf"), &german, None).await;
+        assert!(status == 200 && body.starts_with(b"%PDF-1.7"));
+    }
+
+    // --- Ending, replacing and removing rates; currency
+    e.create(&boss, "rates", rate("hourly", "project", &json!(web), "2026-04-01", Value::Null)).await;
+    let april = "reports/summary?from=2026-04-01&to=2026-04-30&money=amounts";
+    assert_eq!(get(&boss, april).await.body["total"]["amount_cents"], json!(9000), "back to the person's rate");
+    check!(e.org(&rita, "POST", &format!("rates/{id}/remove"), Value::Null).await, 403, "forbidden");
+    assert_eq!(e.org(&vice, "POST", &format!("rates/{id}/remove"), Value::Null).await.status, 204);
+    check!(e.org(&vice, "POST", &format!("rates/{id}/remove"), Value::Null).await, 404, "not_found");
+    let total = get(&boss, &amounts).await.body["total"].clone();
+    assert_eq!(total["unrated_seconds"], json!(1200), "nothing is left for bert");
+    check!(e.org(&boss, "PATCH", "settings", json!({ "currency": "XXX" })).await, 422, "invalid_value");
+    assert_eq!(e.org(&boss, "PATCH", "settings", json!({ "currency": "CHF" })).await.status, 200);
+    assert_eq!(get(&rita, "rates").await.body["currency"], "CHF");
+
+    // --- Other tenants get nothing
+    let other = admin::create_org(&mut e.o, "Fremd GmbH", "Europe/Vienna").await.unwrap();
+    admin::add_user(&mut e.o, other, "stranger@ppc.at", "Other", Role::Owner, Some(PW)).await.unwrap();
+    let stranger = e.login("stranger").await;
+    check!(e.org(&stranger, "GET", "rates", Value::Null).await, 404, "not_found");
+    let foreign =
+        json!({ "kind": "hourly", "scope": "project", "subject_id": web, "valid_from": "2026-01-01", "cents": 1 });
+    let r = call(e.addr, "POST", &format!("/api/v1/orgs/{other}/rates"), &stranger, Some(foreign)).await;
+    check!(r, 422, "invalid_reference");
+
+    let last = e.audit("rate.create").await;
+    assert_eq!((&last["cents"], &last["replaced_cents"]), (&Value::Null, &json!(11_000)));
+    assert_eq!(e.audit("rate.remove").await["cents"], json!(8000));
+    assert_eq!(e.audit("report.export").await["money"], json!("costs"));
     e.audit_ok().await;
 }

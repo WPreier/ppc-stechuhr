@@ -36,6 +36,10 @@ pub enum Permission {
     ManageMembers,
     /// Settings of the tenant (e.g. location stamps, time zone).
     ManageOrg,
+    /// See hourly rates and the amounts that follow from them. Not for managers and members.
+    ViewAmounts,
+    /// Set hourly rates; see and set cost rates, which come close to wages.
+    ManageRates,
     /// Stamp for other people at a shared terminal (kiosk mode, later).
     KioskClock,
 }
@@ -61,7 +65,7 @@ impl Role {
             Self::Admin => !matches!(p, P::KioskClock),
             Self::Manager => matches!(p, P::ClockOwn | P::TrackOwn | P::ViewTeam | P::CorrectTeam | P::ManageProjects),
             Self::Member => matches!(p, P::ClockOwn | P::TrackOwn),
-            Self::Accountant => matches!(p, P::ClockOwn | P::TrackOwn | P::ViewTeam),
+            Self::Accountant => matches!(p, P::ClockOwn | P::TrackOwn | P::ViewTeam | P::ViewAmounts),
             Self::Kiosk => matches!(p, P::KioskClock),
         }
     }
@@ -99,7 +103,7 @@ mod tests {
     use Permission as P;
 
     const ALL_ROLES: [Role; 6] = [Role::Owner, Role::Admin, Role::Manager, Role::Member, Role::Accountant, Role::Kiosk];
-    const ALL_PERMS: [Permission; 8] = [
+    const ALL_PERMS: [Permission; 10] = [
         P::ClockOwn,
         P::TrackOwn,
         P::ViewTeam,
@@ -107,6 +111,8 @@ mod tests {
         P::ManageProjects,
         P::ManageMembers,
         P::ManageOrg,
+        P::ViewAmounts,
+        P::ManageRates,
         P::KioskClock,
     ];
 
@@ -114,12 +120,12 @@ mod tests {
     fn matrix_is_fixed() {
         // Rows: roles as in ALL_ROLES, columns: permissions as in ALL_PERMS.
         let expected = [
-            [1, 1, 1, 1, 1, 1, 1, 1], // owner
-            [1, 1, 1, 1, 1, 1, 1, 0], // admin
-            [1, 1, 1, 1, 1, 0, 0, 0], // manager
-            [1, 1, 0, 0, 0, 0, 0, 0], // member
-            [1, 1, 1, 0, 0, 0, 0, 0], // accountant
-            [0, 0, 0, 0, 0, 0, 0, 1], // kiosk
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1], // owner
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 0], // admin
+            [1, 1, 1, 1, 1, 0, 0, 0, 0, 0], // manager
+            [1, 1, 0, 0, 0, 0, 0, 0, 0, 0], // member
+            [1, 1, 1, 0, 0, 0, 0, 1, 0, 0], // accountant
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 1], // kiosk
         ];
         for (r, row) in ALL_ROLES.iter().zip(expected) {
             for (p, want) in ALL_PERMS.iter().zip(row) {

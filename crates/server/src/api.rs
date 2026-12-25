@@ -59,6 +59,7 @@ mod catalog;
 mod entries;
 mod holidays;
 mod members;
+mod rates;
 mod records;
 mod reports;
 mod reset;
@@ -247,6 +248,8 @@ enum Route {
     Record(Uuid, Uuid),
     Timesheets(Uuid),
     TimesheetDecide(Uuid, Uuid, timesheets::Decision),
+    Rates(Uuid),
+    RateRemove(Uuid, Uuid),
 }
 
 impl Route {
@@ -315,6 +318,8 @@ impl Route {
                     ["timesheets", i, "reject"] => Self::TimesheetDecide(org, id(i)?, timesheets::Decision::Reject),
                     ["timesheets", i, "withdraw"] => Self::TimesheetDecide(org, id(i)?, timesheets::Decision::Withdraw),
                     ["timesheets", i, "reopen"] => Self::TimesheetDecide(org, id(i)?, timesheets::Decision::Reopen),
+                    ["rates"] => Self::Rates(org),
+                    ["rates", r, "remove"] => Self::RateRemove(org, id(r)?),
                     _ => return None,
                 }
             }
@@ -349,7 +354,8 @@ impl Route {
             | Self::Invitations(_)
             | Self::Holidays(_)
             | Self::Absences(_)
-            | Self::Timesheets(_) => BOTH,
+            | Self::Timesheets(_)
+            | Self::Rates(_) => BOTH,
             Self::TimeEntry(..)
             | Self::Project(..)
             | Self::Task(..)
@@ -620,6 +626,9 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::Timesheets(org) if get => timesheets::list(ctx, &tx, &session, org).await,
         Route::Timesheets(org) => timesheets::submit(ctx, &tx, &session, org).await,
         Route::TimesheetDecide(org, id, decision) => timesheets::decide(ctx, &tx, &session, org, id, decision).await,
+        Route::Rates(org) if get => rates::list(&tx, &session, org).await,
+        Route::Rates(org) => rates::create(ctx, &tx, &session, org).await,
+        Route::RateRemove(org, id) => rates::remove(&tx, &session, org, id).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;

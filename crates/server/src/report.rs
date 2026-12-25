@@ -24,6 +24,14 @@ pub fn hours(secs: i64, decimals: usize, lang: Lang) -> String {
     if decimal_comma(lang) { text.replace('.', ",") } else { text }
 }
 
+/// Amount in cents as a decimal number in the notation of the language, without a currency.
+#[must_use]
+pub fn money(cents: i64, lang: Lang) -> String {
+    let sign = if cents < 0 { "-" } else { "" };
+    let point = if decimal_comma(lang) { ',' } else { '.' };
+    format!("{sign}{}{point}{:02}", cents.unsigned_abs() / 100, cents.unsigned_abs() % 100)
+}
+
 /// Date `YYYY-MM-DD` in the notation of the language. English stays with ISO 8601, because
 /// day and month are swapped between its regions.
 #[must_use]
@@ -52,8 +60,12 @@ pub fn csv(rows: &[Vec<String>], lang: Lang) -> Vec<u8> {
             if i > 0 {
                 out.push(separator);
             }
-            // A spreadsheet would run such texts as a formula (docs/SECURITY.md). No number is negative here.
-            let formula = cell.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']);
+            // A spreadsheet would run such texts as a formula (docs/SECURITY.md); negative numbers are harmless.
+            let negative = cell.strip_prefix('-').is_some_and(|n| {
+                n.starts_with(|c: char| c.is_ascii_digit())
+                    && n.bytes().all(|b| b.is_ascii_digit() || b".,".contains(&b))
+            });
+            let formula = !negative && cell.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']);
             if formula || cell.contains(['"', ',', ';', '\r', '\n']) {
                 out.push('"');
                 if formula {
@@ -314,6 +326,8 @@ mod tests {
         assert_eq!(hms(100 * 3600 + 61), "100:01:01");
         assert_eq!(hours(5400, 2, lang("de")), "1,50");
         assert_eq!(hours(60, 4, lang("en")), "0.0167");
+        assert_eq!([0, 5, 123_450, -8_505].map(|c| money(c, lang("de"))), ["0,00", "0,05", "1234,50", "-85,05"]);
+        assert_eq!(money(-5, lang("en")), "-0.05");
         for (code, want) in [("de", "05.12.2026"), ("en", "2026-12-05"), ("hu", "2026. 12. 05."), ("fr", "05/12/2026")]
         {
             assert_eq!(date("2026-12-05", lang(code)), want);
@@ -328,6 +342,9 @@ mod tests {
         ];
         let text = String::from_utf8(csv(&rows, lang("de"))).unwrap();
         assert_eq!(text, "\u{feff}Kunde;\"a;b\";\"sagt \"\"ja\"\"\nund\"\r\n\"'=1+1\";\"'@x\";\"1,5\"\r\n");
+        let row = ["-1.5", "-1+1", "-", "-.5", "-A1"].map(str::to_owned).to_vec();
+        let text = String::from_utf8(csv(&[row], lang("en"))).unwrap();
+        assert_eq!(text, "\u{feff}-1.5,\"'-1+1\",\"'-\",\"'-.5\",\"'-A1\"\r\n");
         let text = String::from_utf8(csv(&[vec!["a".to_owned(), "1.5".to_owned()]], lang("en"))).unwrap();
         assert_eq!(text, "\u{feff}a,1.5\r\n");
     }

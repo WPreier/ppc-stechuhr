@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 2. Personal data (name, email, time off incl. sick leave = especially sensitive in this context)
 3. Credentials, sessions, API tokens, device keys
 4. Availability of stamping (start of work without a stamp = problem of proof)
-5. Billing data (hourly rates, clients)
+5. Billing data (hourly rates, cost rates close to wages, clients)
 
 ## Trust boundaries
 

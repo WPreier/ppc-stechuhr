@@ -941,6 +941,15 @@ dialog .tag-list {
   white-space: nowrap;
 }
 
+/* Amounts need more columns than a phone is wide. */
+.card.report {
+  overflow-x: auto;
+}
+
+.report td .hint {
+  white-space: normal;
+}
+
 .report th[scope="col"] {
   color: var(--soft);
   font-size: 0.875rem;
