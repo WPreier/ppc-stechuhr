@@ -13,7 +13,7 @@ the Apache 2.0 licence.
 **Version:** [`0.2.10`](VERSION) · **Status:** phase 1 (core server) in progress, see [docs/STATUS.md](docs/STATUS.md) · **Licence:** [Apache-2.0](LICENSE)
 
 ```text
-Browser / PWA / Android / iOS / Kiosk / MCP client
+Browser / PWA / Android / iOS / MCP client
         │ HTTPS
         ▼
 SeDat (TLS, ACME, Limits) ──PROXY v2──► ppc-timed (Rust) ── PostgreSQL (local)
@@ -38,7 +38,7 @@ ppc-timed ──HMAC v2──► M-Con (email) · ALTCHA (tannbru pattern) · se
 | Threat model | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) |
 | Operation, backup, updates | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
 | Preparing and operating the target host kmbhelp | [docs/DEPLOY_KMBHELP.md](docs/DEPLOY_KMBHELP.md) |
-| Mobile apps and kiosk | [docs/MOBILE.md](docs/MOBILE.md) |
+| Mobile apps | [docs/MOBILE.md](docs/MOBILE.md) |
 | Dependencies and licences | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) |
 | Law and data protection (AZG, GDPR) | [docs/COMPLIANCE.md](docs/COMPLIANCE.md) |
 | Versioning | [docs/VERSIONING.md](docs/VERSIONING.md) |

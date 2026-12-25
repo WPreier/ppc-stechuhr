@@ -104,7 +104,7 @@ Rules:
 
 Admin port (loopback): `/healthz`, `/readyz`, `/version`, `/metrics`, `/admin/v1/…`.
 
-## Sync event (mobile/kiosk)
+## Sync event (mobile)
 
 ```json
 {

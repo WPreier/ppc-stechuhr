@@ -32,14 +32,13 @@ secure-acme-dns).
 3. **Tamper-evident** — every stamp and every correction becomes part of a hash chain; corrections need a reason and are traceable.
 4. **Data-minimising** — no screenshots, no activity tracking, GPS only as an opt-in with a defined purpose.
 5. **Offline-first mobile** — stamping works without a network, signed with a device key.
-6. **Kiosk/terminal with NFC/QR and PIN** — for workshop, construction site, reception.
-7. **AI access via MCP** — questions such as "How many hours on project X this week?" directly from Claude or other MCP clients, with the same rights as the user.
-8. **Open source** under Apache 2.0, traceably documented and versioned.
+6. **AI access via MCP** — questions such as "How many hours on project X this week?" directly from Claude or other MCP clients, with the same rights as the user.
+7. **Open source** under Apache 2.0, traceably documented and versioned.
 
 ## 3. Solution overview
 
 ```text
-Browser / PWA / Android / iOS / Kiosk / MCP client
+Browser / PWA / Android / iOS / MCP client
         │ HTTPS (TLS 1.3, PQ hybrid KEX)
         ▼
 SeDat (Edge: TLS, ACME, rate limits, IP bans, h1/h2/h3)
@@ -97,18 +96,17 @@ Implementation state: [STATUS.md](STATUS.md).
 - ALTCHA protection for sign-in after failed attempts and for self-registration
 
 ### Phase 3 — team, approvals, time off, law (0.3.x) · 4–6 weeks
-- Roles: owner, admin, manager (team/project), employee, accounting (read only), kiosk
+- Roles: owner, admin, manager (team/project), employee, accounting (read only)
 - Timesheet submission and approval, locking of past periods
 - Time off: holiday, sick leave, time in lieu, public holidays (AT per federal state)
 - Working-time models (target hours, flexitime, overtime, time accounts)
 - AZG/ARG rule checks with warnings (breaks, rest period, maximum limits)
 - Correction workflow with reason and countersignature
 
-### Phase 4 — mobile apps and kiosk (0.4.x) · 6–8 weeks
+### Phase 4 — mobile apps (0.4.x) · 6–8 weeks
 - Android (Kotlin, Jetpack Compose) and iOS (Swift, SwiftUI)
 - Device registration with a hardware key, signed stamps, offline queue
 - Biometric unlock, push-free synchronisation (polling/background fetch) as the default
-- Kiosk mode (tablet): PIN, NFC tag, QR code; device certificate (mTLS) via secure-acme-dns/internal CA
 - Location stamp when clocking in/out (opt-in per tenant, off by default); no geofencing, no continuous tracking
 
 ### Phase 5 — integrations and expansion (0.5.x) · 4 weeks
@@ -123,6 +121,26 @@ Implementation state: [STATUS.md](STATUS.md).
 - Load and endurance tests, restore drill, upgrade/downgrade tests
 - Accessibility (WCAG 2.2 AA), approval of the 20 draft translations by native speakers ([I18N.md](I18N.md))
 - Release 1.0.0 with a stable API v1
+
+### Priorities after the Clockify comparison (decided on 2026-12-25)
+
+Wolfgang Preier rated these ten functions as important. They come before everything else that is
+still open in phases 2 to 5, in this order (6 to 10 build on each other):
+
+| # | Function | Requirement | Phase |
+|---|----------|-------------|-------|
+| 1 | Reports by person, client, project, week; export PDF and CSV | F-BE-01, F-BE-02 | 2 |
+| 2 | Weekly timesheet | F-ZE-03 | 2 |
+| 3 | Add times for other people | F-ZE-13 | 2 |
+| 4 | Organisation settings in the web interface (mandatory fields, location stamp) | F-ZE-10, F-TM-12 | 2 |
+| 5 | E-mail through M-Con: invitation, password reset, reminder of a running timer | F-TM-01, F-TM-13, F-ZE-06 | 2 |
+| 6 | Target hours, overtime, time account | F-TM-07 | 3 |
+| 7 | Holiday, sick leave, public holidays | F-TM-05, F-TM-06 | 3 |
+| 8 | Warnings according to AZG/ARG | F-TM-14 | 3 |
+| 9 | Working-time record per person | F-BE-06 | 3 |
+| 10 | Submit, approve, lock | F-TM-03, F-TM-04 | 3 |
+
+The kiosk terminal was declined and is not planned. The remaining functions of the comparison are undecided.
 
 ## 5. Way of working
 

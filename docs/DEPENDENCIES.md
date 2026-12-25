@@ -58,7 +58,7 @@ Status: **planned** = not in the code yet; the K1–K8 review is completed in th
 |-------|---------|---------|------------|------|
 | `tokio` (rt-multi-thread, net, time, sync, signal) | MIT | async runtime | ✔ SeDat | – (platform standard) |
 | `hyper` + `hyper-util` + `http` + `http-body-util` + `bytes` | MIT | HTTP/1.1 server behind SeDat | ✔ SeDat | Seda pattern (synchronous server) |
-| `rustls` + `tokio-rustls` | Apache-2.0/MIT/ISC | internal mTLS endpoints only (kiosk, admin) | ✔ SeDat | – |
+| `rustls` + `tokio-rustls` | Apache-2.0/MIT/ISC | internal mTLS endpoints only (admin) | ✔ SeDat | – |
 | Crypto provider: **`ring`** (decided) | Apache-2.0 + ISC | SHA-256, HMAC, ECDSA P256 verify, Ed25519, AES-256-GCM, randomness; also as the `rustls` provider (feature `ring`) | – (SeDat uses aws-lc-rs) | `aws-lc-rs`, if its licence review turns out positive |
 | `argon2` 0.6 (RustCrypto) — **in use since 0.2.0** | MIT/Apache-2.0 | password hashing Argon2id; without default features (no `password-hash`, no `rand`), only `alloc` + `zeroize`. Transitive: `blake2`, `digest`, `base64ct`, `cpufeatures`, `zeroize` (all RustCrypto, MIT/Apache-2.0). PHC string format implemented in-house | – | `scrypt` (RustCrypto) |
 | `tokio-postgres` + `postgres-types` | MIT/Apache-2.0 | PostgreSQL client (Unix socket, without the TLS feature) | – | `sqlx` (MIT/Apache-2.0) |

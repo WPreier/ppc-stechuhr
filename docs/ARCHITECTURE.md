@@ -13,7 +13,6 @@ SPDX-License-Identifier: Apache-2.0
 | Web UI | static PWA | interface, served from RAM by **Seda** | via Seda |
 | Android app | Kotlin | mobile tracking, offline | – |
 | iOS app | Swift | mobile tracking, offline | – |
-| Kiosk | Android app in kiosk mode or PWA | stamping terminal | – |
 
 External components from the PPC ecosystem: SeDat, Seda, M-Con, tannbru/ALTCHA,
 secure-acme-dns. See [INTEGRATIONS.md](INTEGRATIONS.md).

@@ -19,7 +19,6 @@ SPDX-License-Identifier: Apache-2.0
                                    │
                                    ├─┤TB4├─ M-Con / secure-acme-dns
 [Mobile device] ─┤TB5├─ (offline queue, device keys)
-[Kiosk tablet] ─┤TB6├─ (physically accessible)
 ```
 
 ## Threats and measures
@@ -28,7 +27,7 @@ SPDX-License-Identifier: Apache-2.0
 |----|--------|--------|---------|
 | T01 | S | Account takeover through credential stuffing | passkeys, mandatory MFA for privileged roles, rate limits, ALTCHA, leak list |
 | T02 | S | Forged client IP through headers | only PROXY v2 from the allowlist, headers ignored |
-| T03 | S | Colleague stamps for a colleague ("buddy punching") at the kiosk | PIN + NFC/QR, optional photo-free two factors (PIN + personal tag), evaluation of conspicuous patterns |
+| T03 | S | Colleague stamps for a colleague ("buddy punching") | personal sign-in, device keys in the apps; no shared kiosk terminal (decided on 2026-12-25) |
 | T04 | T | Later manipulation of times by admin/DB access | hash chain, daily signed anchor via M-Con, voiding instead of deleting |
 | T05 | T | Manipulated client time on a mobile device | server time is authoritative, monotonic clock + deviation stored, flag |
 | T06 | R | Employee disputes a stamp | device signature, audit, signable working-time record |
@@ -37,7 +36,7 @@ SPDX-License-Identifier: Apache-2.0
 | T09 | I | Data leak through MCP/AI client | token scopes, read scopes only by default, logging of every tool use, no mass exports via MCP |
 | T10 | I | Loss/theft of a mobile device | keys not exportable, device can be blocked on the server, local DB encrypted, biometrics |
 | T11 | D | Overload of the API | SeDat limits/bans, own limits, write worker with a queue limit |
-| T12 | D | Server failure at the start of work | offline stamping in apps/kiosk, watchdog restart, restore ≤ 1 h |
+| T12 | D | Server failure at the start of work | offline stamping in the apps, watchdog restart, restore ≤ 1 h |
 | T13 | E | Privilege escalation through a role change | owner/admin only, MFA confirmation (step-up), audit, session rotation |
 | T14 | E | Breakout from the process | systemd sandbox, no root, seccomp filter, no capabilities |
 | T15 | T | Compromised dependency (supply chain) | minimal principle, `Cargo.lock`, `cargo deny` (crates.io only, no Git sources), `cargo audit`, register, `cargo vendor` + review of updates |
