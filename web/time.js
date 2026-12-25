@@ -88,6 +88,12 @@ export function duration(value, seconds = false) {
   return seconds ? `${text}:${two(total % 60)}` : text;
 }
 
+/** Difference as `+h:mm` or `−h:mm`; less than a minute is `0:00`. */
+export function signed(value) {
+  const text = duration(Math.abs(value));
+  return text === "0:00" ? text : `${value < 0 ? "−" : "+"}${text}`;
+}
+
 const STATE_AFTER = { in: "in", break_end: "in", break_start: "break", out: "out" };
 const STATE_BEFORE = { in: "out", break_end: "break", break_start: "in", out: "in" };
 

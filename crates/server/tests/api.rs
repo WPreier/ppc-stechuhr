@@ -1038,7 +1038,7 @@ async fn settings() {
     // --- Reading and changing
     let r = e.org(&anna, "GET", "settings", Value::Null).await;
     let off = json!({ "location_stamping": false, "require_project": false, "require_task": false, "require_description": false,
-                      "timer_reminder_hours": 10, "mail_enabled": false });
+                      "timer_reminder_hours": 10, "time_account_source": "entries", "mail_enabled": false });
     assert_eq!((r.status, &r.body), (200, &off));
     for who in [&anna, &lead] {
         check!(e.org(who, "PATCH", "settings", json!({ "require_project": true })).await, 403, "forbidden");
@@ -1096,5 +1096,173 @@ async fn settings() {
     assert_eq!(e.org(&boss, "PATCH", "settings", json!({ "require_project": true })).await.status, 200);
     let r = e.org(&anna, "POST", &format!("time-entries/{bare}/void"), json!({ "reason": "only a test" })).await;
     assert_eq!(r.status, 200, "{}", r.body);
+    e.audit_ok().await;
+}
+
+#[tokio::test]
+async fn time_accounts() {
+    let people = [
+        ("boss", Role::Owner),
+        ("lead", Role::Manager),
+        ("anna", Role::Member),
+        ("bert", Role::Member),
+        ("rita", Role::Accountant),
+        ("wall", Role::Kiosk),
+    ];
+    let mut e = Team::start(&people).await;
+    let (boss, lead, anna, rita, wall) = (
+        e.login("boss").await,
+        e.login("lead").await,
+        e.login("anna").await,
+        e.login("rita").await,
+        e.login("wall").await,
+    );
+    let r = e.org(&boss, "GET", "members", Value::Null).await;
+    let id = |name: &str| {
+        let list = r.body["members"].as_array().unwrap();
+        list.iter().find(|m| m["name"] == name).unwrap()["user_id"].as_str().unwrap().to_owned()
+    };
+    let (anna_id, bert_id) = (id("anna"), id("bert"));
+    let account = format!("time-accounts/{anna_id}");
+    let (schedules, bookings) = (format!("{account}/schedules"), format!("{account}/bookings"));
+    // Monday to Sunday, 2 to 8 March 2026
+    let week = format!("{account}?from=2026-03-02&to=2026-03-08");
+    let hours = |half: i64| json!(half * 1800);
+
+    // --- Times are recorded long before anyone agrees on target hours: nothing changes for them
+    let entry = |a: &str, b: &str| json!({ "start_at": a, "end_at": b });
+    // 23:30 UTC on Sunday is already Monday in Vienna
+    e.create(&anna, "time-entries", entry("2026-03-01T23:30:00Z", "2026-03-02T08:30:00Z")).await;
+    e.create(&anna, "time-entries", entry("2026-03-03T08:00:00Z", "2026-03-03T14:00:00.7Z")).await;
+    e.create(&anna, "time-entries", entry("2026-03-07T08:00:00Z", "2026-03-07T10:00:00Z")).await;
+    let wrong = e.create(&anna, "time-entries", entry("2026-03-04T08:00:00Z", "2026-03-04T10:00:00Z")).await;
+    e.org(&anna, "POST", &format!("time-entries/{wrong}/void"), json!({ "reason": "wrong day" })).await;
+    let r = e.org(&anna, "GET", &week, Value::Null).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!((&r.body["balance_seconds"], &r.body["closing_seconds"]), (&Value::Null, &Value::Null));
+    assert_eq!(
+        r.body["days"][0],
+        json!({ "day": "2026-03-02", "target_seconds": null, "actual_seconds": 32_400, "counted": false })
+    );
+
+    // --- Who may agree on hours
+    let full = json!({ "valid_from": "2026-03-02", "minutes": [480, 480, 480, 480, 390, 0, 0] });
+    for who in [&anna, &lead, &rita] {
+        check!(e.org(who, "POST", &schedules, full.clone()).await, 403, "forbidden");
+        let b = json!({ "day": "2026-03-02", "minutes": 60, "reason": "bonus" });
+        check!(e.org(who, "POST", &bookings, b).await, 403, "forbidden");
+    }
+    let zero = |from: &str| json!({ "valid_from": from, "minutes": [0, 0, 0, 0, 0, 0, 0] });
+    let nobody = Uuid::now_v7();
+    check!(e.org(&boss, "POST", &format!("time-accounts/{nobody}/schedules"), full.clone()).await, 404, "not_found");
+    for bad in ["2026-02-30", "now", "2026-3-2", ""] {
+        check!(e.org(&boss, "POST", &schedules, zero(bad)).await, 400, "invalid_input");
+    }
+    for bad in [json!([480]), json!([1441, 0, 0, 0, 0, 0, 0]), json!([-1, 0, 0, 0, 0, 0, 0])] {
+        let b = json!({ "valid_from": "2026-03-02", "minutes": bad });
+        check!(e.org(&boss, "POST", &schedules, b).await, 422, "invalid_value");
+    }
+    check!(e.org(&boss, "POST", &schedules, zero("1999-12-31")).await, 422, "invalid_value");
+
+    // --- A week with a contract, free days from the next Monday on
+    let part = json!({ "valid_from": "2026-03-02", "minutes": [60, 0, 0, 0, 0, 0, 0] });
+    assert_eq!(e.org(&boss, "POST", &schedules, part).await.status, 201);
+    let r = e.org(&boss, "POST", &schedules, full).await;
+    assert_eq!((r.status, &r.body["valid_from"]), (201, &json!("2026-03-02")), "{}", r.body);
+    let a = e.audit("work_schedule.create").await;
+    assert_eq!((&a["user_id"], &a["replaced_minutes"][0]), (&json!(anna_id), &json!(60)));
+    e.create(&boss, &schedules, zero("2026-03-09")).await;
+    let r = e.org(&anna, "GET", &week, Value::Null).await;
+    assert_eq!(
+        (&r.body["target_seconds"], &r.body["actual_seconds"], &r.body["opening_seconds"], &r.body["closing_seconds"]),
+        (&hours(77), &hours(34), &json!(0), &hours(-43))
+    );
+    assert_eq!((&r.body["days"][5]["target_seconds"], &r.body["days"][5]["actual_seconds"]), (&json!(0), &hours(4)));
+    assert_eq!((&r.body["balance_seconds"], &r.body["source"]), (&hours(-43), &json!("entries")));
+    assert_eq!(r.body["schedules"].as_array().unwrap().len(), 2, "the replaced one is gone");
+
+    // --- Bookings
+    let book = |day: &str, minutes: i32, reason: &str| json!({ "day": day, "minutes": minutes, "reason": reason });
+    check!(e.org(&boss, "POST", &bookings, book("2026-03-04", 60, " x ")).await, 422, "reason_required");
+    check!(e.org(&boss, "POST", &bookings, book("2026-03-04", 0, "nothing")).await, 422, "invalid_value");
+    check!(e.org(&boss, "POST", &bookings, book("2099-01-01", 60, "too early")).await, 422, "in_future");
+    check!(e.org(&boss, "POST", &bookings, book("2026-02-29", 60, "no such day")).await, 400, "invalid_input");
+    e.create(&boss, &bookings, book("2026-02-28", 1500, "opening balance")).await;
+    e.create(&boss, &bookings, book("2026-03-04", -30, "paid out")).await;
+    let r = e.org(&anna, "GET", &week, Value::Null).await;
+    assert_eq!(
+        (&r.body["opening_seconds"], &r.body["booked_seconds"], &r.body["closing_seconds"]),
+        (&hours(50), &hours(-1), &hours(6))
+    );
+    let list = r.body["bookings"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "only those of the period");
+    assert_eq!((&list[0]["reason"], &list[0]["created_by"]), (&json!("paid out"), &json!("boss")));
+    assert_eq!(e.audit("time_account.book").await["minutes"], -30);
+
+    // --- Overview
+    let r = e.org(&rita, "GET", "time-accounts", Value::Null).await;
+    let list = r.body["accounts"].as_array().unwrap();
+    let names: Vec<_> = list.iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["anna", "bert", "boss", "lead", "rita"], "no kiosk");
+    assert_eq!(
+        (&list[0]["balance_seconds"], &list[0]["week_target_minutes"], &list[0]["start"]),
+        (&hours(6), &json!(0), &json!("2026-03-02"))
+    );
+    assert_eq!((&list[1]["balance_seconds"], &list[1]["start"]), (&Value::Null, &Value::Null));
+
+    // --- Who may look
+    check!(e.org(&anna, "GET", "time-accounts", Value::Null).await, 403, "forbidden");
+    let other = |q: &str| format!("time-accounts/{bert_id}{q}");
+    check!(e.org(&anna, "GET", &other("?from=2026-03-02&to=2026-03-08"), Value::Null).await, 403, "forbidden");
+    check!(e.org(&wall, "GET", "time-accounts", Value::Null).await, 403, "forbidden");
+    assert_eq!(e.org(&lead, "GET", &week, Value::Null).await.status, 200);
+    for (query, status, code) in [
+        ("", 400, "invalid_input"),
+        ("?from=2026-03-02&to=2026-02-30", 400, "invalid_input"),
+        ("?from=2026-03-02&to=2026-03-01", 422, "invalid_range"),
+        ("?from=2026-01-01&to=2027-01-02", 422, "report_too_large"),
+    ] {
+        check!(e.org(&lead, "GET", &other(query), Value::Null).await, status, code);
+    }
+    let r = e.org(&lead, "GET", &other("?from=2028-01-01&to=2028-12-31"), Value::Null).await;
+    assert_eq!((r.status, r.body["days"].as_array().unwrap().len()), (200, 366), "a leap year fits");
+
+    // --- Stamps instead of entries: a night shift with a break across the change to summer time
+    let stamp = |kind: &str, at: &str| {
+        format!(
+            "INSERT INTO clock_event (organization_id, id, user_id, kind, source, server_time)
+             VALUES ('{}', '{}', '{anna_id}', '{kind}', 'web', '{at}');",
+            e.org,
+            Uuid::now_v7()
+        )
+    };
+    let night = [
+        stamp("in", "2026-03-28T21:00:00Z"),
+        stamp("break_start", "2026-03-29T02:00:00Z"),
+        stamp("break_end", "2026-03-29T02:30:00Z"),
+        stamp("out", "2026-03-29T04:00:00Z"),
+        stamp("in", "2026-03-30T06:00:00Z"),
+    ];
+    e.t.psql("ppc_time", &night.concat());
+    check!(e.org(&boss, "PATCH", "settings", json!({ "time_account_source": "guess" })).await, 422, "invalid_value");
+    let r = e.org(&boss, "PATCH", "settings", json!({ "time_account_source": "clock" })).await;
+    assert_eq!((r.status, &r.body["time_account_source"]), (200, &json!("clock")));
+    let r = e.org(&anna, "GET", &format!("{account}?from=2026-03-28&to=2026-03-30"), Value::Null).await;
+    let days: Vec<_> = r.body["days"].as_array().unwrap().iter().map(|d| d["actual_seconds"].clone()).collect();
+    assert_eq!(days, [hours(4), hours(9), json!(0)], "split at midnight, open work does not count");
+    // 25 h booked, 38.5 h agreed, 0.5 h paid out, 6.5 h worked
+    assert_eq!(r.body["balance_seconds"], hours(-15));
+    let r = e.org(&anna, "GET", &week, Value::Null).await;
+    assert_eq!(r.body["actual_seconds"], 0, "entries no longer count");
+
+    // --- Removing a schedule
+    let first = r.body["schedules"][1]["id"].as_str().unwrap().to_owned();
+    let remove = format!("{schedules}/{first}/remove");
+    check!(e.org(&lead, "POST", &remove, Value::Null).await, 403, "forbidden");
+    check!(e.org(&boss, "POST", &other(&format!("/schedules/{first}/remove")), Value::Null).await, 404, "not_found");
+    assert_eq!(e.org(&boss, "POST", &remove, Value::Null).await.status, 204);
+    check!(e.org(&boss, "POST", &remove, Value::Null).await, 404, "not_found");
+    let r = e.org(&anna, "GET", &week, Value::Null).await;
+    assert_eq!((&r.body["target_seconds"], &r.body["days"][0]["target_seconds"]), (&json!(0), &Value::Null));
     e.audit_ok().await;
 }

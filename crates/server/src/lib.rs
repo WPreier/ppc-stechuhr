@@ -25,3 +25,4 @@ pub mod report;
 pub mod sdnotify;
 pub mod totp;
 pub mod version;
+pub mod worktime;

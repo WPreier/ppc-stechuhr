@@ -32,6 +32,7 @@ use crate::password::{self, PasswordError};
 use crate::rbac::{Permission, Role};
 use crate::totp;
 
+mod accounts;
 mod catalog;
 mod entries;
 mod members;
@@ -201,6 +202,11 @@ enum Route {
     InvitationRevoke(Uuid, Uuid),
     Report(Uuid, reports::View),
     Settings(Uuid),
+    Accounts(Uuid),
+    Account(Uuid, Uuid),
+    Schedules(Uuid, Uuid),
+    ScheduleRemove(Uuid, Uuid, Uuid),
+    Bookings(Uuid, Uuid),
 }
 
 impl Route {
@@ -245,6 +251,11 @@ impl Route {
                     ["invitations", i, "revoke"] => Self::InvitationRevoke(org, id(i)?),
                     ["reports", v] => Self::Report(org, reports::View::parse(v)?),
                     ["settings"] => Self::Settings(org),
+                    ["time-accounts"] => Self::Accounts(org),
+                    ["time-accounts", u] => Self::Account(org, id(u)?),
+                    ["time-accounts", u, "schedules"] => Self::Schedules(org, id(u)?),
+                    ["time-accounts", u, "schedules", i, "remove"] => Self::ScheduleRemove(org, id(u)?, id(i)?),
+                    ["time-accounts", u, "bookings"] => Self::Bookings(org, id(u)?),
                     _ => return None,
                 }
             }
@@ -260,7 +271,12 @@ impl Route {
         const BOTH: &[Method] = &[Method::GET, Method::POST];
         match self {
             Self::Me | Self::Settings(_) => GET_PATCH,
-            Self::ClockEvents(_) | Self::Timer(_) | Self::Members(_) | Self::Report(..) => GET,
+            Self::ClockEvents(_)
+            | Self::Timer(_)
+            | Self::Members(_)
+            | Self::Report(..)
+            | Self::Accounts(_)
+            | Self::Account(..) => GET,
             Self::Clock(_)
             | Self::TimeEntries(_)
             | Self::Projects(_)
@@ -417,6 +433,11 @@ fn is_rfc3339(s: &str) -> bool {
     shape(time, "0000-00-00T00:00:00") && (zone == "Z" || shape(zone, "+00:00") || shape(zone, "-00:00"))
 }
 
+/// Checks the form `YYYY-MM-DD`; PostgreSQL checks whether the day exists.
+fn is_day(s: &str) -> bool {
+    is_rfc3339(&format!("{s}T00:00:00Z")) && !s.starts_with("0000")
+}
+
 /// Percent-decoding for query values (`+` stays `+` so that time zone offsets work).
 fn pct_decode(s: &str) -> Option<String> {
     let b = s.as_bytes();
@@ -505,6 +526,11 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::Report(org, view) => reports::get(ctx, &tx, &session, org, view).await,
         Route::Settings(org) if get => settings::get(ctx, &tx, &session, org).await,
         Route::Settings(org) => settings::update(ctx, &tx, &session, org).await,
+        Route::Accounts(org) => accounts::list(&tx, &session, org).await,
+        Route::Account(org, user) => accounts::get(ctx, &tx, &session, org, user).await,
+        Route::Schedules(org, user) => accounts::schedule_create(ctx, &tx, &session, org, user).await,
+        Route::ScheduleRemove(org, user, id) => accounts::schedule_remove(&tx, &session, org, user, id).await,
+        Route::Bookings(org, user) => accounts::book(ctx, &tx, &session, org, user).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;

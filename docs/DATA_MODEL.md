@@ -16,7 +16,8 @@ user 1─* time_entry *─1 project/task
 user 1─* clock_event                 (in/out/break, raw data)
 user 1─* timesheet 1─* approval
 user 1─* time_off_request *─1 time_off_policy
-organization 1─* work_schedule 1─* user_schedule
+user 1─* work_schedule
+user 1─* time_account_booking
 organization 1─* holiday_calendar 1─* holiday
 user 1─* device 1─* sync_event
 organization 1─* api_token, webhook, webhook_delivery
@@ -27,7 +28,7 @@ global: session, webauthn_credential, totp_secret, audit_log, mail_outbox, passw
 
 | Table | Important fields | Notes |
 |-------|------------------|-------|
-| `organization` | name, status, time_zone, location_stamping, require_project, require_task, require_description, timer_reminder_hours | mandatory fields since schema 0005, reminder since 0006 (`NULL` = never) |
+| `organization` | name, status, time_zone, location_stamping, require_project, require_task, require_description, timer_reminder_hours, time_account_source | mandatory fields since schema 0005, reminder since 0006 (`NULL` = never), basis of the time accounts (`entries`/`clock`) since 0007 |
 | `user` (`app_user`) | email (unique, case-insensitive), name, locale, tz, status | credentials separate in `user_credential` |
 | `user_credential` | password_hash (Argon2id PHC), failed_logins, locked_until, totp_secret_enc, totp_enabled_at, totp_last_step | RLS: visible only with the person's `ppc_time.user_id` (since 0.2.0) |
 | `user_session` | token_sha256, csrf_sha256 (browser only), kind (`web`/`app`), expires_at, idle_secs, last_seen_at, client_ip, user_agent, revoked_at | only hashes of the tokens; RLS by token hash or own person (since 0.2.0) |
@@ -38,7 +39,8 @@ global: session, webauthn_credential, totp_secret, audit_log, mail_outbox, passw
 | `clock_event` | user_id, type, server_time, client_time, device_id, location (optional: lat, lon, accuracy_m; only if the tenant allows it), sig | immutable; working time is calculated from it |
 | `timesheet` | user_id, period_start, period_end, status (`open`/`submitted`/`approved`/`rejected`) | approved → entries locked |
 | `time_off_request` | user_id, policy_id, from, to, half_day, status, approver_id | sick leave without a diagnosis |
-| `work_schedule` | target per weekday, flexitime frame, break rule, overtime rule | |
+| `work_schedule` | user_id, valid_from, minutes (Monday to Sunday), removed_at | since schema 0007; applies until the next one; the first one opens the time account; replaced ones are kept |
+| `time_account_booking` | user_id, day, minutes, reason, created_by | since schema 0007; immutable, corrected by a counter-booking |
 | `device` | user_id, public_key (SPKI), platform, attestation, last_seq, revoked_at | |
 | `audit_log` | seq, ts, actor, action, entity, entity_id, before_hash, after_hash, prev_hash, hash | append-only, a trigger prevents UPDATE/DELETE |
 | `mail_outbox` | kind (`invitation`/`password_reset`/`timer_reminder`), reference_id, body_enc, status, attempts, next_attempt_at, expires_at, mcon_id, last_error | since schema 0006; body encrypted and only present while queued; one message per occasion; deleted after 90 days |
@@ -49,6 +51,7 @@ global: session, webauthn_credential, totp_secret, audit_log, mail_outbox, passw
 - At most one running timer per user (partial index `WHERE end_at IS NULL`).
 - Overlapping entries of the same user are forbidden, checked in the service under a lock per person (since 0.2.3; an exception per tenant is planned).
 - The hourly rate is stored as `rate_snapshot` on saving; later rate changes do not alter old reports.
+- The time account is always calculated (`crates/server/src/worktime.rs`), day by day; no balance is stored.
 - Amounts of money as `bigint` in cents + ISO 4217 currency.
 - Context per transaction (always `set_config(…, true)`, valid only until the end of the transaction): `ppc_time.org_id` (tenant), `ppc_time.user_id` (signed-in person), `ppc_time.login_email` (only during sign-in), `ppc_time.session_token` (hash of the presented token), `ppc_time.invite_token` (hash of the presented invitation token), `ppc_time.reset_token` (hash of the presented password reset token), `ppc_time.mail_worker` (only while the service works on the outbox), `ppc_time.audit_system` (tenant-less audit chain).
 - Audit chain: `hash = SHA-256(prev_hash ‖ canonical JSON)` per tenant and for sign-ins; check with `ppc-time-ctl audit verify`.

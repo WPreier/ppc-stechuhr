@@ -55,7 +55,7 @@ async fn lock_entries(tx: &Transaction<'_>, org: Uuid, user: Uuid) -> Result<(),
 }
 
 /// Trims and checks the reason for a change. It is always recorded in the audit chain.
-fn check_reason(reason: Option<String>, required: bool) -> Result<Option<String>, ApiError> {
+pub(super) fn check_reason(reason: Option<String>, required: bool) -> Result<Option<String>, ApiError> {
     let reason = reason.map(|r| r.trim().to_owned());
     let ok = match &reason {
         Some(r) => REASON_LEN.contains(&r.chars().count()),

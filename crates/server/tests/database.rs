@@ -59,9 +59,9 @@ async fn migrations_rls_and_immutability() {
     assert!(matches!(db::ensure_current(&a).await, Err(db::DbError::Pending(_))));
 
     let mut o = owner(&t).await;
-    assert_eq!(db::migrate(&mut o).await.unwrap(), vec![1, 2, 3, 4, 5, 6]);
+    assert_eq!(db::migrate(&mut o).await.unwrap(), vec![1, 2, 3, 4, 5, 6, 7]);
     assert!(db::migrate(&mut o).await.unwrap().is_empty(), "a second run changes nothing");
-    assert_eq!(db::ensure_current(&a).await.unwrap(), 6);
+    assert_eq!(db::ensure_current(&a).await.unwrap(), 7);
 
     let (org_a, user_a) = seed_org(&mut o, "alpha").await;
     let (org_b, _user_b) = seed_org(&mut o, "beta").await;
@@ -71,9 +71,17 @@ async fn migrations_rls_and_immutability() {
     // Without a tenant context the service sees nothing.
     let n: i64 = a.query_one("SELECT count(*) FROM project", &[]).await.unwrap().get(0);
     assert_eq!(n, 0);
-    for table in
-        ["app_user", "membership", "organization", "user_credential", "user_session", "audit_log", "invitation"]
-    {
+    for table in [
+        "app_user",
+        "membership",
+        "organization",
+        "user_credential",
+        "user_session",
+        "audit_log",
+        "invitation",
+        "work_schedule",
+        "time_account_booking",
+    ] {
         let n: i64 = a.query_one(&format!("SELECT count(*) FROM {table}"), &[]).await.unwrap().get(0);
         assert_eq!(n, 0, "{table} visible without context");
     }
@@ -238,10 +246,10 @@ async fn legacy_database_is_converted() {
         let a = app(&t).await;
         assert!(matches!(db::ensure_current(&a).await, Err(db::DbError::ChecksumMismatch { version: 1 })));
 
-        let pending: Vec<i32> = (1..=6).skip(applied).collect();
+        let pending: Vec<i32> = (1..=7).skip(applied).collect();
         assert_eq!(db::migrate(&mut o).await.unwrap(), pending);
         assert!(db::migrate(&mut o).await.unwrap().is_empty());
-        assert_eq!(db::ensure_current(&a).await.unwrap(), 6);
+        assert_eq!(db::ensure_current(&a).await.unwrap(), 7);
         assert_eq!(catalog(&o).await, want, "after {applied} old migrations");
         let tx = o.transaction().await.unwrap();
         db::set_tenant(&tx, org).await.unwrap();
