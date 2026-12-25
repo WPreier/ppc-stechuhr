@@ -1657,3 +1657,122 @@ async fn working_time_warnings() {
     assert_eq!((lines(&r), &r.body["labour_rules"]), (Vec::new(), &json!("none")));
     e.audit_ok().await;
 }
+
+#[tokio::test]
+async fn working_time_record() {
+    let people = [
+        ("boss", Role::Owner),
+        ("anna", Role::Member),
+        ("bert", Role::Member),
+        ("rita", Role::Accountant),
+        ("wall", Role::Kiosk),
+    ];
+    let mut e = Team::start(&people).await;
+    let (boss, anna, bert, rita) =
+        (e.login("boss").await, e.login("anna").await, e.login("bert").await, e.login("rita").await);
+    let r = e.org(&boss, "GET", "members", Value::Null).await;
+    let id = |name: &str| {
+        let list = r.body["members"].as_array().unwrap();
+        list.iter().find(|m| m["name"] == name).unwrap()["user_id"].as_str().unwrap().to_owned()
+    };
+    let (anna_id, wall_id) = (id("anna"), id("wall"));
+    let project = e.create(&boss, "projects", json!({ "name": "Notdienst" })).await;
+    for (from, to, project, text) in [
+        ("2026-02-28T07:00:00Z", "2026-02-28T09:00:00Z", None, ""),
+        ("2026-03-02T07:00:00Z", "2026-03-02T09:00:00Z", None, ""),
+        ("2026-03-02T09:00:00Z", "2026-03-02T11:00:00Z", Some(&project), ""),
+        ("2026-03-02T11:30:00Z", "2026-03-02T15:00:30Z", None, ""),
+        // Saturday 21:00 to Sunday 01:00 in Vienna
+        ("2026-03-07T20:00:00Z", "2026-03-08T00:00:00Z", Some(&project), "Server; Netz"),
+        // The week goes on in April.
+        ("2026-03-31T08:00:00Z", "2026-03-31T09:00:00Z", None, ""),
+        ("2026-04-01T08:00:00Z", "2026-04-01T10:00:00Z", None, ""),
+    ] {
+        let body = json!({ "start_at": from, "end_at": to, "project_id": project, "description": text });
+        e.create(&anna, "time-entries", body).await;
+    }
+    e.create(&anna, "absences", json!({ "kind": "sick", "from": "2026-03-10", "to": "2026-03-10" })).await;
+
+    // --- The month of a person, in their time zone
+    let march = "?from=2026-03-01&to=2026-03-31";
+    let path = format!("work-records/{anna_id}{march}");
+    let r = e.org(&anna, "GET", &path, Value::Null).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let day = |n: usize| &r.body["days"][n - 1];
+    assert_eq!((r.body["days"].as_array().unwrap().len(), &r.body["running"]), (31, &json!(false)));
+    assert_eq!(
+        day(2)["work"],
+        json!([{ "start": "08:00:00", "end": "12:00:00" }, { "start": "12:30:00", "end": "16:00:30" }])
+    );
+    assert_eq!(day(2)["breaks"], json!([{ "start": "12:00:00", "end": "12:30:00" }]));
+    assert_eq!((&day(2)["seconds"], &day(2)["rest_work"]), (&json!(27_030), &Value::Null));
+    assert_eq!(day(7)["work"], json!([{ "start": "21:00:00", "end": "24:00:00" }]));
+    let sunday = json!({
+        "work": [{ "start": "00:00:00", "end": "01:00:00" }], "seconds": 3600, "kinds": ["Notdienst / Server; Netz"],
+    });
+    assert_eq!((&day(8)["rest_work"], &day(8)["week_seconds"]), (&sunday, &json!(27_030 + 4 * 3600)));
+    assert_eq!(day(10)["absences"], json!([{ "kind": "sick", "half_day": false }]));
+    assert_eq!((&day(1)["week_seconds"], &day(31)["week_seconds"]), (&json!(7200), &json!(3 * 3600)));
+    assert_eq!(r.body["seconds"], 27_030 + 5 * 3600);
+    let april = format!("work-records/{anna_id}?from=2026-04-06&to=2026-04-06");
+    assert_eq!(e.org(&rita, "GET", &april, Value::Null).await.body["days"][0]["holiday"]["code"], "easter_monday");
+
+    // --- Rights and invalid requests
+    check!(e.org(&bert, "GET", &path, Value::Null).await, 403, "forbidden");
+    for (path, status, code) in [
+        (format!("work-records/{wall_id}{march}"), 404, "not_found"),
+        (format!("work-records/{}{march}", Uuid::now_v7()), 404, "not_found"),
+        (format!("work-records/{anna_id}"), 400, "invalid_input"),
+        (format!("work-records/{anna_id}?from=2026-03-02&to=2026-03-01"), 422, "invalid_range"),
+        (format!("work-records/{anna_id}?from=2025-01-01&to=2026-01-02"), 422, "report_too_large"),
+        (format!("work-records/{anna_id}?from=2099-01-01&to=2099-01-31"), 422, "in_future"),
+        (format!("{path}&format=xlsx"), 400, "invalid_input"),
+    ] {
+        check!(e.org(&boss, "GET", &path, Value::Null).await, status, code);
+    }
+
+    // --- Files; the checksum of what was handed out is on record
+    let german = Auth { lang: Some("de"), ..rita.clone() };
+    let url = |format: &str| format!("/api/v1/orgs/{}/{path}&format={format}", e.org);
+    let (status, headers, body) = raw(e.addr, "GET", &url("csv"), &german, None).await;
+    assert_eq!(status, 200);
+    assert!(headers.to_lowercase().contains("filename=\"ppc-time-record_2026-03-01_2026-03-31.csv\""));
+    let text = String::from_utf8(body).unwrap();
+    assert_eq!(text.lines().count(), 32);
+    assert_eq!(
+        text.lines().nth(2).unwrap(),
+        "anna;2026-03-02;08:00:00;16:00:30;\"08:00–12:00, 12:30–16:00\";12:00–12:30;7:30:30;\"7,5083\";;;;"
+    );
+    assert!(text.lines().nth(8).unwrap().ends_with(";11:30:30;;1:00:00;\"Notdienst / Server; Netz\""));
+    let (status, _, body) = raw(e.addr, "GET", &url("pdf"), &german, None).await;
+    assert!(status == 200 && body.starts_with(b"%PDF-1.7"));
+    let sum = ppc_time_server::crypto::sha256_hex(&body);
+    let record = e.audit("work_record.export").await;
+    assert_eq!((&record["sha256"], &record["user_id"]), (&json!(sum), &json!(anna_id)));
+
+    // --- From the stamps; what is still running is mentioned but does not count
+    let mut sql = String::new();
+    for (kind, at) in [
+        ("in", "2026-03-05T07:00:00Z"),
+        ("break_start", "2026-03-05T11:00:00Z"),
+        ("break_end", "2026-03-05T11:45:00Z"),
+        ("out", "2026-03-05T15:00:00Z"),
+        ("in", "2026-03-31T07:00:00Z"),
+    ] {
+        sql += &format!(
+            "INSERT INTO clock_event (organization_id, id, user_id, kind, source, server_time)
+             VALUES ('{}', '{}', '{anna_id}', '{kind}', 'web', '{at}');",
+            e.org,
+            Uuid::now_v7()
+        );
+    }
+    e.t.psql("ppc_time", &sql);
+    assert_eq!(e.org(&boss, "PATCH", "settings", json!({ "time_account_source": "clock" })).await.status, 200);
+    let r = e.org(&anna, "GET", &path, Value::Null).await;
+    assert_eq!(
+        (&r.body["source"], &r.body["running"], &r.body["seconds"]),
+        (&json!("clock"), &json!(true), &json!(26_100))
+    );
+    assert_eq!(r.body["days"][4]["breaks"], json!([{ "start": "12:00:00", "end": "12:45:00" }]));
+    e.audit_ok().await;
+}

@@ -12,6 +12,13 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.19] - 2026-12-25
+
+### Added
+
+- Working-time record per person on a tab next to the reports: start, end and breaks of every day, totals per week, public holidays and absences, and a table of the work during the weekend and public holiday rest. It can be saved as a PDF with lines to sign on or as CSV; members get their own, owners, administrators, managers and accounting that of everyone ([docs/COMPLIANCE.md](docs/COMPLIANCE.md)).
+- `/orgs/{org}/work-records/{user_id}` ([docs/API.md](docs/API.md)). The checksum of every file handed out is in the audit log.
+
 ## [0.2.18] - 2026-12-25
 
 ### Added

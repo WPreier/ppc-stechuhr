@@ -4,7 +4,7 @@
 /** Reports: totals by person, client, project, task, week or day, single entries, export as PDF and CSV. */
 
 import { addDays, dayKey, duration, period } from "../time.js";
-import { busy, field, h, select, toast } from "../ui.js";
+import { busy, field, h, save, select, toast } from "../ui.js";
 import { dot } from "./catalog.js";
 import { Catalog } from "./entry-fields.js";
 
@@ -229,9 +229,7 @@ export async function reportsView(app, signal) {
         onclick: (e) =>
           busy(e.currentTarget, async () => {
             const { blob, name } = await api.download(app.path(`/reports/${view.value}`), { ...query(), format });
-            const url = URL.createObjectURL(blob);
-            h("a", { href: url, download: name || `ppc-time.${format}` }).click();
-            setTimeout(() => URL.revokeObjectURL(url), 60_000);
+            save(blob, name || `ppc-time.${format}`);
           }).catch((x) => signal.aborted || toast(x.message, { error: true })),
       },
       t(`ui.reports.${format}`),

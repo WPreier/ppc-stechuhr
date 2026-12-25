@@ -85,18 +85,28 @@ pub struct Row {
     pub indent: bool,
 }
 
+pub struct Table {
+    /// Heading above the table; none if the title of the report says it all.
+    pub title: Option<String>,
+    pub columns: Vec<Column>,
+    pub rows: Vec<Row>,
+    pub total: Vec<String>,
+}
+
 /// A report ready to print.
 pub struct Sheet {
     pub organization: String,
     pub title: String,
-    /// Period, filters and notes above the table.
+    /// Period, filters and notes above the first table.
     pub notes: Vec<String>,
-    pub columns: Vec<Column>,
-    pub rows: Vec<Row>,
-    pub total: Vec<String>,
+    pub tables: Vec<Table>,
+    /// Lines to sign on at the end, side by side.
+    pub signatures: Vec<String>,
     /// Printed at the bottom of every page.
     pub footer: String,
     pub landscape: bool,
+    /// Less space between the rows, so that a month fits on one page.
+    pub compact: bool,
 }
 
 const INK: (u8, u8, u8) = (20, 33, 46);
@@ -107,14 +117,20 @@ const ACCENT: (u8, u8, u8) = (240, 138, 36);
 const MARGIN: f32 = 45.0;
 const SIZE: f32 = 9.0;
 const LEADING: f32 = 12.0;
-/// Space above and below the text of a row, and beside the text of a cell.
+/// Space beside the text of a cell, and above and below the text of a row unless it is compact.
 const PAD: f32 = 4.0;
+const COMPACT: f32 = 2.2;
 const INDENT: f32 = 12.0;
 /// Rows up to this many lines are never split between two pages.
 const KEEP_LINES: usize = 10;
+/// Room for signing above the line, and between two lines side by side.
+const SIGNATURE: f32 = 50.0;
+const SIGNATURE_GAP: f32 = 30.0;
 
 struct Printer {
     doc: Doc,
+    /// Space above and below the text of a row.
+    pad: f32,
     y: f32,
     bottom: f32,
     columns: Vec<(String, f32, f32, bool)>,
@@ -150,6 +166,41 @@ impl Printer {
         self.y += 1.0;
     }
 
+    /// Heading of a further table, never alone at the bottom of a page.
+    fn heading(&mut self, title: &str, width: f32) {
+        self.y += 16.0;
+        if self.y + 80.0 > self.bottom {
+            self.doc.add_page();
+            self.y = MARGIN;
+        }
+        for line in pdf::wrap(title, Face::Bold, 11.0, width) {
+            self.y += 14.0;
+            self.doc.text(MARGIN, self.y, Face::Bold, 11.0, INK, &line);
+        }
+        self.y += 6.0;
+    }
+
+    fn signatures(&mut self, labels: &[String], width: f32) {
+        if labels.is_empty() {
+            return;
+        }
+        if self.y + SIGNATURE + 2.0 * LEADING > self.bottom {
+            self.doc.add_page();
+            self.y = MARGIN;
+        }
+        self.y += SIGNATURE;
+        #[allow(clippy::cast_precision_loss)]
+        let step = (width + SIGNATURE_GAP) / labels.len() as f32;
+        let mut x = MARGIN;
+        for label in labels {
+            self.doc.rect(x, self.y, step - SIGNATURE_GAP, 0.5, INK);
+            for (line, y) in pdf::wrap(label, Face::Regular, 8.0, step - SIGNATURE_GAP).iter().zip([11.0, 21.0]) {
+                self.doc.text(x, self.y + y, Face::Regular, 8.0, SOFT, line);
+            }
+            x += step;
+        }
+    }
+
     fn next_page(&mut self) {
         self.doc.add_page();
         self.y = MARGIN;
@@ -168,24 +219,35 @@ impl Printer {
             .collect();
         let lines = cells.iter().map(Vec::len).max().unwrap_or(1);
         #[allow(clippy::cast_precision_loss)]
-        let needed = lines.min(KEEP_LINES) as f32 * LEADING + 2.0 * PAD;
+        let needed = lines.min(KEEP_LINES) as f32 * LEADING + 2.0 * self.pad;
         if self.y + needed > self.bottom {
             self.next_page();
         }
         for i in 0..lines {
-            if self.y + LEADING + 2.0 * PAD > self.bottom {
+            if self.y + LEADING + 2.0 * self.pad > self.bottom {
                 self.next_page();
             }
             for (column, cell) in cells.iter().enumerate() {
                 if let Some(text) = cell.get(i) {
-                    self.cell(column, indent(column), self.y + PAD + SIZE, face, INK, text);
+                    self.cell(column, indent(column), self.y + self.pad + SIZE, face, INK, text);
                 }
             }
             self.y += LEADING;
         }
-        self.y += 2.0 * PAD - (LEADING - SIZE);
+        self.y += 2.0 * self.pad - (LEADING - SIZE);
         self.rule(0.5, LINE);
     }
+}
+
+/// Columns with their position and width on the page.
+fn columns(table: &Table, inner: f32) -> Vec<(String, f32, f32, bool)> {
+    let mut x = MARGIN;
+    let place = |c: &Column| {
+        let at = x;
+        x += c.share * inner;
+        (c.title.clone(), at, c.share * inner, c.right)
+    };
+    table.columns.iter().map(place).collect()
 }
 
 /// Prints a report on A4 pages with the table head repeated on every page.
@@ -193,18 +255,8 @@ impl Printer {
 pub fn pdf(sheet: &Sheet, lang: Lang) -> Vec<u8> {
     let doc = Doc::new(sheet.landscape);
     let inner = doc.width - 2.0 * MARGIN;
-    let mut x = MARGIN;
-    let columns = sheet
-        .columns
-        .iter()
-        .map(|c| {
-            let at = x;
-            x += c.share * inner;
-            (c.title.clone(), at, c.share * inner, c.right)
-        })
-        .collect();
     let bottom = doc.height - MARGIN - 10.0;
-    let mut p = Printer { doc, y: MARGIN, bottom, columns };
+    let mut p = Printer { doc, pad: if sheet.compact { COMPACT } else { PAD }, y: MARGIN, bottom, columns: Vec::new() };
 
     p.doc.rect(MARGIN, p.y, 28.0, 3.0, ACCENT);
     p.y += 20.0;
@@ -223,11 +275,18 @@ pub fn pdf(sheet: &Sheet, lang: Lang) -> Vec<u8> {
         }
     }
     p.y += 10.0;
-    p.head();
-    for row in &sheet.rows {
-        p.row(row);
+    for table in &sheet.tables {
+        p.columns = columns(table, inner);
+        if let Some(title) = &table.title {
+            p.heading(title, inner);
+        }
+        p.head();
+        for row in &table.rows {
+            p.row(row);
+        }
+        p.row(&Row { cells: table.total.clone(), bold: true, indent: false });
     }
-    p.row(&Row { cells: sheet.total.clone(), bold: true, indent: false });
+    p.signatures(&sheet.signatures, inner);
 
     let pages = p.doc.pages();
     for page in 0..pages {
@@ -283,11 +342,16 @@ mod tests {
             organization: "PPC".into(),
             title: "Auswertung".into(),
             notes: vec!["Zeitraum".into()],
-            columns: vec![column("Projekt", 0.8, false), column("Dauer", 0.2, true)],
-            rows,
-            total: vec!["Summe".into(), "101:00:00".into()],
+            tables: vec![Table {
+                title: None,
+                columns: vec![column("Projekt", 0.8, false), column("Dauer", 0.2, true)],
+                rows,
+                total: vec!["Summe".into(), "101:00:00".into()],
+            }],
+            signatures: vec!["Unterschrift".into()],
             footer: "PPC-Time".into(),
             landscape: false,
+            compact: false,
         };
         let file = pdf(&sheet, lang("de"));
         let at = file.windows(7).position(|w| w == b"/Count ").unwrap() + 7;

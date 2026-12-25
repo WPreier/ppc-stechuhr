@@ -23,6 +23,7 @@ pub mod password;
 pub mod pdf;
 pub mod proxy_protocol;
 pub mod rbac;
+pub mod record;
 pub mod report;
 pub mod sdnotify;
 pub mod totp;
