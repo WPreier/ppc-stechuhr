@@ -12,6 +12,19 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.24] - 2026-12-25
+
+### Added
+
+- Overview for managers and accounting: who is present, on a break, away or not there right now and since when, with the running timer; hours of the week against the target hours per person; hours and billable share per project; open requests, submitted months, warnings of the week and tight budgets with links ([docs/WEB.md](docs/WEB.md)).
+- Rules for the overview per organisation: whether stamps, timers or both say that someone is present, and whether members see who is there, without times and hours ([docs/API.md](docs/API.md#settings)).
+- `/orgs/{org}/overview` ([docs/API.md](docs/API.md)).
+
+### Changed
+
+- `/me` can name the right `view_presence`.
+- Schema 0014: settings for the overview. Older versions do not start with it.
+
 ## [0.2.23] - 2026-12-25
 
 ### Added

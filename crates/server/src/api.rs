@@ -57,7 +57,10 @@ macro_rules! clock_spans {
 macro_rules! granted {
     () => {
         "CASE WHEN m.role = 'manager' THEN o.manager_rights WHEN m.role = 'accountant' THEN o.accountant_rights
-              WHEN m.role = 'member' AND o.budgets_public THEN '{view_budgets}'::text[] ELSE '{}'::text[] END"
+              WHEN m.role = 'member' THEN array_remove(ARRAY[
+                  CASE WHEN o.budgets_public THEN 'view_budgets' END,
+                  CASE WHEN o.presence_public THEN 'view_presence' END], NULL)
+              ELSE '{}'::text[] END"
     };
 }
 
@@ -68,6 +71,7 @@ mod catalog;
 mod entries;
 mod holidays;
 mod members;
+mod overview;
 mod rates;
 mod records;
 mod reports;
@@ -261,6 +265,7 @@ enum Route {
     RateRemove(Uuid, Uuid),
     Budgets(Uuid),
     Budget(Uuid, Uuid),
+    Overview(Uuid),
 }
 
 impl Route {
@@ -333,6 +338,7 @@ impl Route {
                     ["rates", r, "remove"] => Self::RateRemove(org, id(r)?),
                     ["budgets"] => Self::Budgets(org),
                     ["budgets", p] => Self::Budget(org, id(p)?),
+                    ["overview"] => Self::Overview(org),
                     _ => return None,
                 }
             }
@@ -358,7 +364,8 @@ impl Route {
             | Self::LeaveAccount(..)
             | Self::Warnings(_)
             | Self::Record(..)
-            | Self::Budgets(_) => GET,
+            | Self::Budgets(_)
+            | Self::Overview(_) => GET,
             Self::Clock(_)
             | Self::TimeEntries(_)
             | Self::Projects(_)
@@ -646,6 +653,7 @@ async fn dispatch(route: Route, ctx: &Ctx<'_>) -> ApiResult {
         Route::RateRemove(org, id) => rates::remove(&tx, &session, org, id).await,
         Route::Budgets(org) => budgets::list(&tx, &session, org).await,
         Route::Budget(org, project) => budgets::update(ctx, &tx, &session, org, project).await,
+        Route::Overview(org) => overview::get(ctx, &tx, &session, org).await,
         Route::Accept => members::accept(ctx, &tx, &session).await,
     }?;
     tx.commit().await?;
