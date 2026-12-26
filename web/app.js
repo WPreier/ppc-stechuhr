@@ -10,6 +10,7 @@ import { absencesView } from "./views/absences.js";
 import { accountsView } from "./views/accounts.js";
 import { approvalView } from "./views/approval.js";
 import { budgetsView } from "./views/budgets.js";
+import { calendarView } from "./views/calendar.js";
 import { catalogView } from "./views/catalog.js";
 import { inviteView } from "./views/invite.js";
 import { loginView } from "./views/login.js";
@@ -48,6 +49,7 @@ const CAN = {
 const ROUTES = [
   { hash: "#/", icon: "clock", label: "ui.nav.time", view: timeView, can: "track" },
   { hash: "#/timesheet", parent: "#/", label: "ui.timesheet.title", view: timesheetView, can: "track" },
+  { hash: "#/calendar", parent: "#/", label: "ui.calendar.title", view: calendarView, can: "track" },
   { hash: "#/account", parent: "#/", label: "ui.account.title", view: accountsView, can: "track" },
   { hash: "#/absences", parent: "#/", label: "ui.absence.title", view: absencesView, can: "track" },
   { hash: "#/warnings", parent: "#/", label: "ui.warnings.title", view: warningsView, can: "track" },

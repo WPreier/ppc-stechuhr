@@ -10,8 +10,9 @@ import { entryFields } from "./entry-fields.js";
 /**
  * Changes an entry or, without `entry`, adds time later. `entries` are the entries around it, `done`
  * runs after saving. `other` is `{id, name}` if the time belongs to another person (needs a reason).
+ * `times` are `[start, end]` to begin with instead of the stored ones; `remove` adds a button for voiding.
  */
-export function entryDialog(app, catalog, { entry, entries, other, done }) {
+export function entryDialog(app, catalog, { entry, entries, other, times, remove, done }) {
   const { t, api, zone } = app;
   const fields = entryFields(app, catalog, { follow: !entry, running: Boolean(entry && !entry.end_at) });
   if (entry) fields.set(entry);
@@ -22,13 +23,17 @@ export function entryDialog(app, catalog, { entry, entries, other, done }) {
   const initial = entry
     ? [toInput(entry.start_at, zone), entry.end_at ? toInput(entry.end_at, zone) : ""]
     : [toInput(last?.end_at ?? now - 3_600_000, zone), toInput(now, zone)];
-  const start = input(initial[0], true);
-  const end = input(initial[1], !entry || Boolean(entry.end_at));
+  const shown = times ? times.map((x) => (x ? toInput(x, zone) : "")) : initial;
+  const start = input(shown[0], true);
+  const end = input(shown[1], !entry || Boolean(entry.end_at));
   const reason = reasonField(t);
 
   return formDialog(
     t,
-    { title: [t(entry ? "ui.entries.edit" : "ui.entries.add"), other?.name].filter(Boolean).join(": ") },
+    {
+      title: [t(entry ? "ui.entries.edit" : "ui.entries.add"), other?.name].filter(Boolean).join(": "),
+      more: (close) => (remove ? [h("button.danger", { type: "button", onclick: () => (close(), remove()) }, t("ui.entries.void"))] : []),
+    },
     async () => {
       const values = fields.read();
       const startAt = snapStart(fromInput(start.value, zone), entries, entry?.id);

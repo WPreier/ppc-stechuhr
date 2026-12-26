@@ -171,6 +171,7 @@ All fields can be changed on their own; unknown fields are refused (400 `invalid
 | `budget_mail` | `true` | tell everyone who manages projects by email; without M-Con nothing is sent |
 | `presence_source` | `both` | what says that someone is present: `clock` (stamps), `timer` or `both` |
 | `presence_public` | `false` | members see who is present, on a break or away right now, without times and hours |
+| `calendar_step` | 15 | minutes to which times snap when they are dragged in the calendar: 1, 5, 6, 10, 15, 30 or 60. Only a help of the interface; the API accepts any time |
 | `manager_rights` | `correct_team`, `decide_team`, `manage_projects` | see [SECURITY.md](SECURITY.md), section 3 |
 | `accountant_rights` | `view_amounts` | likewise |
 | `currency` | `EUR` | of all rates |

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Settings of a tenant: mandatory fields, location stamps, timer reminder and the rules for working time,
-//! days off, absences, approval, records, budgets, presence and rights. The defaults are in the migrations.
+//! days off, absences, approval, records, budgets, presence, calendar and rights. The defaults are in the migrations.
 
 use tokio_postgres::types::ToSql;
 
@@ -110,6 +110,8 @@ settings! {
     presence_source: String,
     /// Members see who is present, on a break or away right now.
     presence_public: bool,
+    /// Minutes between the times that dragging in the calendar offers.
+    calendar_step: i16,
     /// See `Permission::GRANTABLE`.
     manager_rights: Vec<String>,
     accountant_rights: Vec<String>,

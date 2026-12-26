@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 
+import { draw, exact, gap, minuteOf, move, pointAt, resize, snap, spans } from "./calendar.js";
 import { money, moneyInput, parseMoney, ratesOf } from "./money.js";
 import { qrMatrix } from "./qr.js";
 import { addDays, dayStart, duration, fromInput, period, presence, signed, snapStart, sum, toInput, weekStart } from "./time.js";
@@ -148,6 +149,47 @@ test("Timesheet changes a cell to the hours entered", () => {
   const precise = entry("08:00:00.123456", "09:00:00.123456", "p");
   assert.deepEqual(steps([precise], [], 2), [["p>10:00:00.124"], [], []], "not a second short in reports");
   assert.equal(total([a, entry("12:00", null)], clock("12:30")), 2.5 * HOUR);
+});
+
+test("Calendar cuts entries at midnight, on the wall clock", () => {
+  const cut = (from, to, now) => spans([{ start_at: from, end_at: to }], VIENNA, now).map((p) => [p.day, p.from, p.to, p.whole]);
+  assert.deepEqual(cut("2026-12-22T07:00:00Z", "2026-12-22T08:30:30Z"), [["2026-12-22", 480, 570.5, true]]);
+  assert.deepEqual(cut("2026-12-22T21:00:00Z", "2026-12-22T23:00:00Z"), [["2026-12-22", 1320, 1440, true]], "until midnight");
+  assert.deepEqual(cut("2026-12-22T21:00:00Z", "2026-12-23T01:00:00Z"), [["2026-12-22", 1320, 1440, false], ["2026-12-23", 0, 120, false]]);
+  assert.deepEqual(cut("2026-12-22T07:00:00Z", null, Date.parse("2026-12-22T07:15:00Z")), [["2026-12-22", 480, 495, true]], "running");
+  assert.deepEqual(cut("2026-12-22T07:00:00Z", null, Date.parse("2026-12-22T06:59:59Z")), [["2026-12-22", 480, 480, true]]);
+  assert.deepEqual(cut("2026-10-25T00:50:00Z", "2026-10-25T01:10:00Z"), [["2026-10-25", 170, 170, true]], "repeated hour");
+  for (const minute of [0, 480.5, 1439]) assert.equal(minuteOf(pointAt("2026-10-25", minute, VIENNA), VIENNA), minute);
+  assert.equal(pointAt("2026-12-22", 1440, VIENNA), dayStart("2026-12-23", VIENNA));
+});
+
+test("Calendar offers the grid and the edges of other entries", () => {
+  const taken = [{ from: 480, to: 607.5 }, { from: 720, to: 780 }];
+  assert.deepEqual([snap(610, 15), snap(610, 15, [607.5]), snap(614, 15, [607.5])], [615, 607.5, 615]);
+  assert.deepEqual(gap(taken, 650), { from: 607.5, to: 720 });
+  assert.deepEqual([gap(taken, 500), gap([], 900, 800), gap([], 700, 800)], [null, null, { from: 0, to: 800 }]);
+  assert.deepEqual(draw(taken, 640, undefined, 15), { from: 630, to: 690 });
+  assert.deepEqual(draw(taken, 610, undefined, 15), { from: 607.5, to: 667.5 }, "follows on");
+  assert.deepEqual(draw(taken, 640, 900, 15), { from: 630, to: 720 }, "stops at the next one");
+  assert.deepEqual(draw(taken, 700, 640, 15), { from: 645, to: 705 }, "upwards");
+  assert.equal(draw(taken, 500, 640, 15), null);
+  assert.deepEqual(move(taken, 611, 60, 15), { from: 607.5, to: 667.5, clash: false });
+  assert.deepEqual(move(taken, 658, 60, 15), { from: 660, to: 720, clash: false });
+  assert.equal(move(taken, 690, 60, 15).clash, true);
+  assert.deepEqual(move([], 1430, 60, 15), { from: 1380, to: 1440, clash: false });
+  assert.deepEqual(move([], 700, 60, 15, 720), { from: 660, to: 720, clash: false }, "not into the future");
+  assert.deepEqual(move([], 700, 60, 15, 0), { from: 705, to: 765, clash: true }, "tomorrow");
+  const span = { from: 630, to: 690 };
+  assert.deepEqual(resize(taken, span, "to", 800, 15), { from: 630, to: 720 });
+  assert.deepEqual(resize(taken, span, "from", 100, 15), { from: 607.5, to: 690 });
+  assert.deepEqual(resize(taken, span, "to", 500, 15), { from: 630, to: 631 });
+  assert.deepEqual(resize(taken, span, "to", 713, 15, 700), { from: 630, to: 700 });
+});
+
+test("Calendar joins entries without losing microseconds", () => {
+  const list = [{ start_at: "2026-12-22T08:00:00Z", end_at: "2026-12-22T09:00:00.123456Z" }, { start_at: "2026-12-22T10:00:00Z", end_at: null }];
+  assert.equal(exact(Date.parse("2026-12-22T09:00:00.123Z"), list, "end_at"), "2026-12-22T09:00:00.123456Z");
+  assert.equal(exact(Date.parse("2026-12-22T09:01:00Z"), list, "end_at"), "2026-12-22T09:01:00.000Z");
 });
 
 test("QR code has the right size and markers", () => {

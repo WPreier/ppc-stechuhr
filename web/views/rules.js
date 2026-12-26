@@ -1,7 +1,7 @@
 // Copyright 2026 Ing. Wolfgang Preier
 // SPDX-License-Identifier: Apache-2.0
 
-/** Rules of the organisation: working week, days off, absences, time account, limits, approval, record, budgets, overview, rights. */
+/** Rules of the organisation: working week, days off, absences, time account, limits, approval, record, budgets, overview, calendar, rights. */
 
 import { MONDAY, addDays, clockTime, duration } from "../time.js";
 import { parseHours } from "../timesheet.js";
@@ -243,6 +243,11 @@ export async function rulesView(app, signal) {
           ["timer", t("ui.timer.title")],
         ]),
         box("presence_public", t("ui.rules.presence_public")),
+      ),
+      card(
+        "calendar",
+        t("ui.calendar.title"),
+        choice("calendar_step", t("ui.rules.calendar_step"), [1, 5, 6, 10, 15, 30, 60].map((n) => [n, String(n)])),
       ),
       card("rights", t("ui.rules.rights"), h("p", {}, t("ui.rules.rights_hint")), rights),
     ),

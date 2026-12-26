@@ -47,6 +47,7 @@ Version see [`VERSION`](../VERSION). Phase 1 (core server) is under way; plan: [
 | Rules per organisation | working week, rest days, public holidays, days off every year, absences, lapse of leave, time account, limits, lock, record, rights of managers and accounting; everyone sees who is away; schema 0012 | unit + E2E + Node; browser flows and the upgrade from 0.2.21 checked with a script outside CI |
 | Budgets | hours, amount or both per project, once or per month or year; thresholds, emails, rules per organisation; schema 0013 | unit + E2E (emails against a replica of M-Con) + Node; browser flows checked with a script outside CI |
 | Overview | who is present, hours of the week per person and project, what waits for someone; source and visibility per organisation; schema 0014 | unit + E2E + Node; browser flows checked with a script outside CI |
+| Calendar | day, work week and week with entries, stamps, holidays and absences; add, move, lengthen and shorten by mouse and touch; step per organisation; schema 0015 | E2E (setting) + Node (arithmetic); browser flows with mouse, touch and keyboard checked with a script outside CI |
 | Organisation settings | mandatory fields for time entries, location stamps; page for owner and admin; schema 0005 | E2E; browser flows checked with a script outside CI |
 
 ## Open in phase 1

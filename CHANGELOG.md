@@ -12,6 +12,17 @@ Up to 0.2.4 the product was called PPC-Stechuhr; older entries use the names of 
 
 ## [Unreleased]
 
+## [0.2.25] - 2026-12-26
+
+### Added
+
+- Calendar on a tab next to the timesheet: time entries as blocks in the colours of their projects, by day, work week or week, with stamps, public holidays and absences beside them. Click or draw in free time to add time, drag entries to move them, drag their edges to change start and end; on touch screens press and hold first. A move can be undone. Locked months stay locked, and managers see and correct the times of others with a reason ([docs/WEB.md](docs/WEB.md)).
+- `calendar_step` in the rules of the organisation: the minutes to which dragging snaps, 15 by default ([docs/API.md](docs/API.md#settings)).
+
+### Changed
+
+- Schema 0015: setting for the calendar. Older versions do not start with it.
+
 ## [0.2.24] - 2026-12-25
 
 ### Added
