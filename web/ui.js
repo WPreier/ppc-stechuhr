@@ -95,7 +95,8 @@ export async function busy(button, action) {
 }
 
 let toastTimer;
-export function toast(text, { error = false, action } = {}) {
+/** With an `action` the notice stays until something else is said, or for `seconds`. */
+export function toast(text, { error = false, action, seconds = action ? 0 : error ? 8 : 4 } = {}) {
   const box = document.getElementById("toast");
   clearTimeout(toastTimer);
   box.className = error ? "error" : "";
@@ -103,7 +104,7 @@ export function toast(text, { error = false, action } = {}) {
   // As a popover the notice is also shown above an open dialog.
   box.hidePopover();
   box.showPopover();
-  if (!action) toastTimer = setTimeout(() => box.hidePopover(), error ? 8000 : 4000);
+  if (seconds) toastTimer = setTimeout(() => box.hidePopover(), seconds * 1000);
 }
 
 /**
@@ -148,14 +149,14 @@ export function dialog(title, build) {
   return el;
 }
 
-/** Dialog with form and cancel; closes after a successful `submit`. */
-export function formDialog(t, { title, label, danger }, submit, ...children) {
+/** Dialog with form and cancel; closes after a successful `submit`. `more(close)` returns further buttons. */
+export function formDialog(t, { title, label, danger, more = () => [] }, submit, ...children) {
   return dialog(title, (close) =>
     form(
       {
         label: label ?? t("ui.common.save"),
         danger,
-        buttons: [h("button", { type: "button", onclick: close }, t("ui.common.cancel"))],
+        buttons: [...more(close), h("button", { type: "button", onclick: close }, t("ui.common.cancel"))],
       },
       async () => {
         await submit();

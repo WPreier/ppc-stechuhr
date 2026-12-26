@@ -1065,7 +1065,7 @@ async fn settings() {
                       "manager_rights": ["correct_team", "decide_team", "manage_projects"],
                       "accountant_rights": ["view_amounts"],
                       "budget_warn_percent": 80, "budget_billable_only": false, "budgets_public": false, "presence_source": "both", "presence_public": false,
-                      "budget_mail": true,
+                      "budget_mail": true, "calendar_step": 15,
                       "labour_rules": "AT", "max_daily_hours": 12, "max_weekly_hours": 60, "average_weeks": 17,
                       "max_average_hours": 48, "break_after_hours": 6, "min_break_part_minutes": 10,
                       "min_break_minutes": 30, "min_daily_rest_hours": 11, "min_weekly_rest_hours": 36,
@@ -1076,6 +1076,9 @@ async fn settings() {
     }
     for bad in [json!({ "require_project": null }), json!({ "require_project": "yes" }), json!({ "name": "x" })] {
         check!(e.org(&boss, "PATCH", "settings", bad).await, 400, "invalid_json");
+    }
+    for bad in [0, 7, 1440] {
+        check!(e.org(&boss, "PATCH", "settings", json!({ "calendar_step": bad })).await, 422, "invalid_value");
     }
     let old = e.create(&anna, "time-entries", at(1, json!({}))).await;
     let here = json!({ "kind": "in", "location": { "lat": 48.2, "lon": 16.4 } });

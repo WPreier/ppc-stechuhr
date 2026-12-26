@@ -8,7 +8,7 @@ import { busy, field, formDialog, h, iconButton, select, toast } from "../ui.js"
 
 /** Nothing to submit any more. */
 const HANDED_IN = ["submitted", "approved"];
-const monthName = (app, month) => app.day(`${month}-01`, { month: "long", year: "numeric" });
+export const monthName = (app, month) => app.day(`${month}-01`, { month: "long", year: "numeric" });
 
 /** The months (`YYYY-MM`) between two days in which nothing of this person can be changed any more. */
 export async function lockedMonths(app, from, to, user) {

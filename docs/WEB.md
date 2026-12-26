@@ -18,6 +18,7 @@ needs no third-party libraries and no build step, and is served by Seda in produ
 | Time tracking | clock in, break, clock out; day strip; timer; time entries per week: add, change, void, continue | everyone except kiosk |
 | – other people's times | choose the person; add, change and void with a reason | owner, admin, manager; accounting read-only |
 | Timesheet `#/timesheet` | hours of a week per project, task and day in one table; add rows; description and exact times per cell | everyone except kiosk; own times only |
+| Calendar `#/calendar` | time entries as blocks by day, work week or week, beside them the stamps, above them public holidays and absences; add, change, move and void; choose the person | everyone except kiosk; other people as on the time tracking page |
 | Time account `#/account` | target and actual hours per day of a month, balance, bookings; managers see the balances of everyone first; set target hours, book hours by hand | everyone except kiosk; other people only for owner, admin, manager, accounting; changes by default only owner, admin |
 | Absences `#/absences` | request holiday, time in lieu or special leave, report sick leave; holiday left, absences and public holidays of a year. Managers see open requests, who is away and the holiday left of everyone first, approve, reject, cancel and enter absences for others; owner and admin set the holiday entitlement and book days. Members choose "Everyone" to see who is away and when | everyone except kiosk; requests, holiday left and, unless switched on, the kind of other people's absences only for owner, admin, manager, accounting |
 | Warnings `#/warnings` | warnings according to AZG and ARG per month, for managers of everyone first; owner and admin switch the check off for people the acts do not apply to. Those of the week shown are also above the time entries | everyone except kiosk; other people only for owner, admin, manager, accounting |
@@ -32,7 +33,7 @@ needs no third-party libraries and no build step, and is served by Seda in produ
 | Header of every page | switch the language (globe); when signed in, the choice is stored in the account | everyone |
 | Settings | language, password, second factor with QR code | everyone |
 | Organisation `#/organization` | mandatory fields (project, task, description), allow location stamps, reminder of running timers (only if email is set up) | owner, admin |
-| Rules `#/rules` | usual hours per weekday, rest days, usual start; public holidays and further days off, once or every year; absences; basis of the time accounts; limits of the working-time rules; lock; working-time record; budgets; overview; rights of managers and accounting | owner, admin |
+| Rules `#/rules` | usual hours per weekday, rest days, usual start; public holidays and further days off, once or every year; absences; basis of the time accounts; limits of the working-time rules; lock; working-time record; budgets; overview; step of the calendar; rights of managers and accounting | owner, admin |
 
 The interface only hides what a role may not do; the server always checks.
 
@@ -47,6 +48,11 @@ The interface only hides what a role may not do; the server always checks.
   placed before 08:00. More hours extend the last entry of the cell or, if something follows it, add a new one with the same details;
   fewer hours shorten the last entry. Entries left without time are voided, which needs a reason. Future days and cells with a
   running timer cannot be filled in. The arithmetic is in `web/timesheet.js`.
+- **Calendar:** a click into free time offers an hour from the last step before it, drawing offers what was drawn; both open the dialog. Dragging an entry saves at once
+  and can be undone for ten seconds; for other people the dialog opens instead, because it needs a reason, and likewise if a mandatory field is missing. Times snap to the step of the organisation and to the
+  edges of other entries. New times and edges stop at the neighbours, moving onto another entry, into the future or into a locked month is refused. Entries past midnight are shown on both days
+  and changed in the dialog, as is the end of a running timer. On touch screens a finger scrolls; after 0.4 seconds it drags. Everything also works without dragging: every entry is a button that opens the dialog.
+  "Work week" are the days with usual working hours, today and days with an entry. The view is remembered per device; phones begin with the day. The arithmetic is in `web/calendar.js`.
 - **Mandatory fields:** a timer can be started without them but only stopped once they are filled in. The timesheet asks for the description
   if it is mandatory and the cell has none yet. Tasks are only demanded for projects that have some. The rules are in [API.md](API.md).
 - **Time account:** without target hours there is none. The balance leaves out the current day. The organisation chooses whether time entries (default,
@@ -68,7 +74,7 @@ The interface only hides what a role may not do; the server always checks.
 
 ## 3. Security
 
-- The session cookie is `HttpOnly` and invisible to scripts. `localStorage` holds only the CSRF token (worthless without the cookie), the language, the chosen organisation and the location choice.
+- The session cookie is `HttpOnly` and invisible to scripts. `localStorage` holds only the CSRF token (worthless without the cookie), the language, the chosen organisation, the view of the calendar and the location choice.
 - Input reaches the page only as text nodes; `innerHTML` and `eval` are ruled out by a test, inline scripts and inline styles by the Content Security Policy ([SECURITY.md](SECURITY.md)).
 - The QR code for the second factor is created in the browser (`web/qr.js`); the secret goes to no third-party service.
 - The tokens for invitations and password resets are in the fragment of the address and therefore appear in no server log.
@@ -100,5 +106,5 @@ the same security headers as production. New files belong in the `FILES` list in
 
 ## 7. Still open
 
-Calendar, switching off the second factor
+Switching off the second factor
 (until then `ppc-time-ctl user reset-mfa`).

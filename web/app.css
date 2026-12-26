@@ -1311,6 +1311,252 @@ dialog .tag-list {
   }
 }
 
+/* Calendar: days as columns, hours as rows; head and hours stay visible while scrolling. */
+.card.calendar {
+  padding: 0;
+  overflow: hidden;
+}
+
+.cal-scroll {
+  max-block-size: max(24rem, calc(100dvh - 19rem));
+  overflow: auto;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: 3.4rem repeat(var(--days), minmax(6rem, 1fr));
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-head,
+.cal-corner {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  border-block-end: 1px solid var(--line);
+  background: var(--card);
+}
+
+.cal-corner,
+.cal-hours {
+  inset-inline-start: 0;
+}
+
+.cal-corner {
+  z-index: 4;
+}
+
+.cal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  justify-content: space-between;
+  gap: 0.1rem 0.5rem;
+  min-inline-size: 0;
+  padding: 0.5rem;
+  border-inline-start: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.cal-head.today {
+  color: var(--ink);
+  box-shadow: inset 0 3px var(--beak);
+}
+
+.cal-chip {
+  flex: 1 0 100%;
+  overflow: hidden;
+  padding-inline: 0.4rem;
+  border-inline-start: 3px solid var(--beak);
+  background: var(--ground);
+  color: var(--ink);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-hours,
+.cal-day {
+  position: relative;
+  block-size: 84rem;
+}
+
+.cal-hours {
+  position: sticky;
+  z-index: 2;
+  background: var(--card);
+}
+
+.cal-hours span {
+  position: absolute;
+  inset-inline-end: 0.4rem;
+  color: var(--soft);
+  font-size: 0.75rem;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+/* 24 hours of 3.5rem each. */
+.cal-day {
+  border-inline-start: 1px solid var(--line);
+  background: repeating-linear-gradient(var(--line) 0 1px, transparent 1px 3.5rem);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.cal-day.rest {
+  background-color: color-mix(in srgb, var(--ground) 60%, var(--card));
+}
+
+.cal-day.open {
+  cursor: crosshair;
+}
+
+.cal-day > * {
+  position: absolute;
+}
+
+.cal-future {
+  inset-inline: 0;
+  background: color-mix(in srgb, var(--ground) 70%, transparent);
+  cursor: default;
+}
+
+/* Presence from the stamps beside the entries, as on the day strip. */
+.cal-in,
+.cal-break {
+  inset-inline-start: 0;
+  inline-size: 0.35rem;
+  background: var(--work);
+}
+
+.cal-break {
+  background: repeating-linear-gradient(-45deg, var(--pause) 0 3px, transparent 3px 6px);
+}
+
+.cal-now {
+  inset-inline: 0;
+  z-index: 1;
+  block-size: 2px;
+  background: var(--beak);
+  pointer-events: none;
+}
+
+.cal-entry,
+.cal-ghost {
+  inset-inline: 0.5rem 0.2rem;
+  min-block-size: 0.4rem;
+  overflow: hidden;
+  padding: 0.15rem 0.4rem;
+  border-radius: 5px;
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: start;
+}
+
+.cal-entry {
+  --project: var(--soft);
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-inline-start: 4px solid var(--project);
+  background: color-mix(in srgb, var(--project) 22%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--project) 45%, var(--card));
+}
+
+.cal-entry > span {
+  flex: none;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-entry > .cal-title {
+  font-weight: 600;
+}
+
+/* Only two lines fit. */
+.cal-entry.medium > span:nth-of-type(3) {
+  display: none;
+}
+
+.cal-entry.short {
+  flex-direction: row;
+  gap: 0.4rem;
+  padding-block: 0;
+  font-size: 0.7rem;
+  line-height: 1.15;
+}
+
+.cal-entry.running {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--project) 30%, var(--card)) 0 8px, color-mix(in srgb, var(--project) 16%, var(--card)) 8px 16px);
+}
+
+/* Nothing follows a running timer, so it can be readable from the first minute on. */
+.cal-entry.running {
+  min-block-size: 1.1rem;
+}
+
+.cal-entry:focus-visible {
+  z-index: 1;
+  outline-offset: 0;
+}
+
+.cal-entry.movable {
+  cursor: grab;
+}
+
+.cal-entry.dragged {
+  opacity: 0.35;
+}
+
+.cal-grip {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: min(8px, 25%);
+  cursor: ns-resize;
+}
+
+.cal-grip.end {
+  inset-block: auto 0;
+}
+
+.cal-ghost {
+  z-index: 2;
+  border: 2px solid var(--focus);
+  background: color-mix(in srgb, var(--focus) 25%, var(--card));
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cal-ghost.clash {
+  border-color: var(--danger);
+  border-style: dashed;
+  background: color-mix(in srgb, var(--danger) 25%, var(--card));
+}
+
+.cal-scroll.dragging,
+.cal-scroll.dragging * {
+  cursor: grabbing;
+}
+
+.cal-sum {
+  color: var(--soft);
+}
+
+.cal-sum strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
 dialog .row-main {
   flex-basis: 8rem;
 }
